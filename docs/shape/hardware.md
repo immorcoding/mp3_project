@@ -2,7 +2,7 @@
 
 本板供电、外部内存与采样输入的硬件约束。分层和生成器边界沿用 [Architecture](architecture.md) ARC-2/3/5/6/8/10，配置归属沿用 [Code style](code-style.md) STY-3。
 
-Next id: HWD-7
+Next id: HWD-8
 
 ## Pillars
 
@@ -56,7 +56,8 @@ SDRAM 初始化后内容、诊断与运行数据的所有权。
 
 ### Rules
 
-- **HWD-3** · settled · 触摸初始化在 LCD 供电稳定后、调度器启动前完成；Platform 发布原始坐标，可用性失效后停止 I2C 读点，GUI 持续报告释放；方向变换只在 GUI 输入接缝完成。_Why:_ 模组共享 ALDO2，启动复位阻塞，故障重试会阻塞采样并留下按下状态。_Source:_ [Platform Touch](../../Platform/touch/README.md)、[ADR-0016](../adr/0016-hand-written-gui-view-and-shared-theme-styles.md) _Check:_ code-review 规范轴核对启动顺序、故障短路与坐标归属，真机检查输入。
+- **HWD-3** · settled · 触摸初始化在 LCD 供电稳定后、调度器启动前完成；Platform 发布原始坐标，方向变换只在 GUI 输入接缝完成。_Why:_ 模组共享 ALDO2，启动复位阻塞。_Source:_ [Platform Touch](../../Platform/touch/README.md)、[ADR-0016](../adr/0016-hand-written-gui-view-and-shared-theme-styles.md) _Check:_ code-review 规范轴核对启动顺序与坐标归属，真机检查输入。
+- **HWD-7** · provisional · 触摸读点失败只丢这一帧并重置 I2C 外设，不在运行期复位触摸芯片；连续失败达上限（约 1 s）才停用，停用后不再重试；失败与停用期间 GUI 报告释放。_Why:_ 插卡干扰等偶发总线错误不应让触摸永久失灵（#224）；芯片复位阻塞约 0.2 s，反复重试会卡住采样。_Source:_ [spec #230](https://github.com/immorcoding/mp3_project/issues/230)
 
 ### References
 
