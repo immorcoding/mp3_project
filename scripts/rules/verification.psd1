@@ -214,6 +214,10 @@
                 '^Adapters/cortex/cycle_counter/cortex_m7_cycle_counter_adapter\.h$'
                 '^Service/service\.h$'
                 '^Service/filesystem/filesystem_types\.h$'
+                # 扫描放弃与重试的失败诊断读 Platform SD 的状态与最近错误（#225）：catalog.c 包含 platform_sd.h，测试里用假实现。
+                '^Platform/platform\.h$'
+                '^Platform/sd/platform_sd\.h$'
+                '^Adapters/cortex/cache/cortex_m7_dcache_adapter_config\.h$'
                 # 曲库读卷状态（volume_status 在测试里用假实现）并用静态互斥量做短锁（共用 FreeRTOS 桩）。
                 '^APP/tasks/volume/volume_event\.h$'
                 '^Tests/stubs/freertos/'

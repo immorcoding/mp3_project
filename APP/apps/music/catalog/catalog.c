@@ -35,6 +35,7 @@
 #include "Middlewares/Third_Party/FreeRTOS/Source/include/FreeRTOS.h"
 #include "Middlewares/Third_Party/FreeRTOS/Source/include/semphr.h"
 #include "Middlewares/Third_Party/FreeRTOS/Source/include/task.h"
+#include "Platform/sd/platform_sd.h"
 #include "Service/filesystem/filesystem_directory.h"
 #include "Service/filesystem/filesystem_types.h"
 #include "Service/log/log_service.h"
@@ -110,8 +111,9 @@ typedef struct
     uint32_t Index;             /**< 本轮已收录的条数（播放列表的工作下标）。 */
     uint32_t WarnLogged;        /**< 本轮已记的节流 WARN 条数（目录打不开、目录栈满），见 `catalog_scan_warn()`。 */
     uint32_t WarnSkipped;       /**< 本轮因节流没记的 WARN 条数，汇总进 `Scan done` 行的 `skipped=`。 */
-    const char *FailureAt;      /**< 读或关目录的其他错误发生在哪一步（`"read"` 或 `"close"` 的字面量），收尾时进那一条 ERROR。 */
+    const char *FailureAt;      /**< 失败发生在哪一步（`"read"`、`"close"`、`"reopen"` 的字面量）：其他错误进那一条 ERROR，卷不可用进放弃的 `Scan done` 行（#225）；没有失败为 `""`。 */
     int FailureStatus;          /**< 那次失败的 Service 状态数值。 */
+    bool RetryLogged;           /**< 本轮已经为第一次“卷不可用时再开一次”尝试过记 INFO（每轮一次，见 `catalog_scan_note_retry()`）。 */
     uint32_t StackTop;          /**< 待扫目录栈的深度。 */
     bool DirectoryOpen;         /**< `Directory` 句柄是否有效（已打开、还没关）。 */
     bool OpenRetried;           /**< 本目录“卷不可用时再开一次”已经用掉。 */
@@ -375,12 +377,13 @@ static uint32_t catalog_scan_clock_us(void)
 /**
  * @brief 记扫描结束一行 INFO：结果、条数、耗时（DIAG-6）。
  * @param[in] result 结果名，静态字符串：ok、dfs_error、aborted。
+ * @param[in] detail 追加在行尾的诊断（自带前导空格）；没有传 NULL。只有放弃时带失败诊断（#225），行总长受 128 B 缓冲限制，超出截断。
  * @note  常开，每次扫描一行；文本只含结果名与数值。耗时单位微秒，含目录读取、打开、等待与扫描中的任务切换，不含建播放列表。
  *        条数取工作下标：丢弃本次扫描时调用者已把它清零。
  */
-static void catalog_scan_log_end(const char *result)
+static void catalog_scan_log_end(const char *result, const char *detail)
 {
-    char text[80];
+    char text[128];
     int length;
 
     catalog_scan_clock_poll();
@@ -390,8 +393,101 @@ static void catalog_scan_log_end(const char *result)
                       (unsigned long)catalog_scan_clock_us());
     if ((catalog_scan_state.WarnSkipped != 0U) && (length > 0) && ((size_t)length < sizeof(text)))
     {
-        (void)snprintf(&text[length], sizeof(text) - (size_t)length, " skipped=%lu",
-                       (unsigned long)catalog_scan_state.WarnSkipped);
+        length += snprintf(&text[length], sizeof(text) - (size_t)length, " skipped=%lu",
+                           (unsigned long)catalog_scan_state.WarnSkipped);
+    }
+    if ((detail != NULL) && (length > 0) && ((size_t)length < sizeof(text)))
+    {
+        (void)snprintf(&text[length], sizeof(text) - (size_t)length, "%s", detail);
+    }
+    (void)Service_Log_Post(SERVICE_LOG_LEVEL_INFO, catalog_log_tag, text);
+}
+
+/**
+ * @brief Platform SD 设备状态的短名，写进扫描的失败诊断（#225）。
+ * @param[in] state Platform 的 SD 持续状态。
+ * @return 静态字符串：reset、none、ready、busy、err；越界值为 `?`。
+ */
+static const char *catalog_scan_sd_state_name(Platform_SD_StateTypeDef state)
+{
+    switch (state)
+    {
+    case PLATFORM_SD_STATE_RESET:
+        return "reset";
+    case PLATFORM_SD_STATE_NOT_PRESENT:
+        return "none";
+    case PLATFORM_SD_STATE_READY:
+        return "ready";
+    case PLATFORM_SD_STATE_BUSY:
+        return "busy";
+    case PLATFORM_SD_STATE_ERROR:
+        return "err";
+    default:
+        return "?";
+    }
+}
+
+/**
+ * @brief 把 Platform SD 此刻的设备状态与最近一次错误写成 `sd=<状态名> dev=<DeviceError> port=<PortStatus>`。
+ * @param[out] out 输出缓冲。
+ * @param[in] size 缓冲字节数。
+ * @return `snprintf` 的返回值。
+ * @note  只读 Platform 里已有的状态与记录，不拿任何锁（读一个字），只在失败时调用，不改变扫描行为。
+ */
+static int catalog_scan_format_sd(char *out, size_t size)
+{
+    Platform_SD_DiagnosticsTypeDef diagnostics;
+
+    if (Platform_SD_GetDiagnostics(&diagnostics) != PLATFORM_OK)
+    {
+        diagnostics.DeviceError = 0U;
+        diagnostics.PortStatus = 0U;
+    }
+    return snprintf(out, size, "sd=%s dev=%lu port=%lu",
+                    catalog_scan_sd_state_name(Platform_SD_GetState()),
+                    (unsigned long)diagnostics.DeviceError,
+                    (unsigned long)diagnostics.PortStatus);
+}
+
+/**
+ * @brief 记下一次因卷不可用而放弃的失败步骤与状态码，放弃收尾时进 `Scan done` 行（#225）。
+ * @param[in] at 失败步骤字面量：`read`、`close`、`reopen`（再开一次仍失败）。
+ * @param[in] status 那次调用返回的 Service 状态。
+ */
+static void catalog_scan_note_discard(const char *at, Service_StatusTypeDef status)
+{
+    catalog_scan_state.Failure = CATALOG_SCAN_FAILURE_DISCARD;
+    catalog_scan_state.FailureAt = at;
+    catalog_scan_state.FailureStatus = (int)status;
+}
+
+/**
+ * @brief 第一次“卷不可用时再开一次”记一行 INFO：`Scan retry at=open status=<n> sd=… dev=… port=…`（#225）。
+ * @param[in] status 触发重试的那次打开返回的 Service 状态。
+ * @note  每轮扫描只试这一次，之后的重试不再记。它与节流 WARN 共用“结束前第一行”的名额（`WarnLogged`），所以一轮扫描
+ *        仍至多 3 行日志（消息池核算的上界不变）；名额已被占用就不记（重试本身不是失败，不计入 `skipped=`）。
+ */
+static void catalog_scan_note_retry(Service_StatusTypeDef status)
+{
+    char text[128];
+    int length;
+
+    if (catalog_scan_state.RetryLogged)
+    {
+        return;
+    }
+    catalog_scan_state.RetryLogged = true;
+
+    if (catalog_scan_state.WarnLogged != 0U)
+    {
+        return;
+    }
+    catalog_scan_state.WarnLogged = 1U;
+
+    length = snprintf(text, sizeof(text), "Scan retry at=open status=%d ", (int)status);
+    if ((length > 0) && ((size_t)length < sizeof(text)))
+    {
+        (void)catalog_scan_format_sd(&text[length], sizeof(text) - (size_t)length);
     }
     (void)Service_Log_Post(SERVICE_LOG_LEVEL_INFO, catalog_log_tag, text);
 }
@@ -400,7 +496,7 @@ static void catalog_scan_log_end(const char *result)
  * @brief 记一条扫描期间的 WARN，带节流：每轮扫描只记第一条，其余只计数，汇总进 `Scan done` 行的 `skipped=`。
  * @param[in] text WARN 正文。
  * @note  目录打不开、目录栈满在目录很多的卡上可能一轮出几百条，会塞满 Service Log 的消息池（DIAG-3）。条目满与池满的 WARN
- *        一轮只有一条（记完扫描就收尾），不走这里。节流后一轮扫描最多 3 行日志：第一条 WARN（或截断的 WARN）、一条 ERROR（读或关目录失败）、
+ *        一轮只有一条（记完扫描就收尾），不走这里。节流后一轮扫描最多 3 行日志：第一条 WARN（或截断的 WARN，或第一次重试的 INFO，见 `catalog_scan_note_retry()`）、一条 ERROR（读或关目录失败）、
  *        `Scan done`，消息池核算按这个上界。
  */
 static void catalog_scan_warn(const char *text)
@@ -418,11 +514,26 @@ static void catalog_scan_warn(const char *text)
 
 /**
  * @brief 本轮扫描被丢弃：已收录的条数清零，记一行 `Scan done res=aborted n=0`。
+ * @note  因卷不可用的读、关、再开失败而放弃时，行尾带失败诊断 ` at=<read|close|reopen> status=<n> sd=<状态> dev=<n> port=<n>`（#225）；
+ *        卷序号变了（拔卡、换卡）或发布前比对不符的放弃不是文件错误，不带。
  */
 static void catalog_scan_log_aborted(void)
 {
+    char detail[96];
+    int length = 0;
+
     catalog_scan_state.Index = 0U;
-    catalog_scan_log_end("aborted");
+    detail[0] = '\0';
+    if ((catalog_scan_state.Failure == CATALOG_SCAN_FAILURE_DISCARD) && (catalog_scan_state.FailureAt[0] != '\0'))
+    {
+        length = snprintf(detail, sizeof(detail), " at=%s status=%d ",
+                          catalog_scan_state.FailureAt, catalog_scan_state.FailureStatus);
+        if ((length > 0) && ((size_t)length < sizeof(detail)))
+        {
+            (void)catalog_scan_format_sd(&detail[length], sizeof(detail) - (size_t)length);
+        }
+    }
+    catalog_scan_log_end("aborted", detail);
 }
 
 /**
@@ -457,6 +568,7 @@ static void catalog_scan_begin(uint32_t sequence)
     catalog_scan_state.WarnSkipped = 0U;
     catalog_scan_state.DirectoryOpen = false;
     catalog_scan_state.OpenRetried = false;
+    catalog_scan_state.RetryLogged = false;
     catalog_scan_clock_start();
 
     (void)memset(catalog_scan_state.Current, 0, sizeof(catalog_scan_state.Current));
@@ -594,7 +706,7 @@ static void catalog_scan_finish_ok(void)
     }
     else
     {
-        catalog_scan_log_end("ok");
+        catalog_scan_log_end("ok", NULL);
         foreground_task_wake();
     }
     catalog_scan_state.Phase = CATALOG_SCAN_IDLE;
@@ -635,7 +747,7 @@ static void catalog_scan_finish_error(void)
                    catalog_scan_state.FailureAt,
                    catalog_scan_state.FailureStatus);
     (void)Service_Log_Post(SERVICE_LOG_LEVEL_ERROR, catalog_log_tag, text);
-    catalog_scan_log_end("dfs_error");
+    catalog_scan_log_end("dfs_error", NULL);
     catalog_scan_state.Phase = CATALOG_SCAN_IDLE;
 }
 
@@ -678,6 +790,9 @@ static uint32_t catalog_scan_restart(Volume_StatusTypeDef volume)
 
     if (catalog_scan_state.Phase != CATALOG_SCAN_IDLE)
     {
+        /* 卷序号变了是换卡或拔卡，不是文件错误：不带失败诊断。 */
+        catalog_scan_state.Failure = CATALOG_SCAN_FAILURE_NONE;
+        catalog_scan_state.FailureAt = "";
         catalog_scan_log_aborted();
     }
     catalog_scan_state.Phase = CATALOG_SCAN_IDLE;
@@ -723,8 +838,10 @@ static uint32_t catalog_scan_step_open(void)
         if (!catalog_scan_state.OpenRetried)
         {
             catalog_scan_state.OpenRetried = true;
+            catalog_scan_note_retry(status);
             return 0U;
         }
+        catalog_scan_note_discard("reopen", status);
         catalog_scan_finish_discard();
         return 0U;
     }
@@ -807,7 +924,7 @@ static uint32_t catalog_scan_step_read(void)
     {
         if (Service_Filesystem_StatusIsVolumeUnavailable(status))
         {
-            catalog_scan_state.Failure = CATALOG_SCAN_FAILURE_DISCARD;
+            catalog_scan_note_discard("read", status);
         }
         else
         {
@@ -849,7 +966,10 @@ static uint32_t catalog_scan_step_close(void)
     {
         if (Service_Filesystem_StatusIsVolumeUnavailable(status))
         {
-            catalog_scan_state.Failure = CATALOG_SCAN_FAILURE_DISCARD;
+            if (catalog_scan_state.Failure != CATALOG_SCAN_FAILURE_DISCARD)
+            {
+                catalog_scan_note_discard("close", status); /* 读目录已因卷不可用放弃的，保留更早的 read */
+            }
         }
         else if (catalog_scan_state.Failure == CATALOG_SCAN_FAILURE_NONE)
         {
