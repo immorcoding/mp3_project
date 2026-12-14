@@ -337,7 +337,7 @@ Assert-HarnessSequence -Expected @('audio_reader', 'background_task', 'filesyste
     -Actual $serviceHeaderHostImpact.HostModules -Message 'Service 聚合头变化必须选择所有编译它的主机测试'
 
 $platformHeaderHostImpact = Get-HarnessImpact -ChangedPath @('Platform/platform.h')
-Assert-HarnessSequence -Expected @('background_task', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_task', 'gui_theme', 'playback_service') `
+Assert-HarnessSequence -Expected @('background_task', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_task', 'gui_theme', 'music_catalog', 'playback_service') `
     -Actual $platformHeaderHostImpact.HostModules -Message 'Platform 聚合头变化必须选择所有编译它的主机测试'
 
 $platformLcdHostImpact = Get-HarnessImpact -ChangedPath @('Platform/lcd/platform_lcd.h')
@@ -349,11 +349,11 @@ Assert-HarnessSequence -Expected @('playback_service') -Actual $platformAudioHos
     -Message 'Platform 音频头变化必须选择播放模块主机测试'
 
 $platformFlashHostImpact = Get-HarnessImpact -ChangedPath @('Platform/flash/platform_flash.h', 'Platform/sd/platform_sd.h')
-Assert-HarnessSequence -Expected @('background_task', 'filesystem_locator', 'flash_ftl') -Actual $platformFlashHostImpact.HostModules `
-    -Message 'Platform Flash/SD 头变化必须选择 FTL 与后台任务（钩子读 FTL 诊断）主机测试'
+Assert-HarnessSequence -Expected @('background_task', 'filesystem_locator', 'flash_ftl', 'music_catalog') -Actual $platformFlashHostImpact.HostModules `
+    -Message 'Platform Flash/SD 头变化必须选择 FTL 与后台任务（钩子读 FTL 诊断）、音乐曲库（扫描失败诊断读 SD 状态，#225）主机测试'
 
 $dcacheConfigHostImpact = Get-HarnessImpact -ChangedPath @('Adapters/cortex/cache/cortex_m7_dcache_adapter_config.h')
-Assert-HarnessSequence -Expected @('background_task', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_task', 'gui_theme', 'playback_service') `
+Assert-HarnessSequence -Expected @('background_task', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_task', 'gui_theme', 'music_catalog', 'playback_service') `
     -Actual $dcacheConfigHostImpact.HostModules -Message 'DCache 配置头变化必须选择所有编译它的主机测试'
 
 $logHeaderHostImpact = Get-HarnessImpact -ChangedPath @('Service/log/log_service.h', 'Service/log/log_service_config.h', 'APP/app_config.h')
