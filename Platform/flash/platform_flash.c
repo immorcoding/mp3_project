@@ -101,6 +101,9 @@ static volatile bool hplatform_flash_operation_active;
 
 /** @brief 当前 H7 QSPI 是否已处于由本 Module 开启的内存映射模式。 */
 static bool hplatform_flash_memory_mapped_mode_enabled;
+/** @brief 最近一次 Platform_Flash_Init 的开机复位记录；Init 失败时保留已写入的部分。 */
+static Platform_Flash_BootResetInfoTypeDef hplatform_flash_boot_reset_info;
+static bool hplatform_flash_boot_reset_info_valid;
 
 /** @brief 当前异步间接操作收尾成功后是否应恢复先前开启的内存映射模式。 */
 static bool hplatform_flash_restore_memory_mapped_mode_after_operation;
@@ -450,6 +453,24 @@ Platform_StatusTypeDef Platform_Flash_Init(void)
     hplatform_flash_memory_mapped_mode_enabled = false;
     hplatform_flash_restore_memory_mapped_mode_after_operation = false;
 
+    /* 读 JEDEC 之前先软复位并等 WIP 清零：上一次复位若撞上 NOR 内部擦写，
+     * 芯片这时仍忙，后面的 SFDP、QE 与 0xEC 读取会失败（#226）。 */
+    {
+        W25Qxx_ResetReportTypeDef reset_report;
+        const W25Qxx_StatusTypeDef reset_status =
+            W25Qxx_ResetAndWaitIdle(&hplatform_flash, &reset_report);
+
+        hplatform_flash_boot_reset_info.WipObserved = reset_report.WipObserved;
+        hplatform_flash_boot_reset_info.WipWaitMs = reset_report.WipWaitMs;
+        hplatform_flash_boot_reset_info.BusyPolls = reset_report.BusyPolls;
+        hplatform_flash_boot_reset_info.PreResetTimedOut = reset_report.PreResetTimedOut;
+        hplatform_flash_boot_reset_info_valid = true;
+        if (reset_status != W25QXX_OK)
+        {
+            return PLATFORM_FLASH_ERROR;
+        }
+    }
+
     if (W25Qxx_Init(&hplatform_flash) != W25QXX_OK)
     {
         return PLATFORM_FLASH_ERROR;
@@ -482,6 +503,25 @@ Platform_StatusTypeDef Platform_Flash_Init(void)
     }
 
     hplatform_flash_irq_registered = true;
+    return PLATFORM_OK;
+}
+
+/**
+ * @brief  取得开机软复位与等待空闲的结果。
+ * @param[out] info 接收结果的有效地址。
+ * @retval PLATFORM_OK 已返回结果。
+ * @retval PLATFORM_FLASH_ERROR 参数无效，或 Platform_Flash_Init 还没有走到复位这一步。
+ * @note   只读缓存，不访问 QSPI；由调度器启动后的启动任务读出并记一行日志。
+ */
+Platform_StatusTypeDef Platform_Flash_GetBootResetInfo(
+    Platform_Flash_BootResetInfoTypeDef *info)
+{
+    if ((info == NULL) || !hplatform_flash_boot_reset_info_valid)
+    {
+        return PLATFORM_FLASH_ERROR;
+    }
+
+    *info = hplatform_flash_boot_reset_info;
     return PLATFORM_OK;
 }
 

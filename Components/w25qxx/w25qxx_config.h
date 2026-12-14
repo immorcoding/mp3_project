@@ -57,4 +57,9 @@
 #define W25QXX_STATUS_REGISTER_2_QE_MASK          0x02u           /* SR2 QE 位掩码。 */
 #define W25QXX_STATUS_REGISTER_WRITE_TIMEOUT_MS   20u             /* tW 最大 15 ms；启动期 SR2 写入以 20 ms 为有界轮询上限。 */
 
+#define W25QXX_COMMAND_ENABLE_RESET               0x66u           /* 软复位使能；须紧接 0x99。 */
+#define W25QXX_COMMAND_RESET_DEVICE               0x99u           /* 软复位；之后约 tRST=30 us 内芯片不受理命令。 */
+#define W25QXX_RESET_RECOVERY_DELAY_MS            1u              /* 复位恢复间隔：tRST 约 30 us，总线时间源最小粒度 1 ms，取 1 ms。 */
+#define W25QXX_IDLE_WAIT_TIMEOUT_MS               2000u           /* 开机等 WIP 清零的上限：W25Q256JV 手册 AC 特性 tBE2（64 KB 块擦除）最大 2000 ms，本固件只用 4 KiB 擦除（tSE 最大 400 ms），上限按块擦除量级取。 */
+
 #endif /* W25QXX_CONFIG_H */

@@ -4,6 +4,7 @@
 
 ## 公开 Interface
 
+- `W25Qxx_ResetAndWaitIdle()`（#226）：开机软复位并等待空闲，在 `W25Qxx_Init()` 之前调用。先以 `0x05` 轮询 SR1 直到 WIP 清零（上限 `W25QXX_IDLE_WAIT_TIMEOUT_MS`，不在擦写中途发复位，Winbond 手册提示那样可能破坏数据；这一段超时不算失败，芯片状态未知时复位正是补救，只在报告里标 `PreResetTimedOut`），再发 `0x66`、`0x99`，经总线 `DelayMs` 等 `W25QXX_RESET_RECOVERY_DELAY_MS`（tRST 约 30 µs，取 1 ms），然后再轮询 WIP 清零；复位后在上限内仍忙则返回错误（`W25QXX_ERROR_IDLE_WAIT_TIMEOUT`），复位命令送不出去返回 `W25QXX_ERROR_RESET`。可选的 `W25Qxx_ResetReportTypeDef` 带回是否观察到 WIP、忙轮询次数和等待毫秒数，供 Platform 留作板测证据。上限 2000 ms 取自 W25Q256JV 手册 AC 特性 tBE2（64 KB 块擦除最大值；本固件只用 4 KiB 擦除，tSE 最大 400 ms），常量在 `w25qxx_config.h`。成功时不改变 Device 状态（仍是 RESET），由随后的 `W25Qxx_Init()` 接管；失败进入 ERROR。阻塞，只在调度器启动前调用。
 - `W25Qxx_Init()`：读取并缓存三字节 JEDEC ID，并比较实例注入的制造商、容量期望值；
 - `W25Qxx_GetJedecID()`：读取初始化成功后缓存的 JEDEC ID，不重新访问总线；
 - `W25Qxx_ProbeSFDP()`：以 `0x5A` 读取地址 0 的 SFDP 签名，验证带地址的间接读取路径；
@@ -15,7 +16,7 @@
 - `W25Qxx_ProgramPageStart()`：仅对当前 W25Q256 以 `0x34` 启动固定 4-byte、`1-1-4` Quad 页编程；仅接受未跨页的 `1..256` 字节请求，成功时只表示命令数据已送入 Flash；
 - `W25Qxx_SectorEraseStart()`：仅对当前 W25Q256 以 `0x21` 启动固定 4-byte、`1-1` 的 4 KiB 扇区擦除；地址必须按 4 KiB 对齐，成功时只表示擦除命令已送入 Flash；
 - `W25Qxx_Process()`：对异步数组读取查询 Adapter 状态；对已启动页编程/扇区擦除只查询由 Status Match IRQ 更新的自动轮询结果。它返回 `BUSY`、完成的 `OK`，或数组读 100 ms / 页编程 5 ms / 扇区擦除 500 ms 的有界超时；写擦超时会中止控制器轮询但不试图中止 NOR 内部操作；不循环等待 DMA、`tPP` 或 `tSE`；**每次调用先读一次墙钟（`GetTickMs`）、再读一次 Adapter 锁存的完成状态，只有“墙钟已过时限且随后读到的状态仍是 BUSY”才判超时**（#220）。顺序不能颠倒：先读状态、再读墙钟时，任务在两次读取之间被更高优先级任务抢占几毫秒，芯片这时恰好完成、中断已锁存 OK，回来按墙钟却判超时，一次成功的页编程（时限 5 ms，`tPP` 上限 4 ms）被中止、Device 进入 ERROR（第 6 次上板后台任务降到优先级 1 之后出现：`raw=timeout hw=19/3`）。先读墙钟时，状态是在墙钟之后读的，仍是 BUSY 就是真超时；被抢占最坏只是晚一次发现。新的 Bus 实现和新的调用路径都按这个顺序；
-- 由本 Component 拥有的 `W25Qxx_BusOps`：提供无地址读/写/控制、带地址的同步和非阻塞读取、带地址的无数据控制、可配置地址/交替字节/dummy/线数的带地址写、状态匹配轮询启动/查询/中止，以及毫秒时间源；Component 决定命令语义，Adapter 只映射事务。
+- 由本 Component 拥有的 `W25Qxx_BusOps`：提供无地址读/写/控制（控制含 `0x06` 写使能与 `0x66`/`0x99` 软复位）、带地址的同步和非阻塞读取、带地址的无数据控制、可配置地址/交替字节/dummy/线数的带地址写、状态匹配轮询启动/查询/中止，以及毫秒时间源与毫秒延时（`DelayMs`，只供开机软复位后的恢复间隔，未提供时仅 `W25Qxx_ResetAndWaitIdle()` 拒绝）；Component 决定命令语义，Adapter 只映射事务。
 
 公开头文件集中提供 W25Q 常用容量的 `W25QXX_CAPACITY_ID_*MBIT` 常量，供 JEDEC 识别和 Platform 选择使用。当前固定四字节数组 API 只支持容量码 `19` 的 W25Q256；若 Platform 以后选择较小容量，初始化可正常识别，但必须先增加与该器件相符的三字节读写命令描述，不能复用 `0xEC/0x34`。`MemoryType` 不作为兼容性条件，因此同容量的 `EF 40 19` 与 `EF 70 19` 都可表示当前 W25Q256。
 

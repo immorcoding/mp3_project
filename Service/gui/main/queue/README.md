@@ -36,7 +36,10 @@ Long mode 和右侧符号 Opa。不改 Border Width，以免文字漂移。点�
   返回顶部已滚出的整行数。
 - `service_gui_main_queue_apply()`：仅由 `Service_GUI_QueueApply()` 转发。按 `titles[i]` / `artists[i]` 填曲名与歌手（`artists` 为 NULL 时歌手全空）；按 `Length`
   补造或 Hidden 已有行；`window_index` 变化时转 head，并从当前 `scroll_y` 扣整行高度，
-  不把列表吸回整页。`current_index` 决定哪一行是当前曲。同时记下本窗两侧之外是否还有曲目
+  不把列表吸回整页；从空窗重填（开机首窗、拔插卡重扫后）时不扣行高，直接滚回顶部，因为空窗期间
+  没结束的滚动手势（清空时手指仍在拖，或松手后的惯性）结束时，LVGL 在空列表上把 `scroll_y` 回弹到
+  −视口高度，按起点差扣行高碰不到它，新窗会从视口下方画起、顶部整屏空白（#227，模拟器场景
+  `queue_remount_top`）。`current_index` 决定哪一行是当前曲。同时记下本窗两侧之外是否还有曲目
   （起点非 0；本窗满上限行），供滚动事件按边沿拉回。
 - `QueueTab` 的 `LV_EVENT_SCROLL`（prepare 时注册）：本窗边沿之外还有曲目时，把越过该边沿的
   滚动拉回边沿，不露空白，换窗后从扣好的 `scroll_y` 带着惯性接着滑（#157）；列表真正的首尾照常

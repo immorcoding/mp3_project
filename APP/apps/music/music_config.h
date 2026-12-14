@@ -35,6 +35,14 @@
 #define MUSIC_DISPLAY_STATS_PERIOD_MS   10000U          /* 汇总日志的节拍：前台任务每圈调一次，距上一行已满此时长且有新样本才投一行（共 1 行）。 */
 #define MUSIC_DISPLAY_STATS_LINE_BYTES  128U            /* 汇总行容量（含结尾 NUL）；与 Service Log 单条正文容量相同，数字截在 99999 后最长约 124 字符。 */
 
+/* gui_music.c：Queue 清空与重填诊断（#227）。CLEAR 与其后第一次 APPLY（含开机首窗）各记一行 INFO：滚动整行数与窗口起点。 */
+#ifndef NDEBUG
+#define MUSIC_QUEUE_DIAG_ENABLE         1U              /* 开关：Debug 构建记录；只在清空与重填时各一行，不随滚动换窗刷屏。 */
+#else
+#define MUSIC_QUEUE_DIAG_ENABLE         0U              /* 开关：固件 Release 带 -DNDEBUG，不记录。 */
+#endif
+#define MUSIC_QUEUE_DIAG_LINE_BYTES     96U             /* 诊断行容量（含结尾 NUL），不超过 Service Log 单条正文容量。 */
+
 /* music_hook_pageturn.c：翻页注入测试钩子（说明见文件头）。 */
 #ifndef MUSIC_HOOK_PAGE_TURN
 #define MUSIC_HOOK_PAGE_TURN            0U              /* 钩子开关，默认关；构建时 -D 或 CMake 变量 MP3_HOOK_PAGE_TURN=1 打开，发布构建不开。 */
