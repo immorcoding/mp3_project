@@ -16,6 +16,8 @@
 
 保真边界：主机测试是单线程的，通过不等于并发没问题——曲库短锁的用例（拿放次数、拿不到锁、文件调用与日志不在锁内）只证明分支走对了，不证明真实任务抢占、优先级继承、读者与扫描者真实交错时的内存可见性，也不证明持锁的真实时长（板上看 `CATLOCK` 行）；扫描单步的用例证明状态机的分支、返回值和发布结果，不证明后台任务与 Flash 启动任务同级时真实分到多少 CPU（开机扫描时长靠第 6 次上板）。PASS 只证明提取规则本身。后台任务外壳（`background_task.c`）不做主机测试，进板级验收（Queue 窗口与曲名的前台流程见 `Tests/music_foreground`）；曲库扫描证明随条目写入定位符、上限截断、错误表与发布规则，不证明真实目录扫描耗时；真实按定位符打开由 `Tests/filesystem_locator` 证明，这里的假 `OpenFileByLocator` 只复现三态约定，不证明它与 FatFs 的核对一致；开流路径（音频读取任务的 `audio_reader_stream.c`）改用同一打开入口，但该文件含信箱与 FatFs 盖章，不做主机测试，`Stream` 行只钉格式，其耗时取值与 `open`/`lseek` 的口径由板级验收（O3、O4）取证；扩展名大小写与扫描代码的一致性靠人工对照，不由测试自动保证。曲目文本函数的 PASS 只证明规则链与读取计划（偏移、次数、不越过标签）；不证明 FatFs 实际读取、`f_open` 失败判定、SD 耗时与单行时延预算，也不证明板上 CP936 表已就绪或 `Service_Filesystem_GbkToUnicode` 的接线，这些进板级验收（#135 I1–I13）。测试里的 GBK 回调直接调 `ff_convert`，与生产薄函数同源但不是它。
 
+**扫描失败诊断（#225）**：`music_catalog_open_tests` 里假 Platform SD 状态（`Platform_SD_GetState`、`Platform_SD_GetDiagnostics`，释放构建的测试里恒为 READY 无错误）由测试设定。覆盖：因卷不可用放弃（卡还在读不了）时结束行带 `at=reopen|read|close`、`status=<数值>`、`sd=<reset|none|ready|busy|err> dev=<n> port=<n>`（根目录、子目录、读、关各一例，五种 SD 状态名，极端数值下行长小于 128 B）；卷序号变了的放弃不带诊断；第一次打开得到卷不可用记一行 `Scan retry at=open status=<n> sd=… dev=… port=…` INFO，每轮只记一次、下一轮重新记、没有重试的正常扫描不多一行；重试行与节流 WARN 共用名额，重试加 WARN 加 ERROR 加结束行仍至多 3 行。保真边界：状态值由假实现给定，不证明真实 SD 在失败时的状态，板测 S1 取证。
+
 从仓库根目录运行：
 
 ```powershell

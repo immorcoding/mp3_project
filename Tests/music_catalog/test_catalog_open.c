@@ -23,6 +23,7 @@
 #include "Service/filesystem/filesystem_file.h"
 #include "Service/filesystem/filesystem_text.h"
 #include "Service/log/log_service.h"
+#include "Platform/sd/platform_sd.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -124,6 +125,32 @@ Service_StatusTypeDef Service_Log_Post(Service_Log_LevelTypeDef level, const cha
 static Volume_StatusTypeDef g_volume;     /* 假 SD 卷状态；测试直接改它来模拟换卡、拔卡 */
 static uint32_t g_volume_status_cost_us;  /* 一次 volume_status 消耗的微秒（假 DWT）；曲库在锁内调它，用来造出可测的持锁时间 */
 static SemaphoreHandle_t g_lock;          /* 曲库锁（catalog_boot_init 创建的那把） */
+
+/* ---- 假 Platform SD 状态（扫描放弃与重试的诊断读它；只读、不拿锁） ---- */
+static Platform_SD_StateTypeDef g_sd_state; /* 假 Platform SD 设备状态 */
+static uint32_t g_sd_device_error;          /* 假 DeviceError */
+static uint32_t g_sd_port_status;           /* 假 PortStatus */
+
+/**
+ * @brief 假 Platform SD 状态（扫描放弃与重试的诊断读它）。
+ * @return 测试设定的 SD 状态（release 测试里恒为 READY）。
+ */
+Platform_SD_StateTypeDef Platform_SD_GetState(void)
+{
+    return g_sd_state;
+}
+
+/**
+ * @brief 假 Platform SD 最近一次错误诊断。
+ * @param[out] diagnostics 诊断结果。
+ * @return 恒为 PLATFORM_OK。
+ */
+Platform_StatusTypeDef Platform_SD_GetDiagnostics(Platform_SD_DiagnosticsTypeDef *diagnostics)
+{
+    diagnostics->DeviceError = g_sd_device_error;
+    diagnostics->PortStatus = g_sd_port_status;
+    return PLATFORM_OK;
+}
 
 /**
  * @brief 假卷状态函数（真实的在 volume_event.c，读一个字、不拿锁）。
@@ -356,7 +383,15 @@ Service_StatusTypeDef Service_Filesystem_OpenDirectory(Service_Filesystem_Volume
         {
             if (strcmp(g_tree[i].path, path) == 0)
             {
+                const Service_StatusTypeDef scripted =
+                    (strcmp(path, "Music") == 0) ? take_scripted_status(&g_open_root_status, &g_open_root_status_times)
+                                                 : SERVICE_OK;
+
                 g_open_dir_calls++;
+                if (scripted != SERVICE_OK)
+                {
+                    return note_status(scripted);
+                }
                 g_dir_token = 100U + i;
                 g_dir_pos = 0U;
                 directory->Token = g_dir_token;
@@ -748,6 +783,9 @@ static void world_reset(void)
     g_volume_status_cost_us = 0U;
     g_volume.Mounted = true;
     g_volume.Sequence = 7U;
+    g_sd_state = PLATFORM_SD_STATE_READY;
+    g_sd_device_error = 0U;
+    g_sd_port_status = 0U;
     freertos_stub_reset();
     catalog_boot_init();
     g_lock = freertos_stub_last_created_semaphore();
@@ -1467,6 +1505,25 @@ static uint32_t log_error_count(void)
 }
 
 /**
+ * @brief 断言最后一行 `Scan done` 是“丢弃”，并带着失败步骤、Service 状态码与 Platform SD 设备状态（#225）。
+ * @param[in] at 期望的失败步骤名：reopen、read、close。
+ * @param[in] status 期望的 Service 状态码。
+ * @param[in] sd 期望的 Platform SD 状态名：reset、none、ready、busy、err。
+ * @param[in] device_error 期望的 DeviceError。
+ * @param[in] port_status 期望的 PortStatus。
+ */
+static void assert_scan_discarded_with_diag(const char *at, Service_StatusTypeDef status, const char *sd,
+                                            uint32_t device_error, uint32_t port_status)
+{
+    char expected[LOG_TEXT_MAX];
+
+    (void)snprintf(expected, sizeof(expected), "Scan done res=aborted n=0 us=0 at=%s status=%d sd=%s dev=%lu port=%lu",
+                   at, (int)status, sd, (unsigned long)device_error, (unsigned long)port_status);
+    assert(strcmp(log_last_prefix("Scan done")->text, expected) == 0);
+    assert(log_last_prefix("Scan done")->level == SERVICE_LOG_LEVEL_INFO);
+}
+
+/**
  * @brief 打开 Music/ 就得到 NO_MEDIA / NOT_READY / INVALID_HANDLE（卷没了或正在对账）：不是“没有 Music 目录”，
  *        丢弃本次扫描，不发布（曲库保持无效），等卷事件重新扫描（#196 的错误分类，#211）。
  *        第一次失败发生在对账之前，所以再开一次（它在 Filesystem 入口等闸）才下结论。
@@ -1511,7 +1568,7 @@ static void test_scan_is_discarded_when_the_volume_is_unavailable_on_root_open(v
 
         assert(g_open_dir_calls == 2U); /* 卷序号没变：第一次失败发生在对账之前，再开一次（等闸）才下结论 */
         assert(catalog_generation() == 0U);
-        assert(strcmp(log_last_prefix("Scan done")->text, "Scan done res=aborted n=0 us=0") == 0);
+        assert_scan_discarded_with_diag("reopen", unavailable[index], "ready", 0U, 0U);
         assert(log_has_error());
         assert(strcmp(log_last_prefix("Catalog scan aborted")->text,
                       "Catalog scan aborted but the card is still there; reinsert the card.") == 0);
@@ -1616,7 +1673,7 @@ static void test_scan_is_discarded_when_the_volume_goes_away_mid_scan(void)
     (void)run_to_idle();
 
     assert(catalog_generation() == 0U);
-    assert(strcmp(log_last_prefix("Scan done")->text, "Scan done res=aborted n=0 us=0") == 0);
+    assert_scan_discarded_with_diag("read", SERVICE_NO_MEDIA, "ready", 0U, 0U);
     assert(log_count_prefix("Music catalog dfs failed") == 0U);
     assert(log_count_prefix("Catalog scan aborted but the card is still there") == 1U);
 
@@ -1634,6 +1691,144 @@ static void test_scan_is_discarded_when_the_volume_goes_away_mid_scan(void)
     assert(strcmp(log_last_prefix("Scan done")->text, "Scan done res=aborted n=0 us=0") == 0);
     assert(log_count_prefix("Sub Directory Open Failed") == 0U);
     assert(!log_has_error());
+}
+
+/** @brief #225：放弃时的 SD 设备状态取自 Platform（状态名加 DeviceError、PortStatus），每个状态名都写得出来。 */
+static void test_discard_diag_reports_the_platform_sd_state(void)
+{
+    static const struct
+    {
+        Platform_SD_StateTypeDef state;
+        const char *name;
+    } states[] = {
+        {PLATFORM_SD_STATE_RESET, "reset"}, {PLATFORM_SD_STATE_NOT_PRESENT, "none"}, {PLATFORM_SD_STATE_READY, "ready"},
+        {PLATFORM_SD_STATE_BUSY, "busy"},   {PLATFORM_SD_STATE_ERROR, "err"},
+    };
+
+    for (size_t index = 0U; index < sizeof(states) / sizeof(states[0]); index++)
+    {
+        world_reset();
+        g_sd_state = states[index].state;
+        g_sd_device_error = 3U;
+        g_sd_port_status = 2U;
+        g_open_root_status = SERVICE_NOT_READY;
+
+        scan(3U, 0U);
+
+        assert_scan_discarded_with_diag("reopen", SERVICE_NOT_READY, states[index].name, 3U, 2U);
+    }
+}
+
+/** @brief #225：打开子目录第二次仍卷不可用（卡还在）同样写 `reopen`；放弃行放得进 Service Log 的 128 B（极端数值）。 */
+static void test_discard_diag_for_a_sub_directory_and_the_longest_line(void)
+{
+    world_reset();
+    scan(3U, 2U);
+    g_log_count = 0U;
+    g_open_sub_status = SERVICE_NOT_READY;
+    g_sd_state = PLATFORM_SD_STATE_ERROR;
+    g_sd_device_error = 4294967295U;
+    g_sd_port_status = 4294967295U;
+    g_volume.Sequence += 2U;
+
+    (void)run_to_idle();
+
+    assert(catalog_generation() == 0U);
+    assert_scan_discarded_with_diag("reopen", SERVICE_NOT_READY, "err", 4294967295U, 4294967295U);
+    assert(strlen(log_last_prefix("Scan done")->text) < 128U);
+}
+
+/** @brief #225：卡被拔走（卷序号变了）的放弃不是文件错误，不带失败诊断。 */
+static void test_discard_by_volume_change_carries_no_failure_diag(void)
+{
+    world_reset();
+    scan(3U, 0U);
+    g_log_count = 0U;
+    g_root_count = 5U;
+    g_read_dir_status = SERVICE_NO_MEDIA;
+    g_read_dir_status_after = 2U;
+    g_dir_reads = 0U;
+    g_unavailable_removes_card = true;
+    g_volume.Sequence += 2U;
+
+    (void)run_to_idle();
+
+    assert(strcmp(log_last_prefix("Scan done")->text, "Scan done res=aborted n=0 us=0") == 0);
+}
+
+/**
+ * @brief #225：第一次静默重试记一行 INFO（失败步骤、状态码、SD 状态），重试后恢复则扫描照常发布；
+ *        一轮只记第一次重试（根目录和子目录各重试一次也只一行）。
+ */
+static void test_first_open_retry_is_logged_once_per_scan(void)
+{
+    char expected[LOG_TEXT_MAX];
+
+    world_reset();
+    g_sd_state = PLATFORM_SD_STATE_BUSY;
+    g_sd_device_error = 1U;
+    g_sd_port_status = 5U;
+    g_open_root_status = SERVICE_NO_MEDIA;
+    g_open_root_status_times = 1U;
+    g_open_sub_status = SERVICE_NOT_READY;
+    g_open_sub_status_times = 1U;
+
+    scan(2U, 3U);
+
+    assert(count_now() == 5U);
+    assert(g_open_dir_calls == 4U); /* 根与子目录各一次重试 */
+    assert(log_count_prefix("Scan retry") == 1U);
+    (void)snprintf(expected, sizeof(expected), "Scan retry at=open status=%d sd=busy dev=1 port=5", (int)SERVICE_NO_MEDIA);
+    assert(strcmp(log_last_prefix("Scan retry")->text, expected) == 0);
+    assert(log_last_prefix("Scan retry")->level == SERVICE_LOG_LEVEL_INFO);
+    assert(strcmp(log_last_prefix("Scan done")->text, "Scan done res=ok n=5 us=0") == 0);
+}
+
+/** @brief #225：下一轮扫描重新记第一次重试；没有重试的正常扫描不多一行日志。 */
+static void test_open_retry_is_logged_again_in_the_next_scan_and_normal_scans_stay_quiet(void)
+{
+    world_reset();
+    g_open_root_status = SERVICE_NO_MEDIA;
+    g_open_root_status_times = 1U;
+    scan(1U, 0U);
+    assert(log_count_prefix("Scan retry") == 1U);
+
+    g_log_count = 0U;
+    g_open_root_status = SERVICE_NO_MEDIA;
+    g_open_root_status_times = 1U;
+    scan(1U, 0U);
+    assert(log_count_prefix("Scan retry") == 1U);
+
+    g_log_count = 0U;
+    scan(1U, 0U);
+    assert(g_log_count == 1U); /* 只有 Scan done */
+}
+
+/**
+ * @brief #225：重试行与节流的 WARN 共用“结束前第一行”的名额，一轮扫描仍至多 3 行（消息池核算的上界不变）：
+ *        根目录重试后恢复、一个子目录打不开（WARN 被计入 skipped）、另一个子目录读失败（ERROR）、结束行。
+ */
+static void test_retry_line_keeps_the_three_line_bound(void)
+{
+    static const TreeDir tree[] = {
+        {"Music", {"a.mp3", "D1/", "D2/", NULL}},
+        {"Music/D1", {"x.mp3", NULL}},
+    };
+
+    world_reset();
+    g_tree = tree;
+    g_tree_count = sizeof(tree) / sizeof(tree[0]);
+    g_open_root_status = SERVICE_NO_MEDIA;
+    g_open_root_status_times = 1U;
+    g_read_dir_status = SERVICE_ERROR;
+    g_read_dir_status_after = 4U; /* 根 a.mp3、D1、D2、结束标记之后的读都失败：D1 的第一次读 */
+
+    scan(0U, 0U); /* 栈后进先出：先试 D2（不在树里，WARN 位被重试行占了，计入 skipped），再 D1（读失败） */
+
+    assert(g_log_count <= 3U);
+    assert(log_count_prefix("Scan retry") == 1U);
+    assert(log_count_prefix("Music catalog dfs failed at=read status=1") == 1U);
+    assert(log_count_prefix("Scan done res=dfs_error n=1 us=0 skipped=1") == 1U);
 }
 
 /* ---- 发布规则、卷序号、一次读全、曲库短锁（STOR-1、#196） ---- */
@@ -1909,7 +2104,7 @@ static void test_volume_unavailable_on_close_discards_the_scan(void)
         scan(3U, 0U);
 
         assert(catalog_generation() == 0U);
-        assert(strcmp(log_last_prefix("Scan done")->text, "Scan done res=aborted n=0 us=0") == 0);
+        assert_scan_discarded_with_diag("close", unavailable[index], "ready", 0U, 0U);
         assert(!log_has_error());
 
         world_reset();
@@ -1918,7 +2113,7 @@ static void test_volume_unavailable_on_close_discards_the_scan(void)
         scan(3U, 0U);
 
         assert(catalog_generation() == 0U);
-        assert(strcmp(log_last_prefix("Scan done")->text, "Scan done res=aborted n=0 us=0") == 0);
+        assert_scan_discarded_with_diag("close", unavailable[index], "ready", 0U, 0U);
         assert(log_count_prefix("Catalog scan aborted but the card is still there") == 1U);
     }
 }
@@ -2291,6 +2486,12 @@ int main(void)
     test_scan_traverses_a_nested_tree_in_the_established_order();
     test_sub_directory_open_warnings_are_throttled_to_one_per_scan();
     test_a_scan_logs_at_most_three_lines_even_when_everything_goes_wrong();
+    test_discard_diag_reports_the_platform_sd_state();
+    test_discard_diag_for_a_sub_directory_and_the_longest_line();
+    test_discard_by_volume_change_carries_no_failure_diag();
+    test_first_open_retry_is_logged_once_per_scan();
+    test_open_retry_is_logged_again_in_the_next_scan_and_normal_scans_stay_quiet();
+    test_retry_line_keeps_the_three_line_bound();
     test_idle_scan_step_waits_for_a_notification_and_does_nothing();
     test_busy_makes_the_step_return_about_10_ms_instead_of_blocking();
     test_lock_stats_report_one_line_per_period_after_the_lock_is_released();
