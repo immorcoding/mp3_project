@@ -98,7 +98,7 @@ FatFs 按路径打开每次从文件夹第 0 个目录项起逐项比较长文�
 
 ### 持锁统计
 
-编译开关 `FILESYSTEM_LOCK_STATS_ENABLE`（`filesystem_config.h`）：固件 Debug 开（没有 `NDEBUG`），Release 关（带 `-DNDEBUG`，整段编译掉，不占时间也不占字段）。每把锁（SD、Flash、表）只记开机以来的最长持有、最长等待、各自对应的操作和拿取次数，用周期计数器量（微秒；区间达到 `FILESYSTEM_LOCK_STATS_DWT_LIMIT_TICKS`（`filesystem_config.h`，4 s）或计数器未启动时改用 tick，毫秒精度；换算在周期计数器 Adapter 的 `CortexM7CycleCounter_ElapsedUs()`），不记逐次日志。
+编译开关 `FILESYSTEM_LOCK_STATS_ENABLE`（`filesystem_config.h`）：固件 Debug 开（没有 `NDEBUG`），Release 关（带 `-DNDEBUG`，整段编译掉，不占时间也不占字段）。每把锁（SD、Flash、表）只记开机以来的最长持有、最长等待、各自对应的操作和拿取次数，用周期计数器量（微秒；区间达到 `CORTEX_M7_CYCLE_COUNTER_WRAP_LIMIT_TICKS`（周期计数器 Adapter 公开头，4 s）或计数器未启动时改用 tick，毫秒精度；换算在周期计数器 Adapter 的 `CortexM7CycleCounter_ElapsedUs()`），不记逐次日志。
 
 只出汇总日志，由放掉卷锁的那次公开调用顺带投：距上次汇总满 `FILESYSTEM_LOCK_STATS_PERIOD_MS`（10 s）就投一批，每把锁一行，共 3 行，**日志在锁放掉之后投，不在持锁时投递**；没有文件接口调用就没有汇总。格式（标签 `FSLOCK`，数值是开机以来的最大值，不清零）：
 
