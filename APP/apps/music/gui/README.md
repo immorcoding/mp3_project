@@ -54,7 +54,7 @@
 - `APP/apps/music/music_cells.h`（四个界面数据格子的类型与对象）与 `APP/ui_cell/ui_cell.h`（短锁模块，只在 GUI 与任务之间交接，ARC-24）；
 - `APP/apps/music/music_display_stats.h`（显示延迟汇总的样本入口，Debug）与 `music_hook_pageturn.h`（翻页注入钩子，默认关闭）；
 - FreeRTOS `xTaskGetTickCount()`（只量延迟，不等待）；
-- `Service_Log_Post()`：命令队列满时记日志。
+- `Service_Log_Post()`：命令队列满时记日志；Debug 构建（`MUSIC_QUEUE_DIAG_ENABLE`，`music_config.h`）在 Queue 清空与其后第一次套用成功（含开机首窗）时各记一行 INFO（#227），之后的换窗不记：`Queue CLEAR lead=<清空前滚出整行数> idx=<所显示窗口起点> len=<条数> req=<最近写出的需求起点>`、`Queue APPLY lead=<套用前>-><套用后> idx=<窗口起点> len=<条数> gen=<代次> req=<最近写出的需求起点>`。`lead` 取 `Service_GUI_QueueScrollLead()`，负的 `scroll_y` 读作 0，所以列表被推到视口下方时这两行看不出来。
 
 不读写播放游标：游标只有播放任务一个写者。
 

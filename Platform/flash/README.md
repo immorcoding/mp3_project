@@ -4,7 +4,8 @@
 
 ## 预期公开 Interface
 
-- `Platform_Flash_Init()`：绑定 QSPI Adapter，同步校验 JEDEC ID、SFDP 签名和 `0xEC` Quad I/O 读取通路；若 QE 为 0，则在启动期安全置位并回读核验；
+- `Platform_Flash_Init()`：绑定 QSPI Adapter，先经 `W25Qxx_ResetAndWaitIdle()` 软复位并等 WIP 清零（#226：上一次 MCU 复位若撞上 NOR 内部擦写，芯片仍忙，后面的 SFDP、QE、`0xEC` 读取会失败；复位后在 2000 ms 内仍忙按初始化失败处理，沿用现有 Flash 初始化失败路径），再同步校验 JEDEC ID、SFDP 签名和 `0xEC` Quad I/O 读取通路；若 QE 为 0，则在启动期安全置位并回读核验；
+- `Platform_Flash_GetBootResetInfo()`（#226）：只读，取得 `Platform_Flash_Init()` 开机软复位与等空闲的结果（是否观察到 WIP、忙轮询次数、等待毫秒数、复位前是否超时）。`Init` 在调度器启动前运行、日志还不能用，所以结果缓存在这里，由 `create_task` 在 `BOOT: FW` 之后补投一行 `FLASH: boot reset wip_wait=<毫秒>ms polls=<读到 WIP=1 的次数>[ pre_timeout]`（`pre_timeout` 时为 WARN）；`wip_wait` 或 `polls` 非 0 表示开机时撞上了 NOR 内部擦写。
 - `Platform_Flash_GetJedecID()`：取得初始化阶段缓存的三字节 ID，不重新访问 QSPI。
 - `Platform_Flash_ReadStatusRegisters()`：实时读取 SR1、SR2 与 WIP/WEL/QE；不返回缓存。
 - `Platform_Flash_ReadArray()`：以 W25Q256 固定 `0xEC` 事务读取物理数组；仅供当前启动验证与 APP 基准，首地址必须 4-byte 对齐。

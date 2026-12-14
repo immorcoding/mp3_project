@@ -43,6 +43,10 @@ _Static_assert(APP_BOOT_TASK_STACK_WORDS >= 320U,
                "SDRAM self-test in the Boot task needs a larger Boot stack: see APP/tasks/volume/README.md (Boot stack budget)");
 #endif
 
+#include <stddef.h>
+#include <stdint.h>
+
+#include "Platform/flash/platform_flash.h"
 #include "Service/filesystem/filesystem_service.h"
 #include "Service/log/log_service.h"
 #include "generated/fw_version.h"
@@ -65,6 +69,82 @@ _Static_assert((configCHECK_FOR_STACK_OVERFLOW > 1) || (configUSE_TRACE_FACILITY
 static StaticTask_t volume_task_tcb;
 static StackType_t volume_task_stack[APP_VOLUME_TASK_STACK_WORDS]
     __attribute__((section(".app_axi_ram"), aligned(8)));
+
+/**
+ * @brief  把无符号十进制数追加到文本末尾（不用 snprintf：Boot 栈只有 192 word，装不下它的调用链）。
+ * @param[in,out] buffer 文本缓冲，调用者保证容量足够（见 log_flash_boot_reset）。
+ * @param[in] used 已写入的字符数。
+ * @param[in] value 要追加的数。
+ * @return 追加后的字符数。
+ */
+static size_t append_decimal(char *buffer, size_t used, uint32_t value)
+{
+    char digits[10];
+    size_t count = 0U;
+
+    do
+    {
+        digits[count++] = (char)('0' + (value % 10U));
+        value /= 10U;
+    } while (value != 0U);
+
+    while (count != 0U)
+    {
+        buffer[used++] = digits[--count];
+    }
+
+    return used;
+}
+
+/**
+ * @brief  追加一个字符串字面量（不含结尾 NUL）。
+ * @param[in,out] buffer 文本缓冲，调用者保证容量足够。
+ * @param[in] used 已写入的字符数。
+ * @param[in] text 以 NUL 结尾的待追加文本。
+ * @return 追加后的字符数。
+ */
+static size_t append_text(char *buffer, size_t used, const char *text)
+{
+    while (*text != '\0')
+    {
+        buffer[used++] = *text++;
+    }
+
+    return used;
+}
+
+/**
+ * @brief  投一行开机 NOR 复位记录，作 #226 的板测证据。
+ * @note   `Platform_Flash_Init()` 在调度器启动前运行，那时日志还不能用，结果由 Platform 缓存、此处补投。
+ *         格式 `FLASH: boot reset wip_wait=<毫秒>ms polls=<读到 WIP=1 的次数>[ pre_timeout]`：
+ *         `wip_wait` 或 `polls` 非 0 表示开机时撞上了 NOR 内部擦写；`pre_timeout` 表示复位前等不到空闲、直接复位（WARN）。
+ *         最长约 55 字符，局部缓冲 64 B。拿不到记录（Platform 没走到复位）就什么也不投。
+ */
+static void log_flash_boot_reset(void)
+{
+    Platform_Flash_BootResetInfoTypeDef info;
+    char text[64];
+    size_t used;
+
+    if (Platform_Flash_GetBootResetInfo(&info) != PLATFORM_OK)
+    {
+        return;
+    }
+
+    used = append_text(text, 0U, "boot reset wip_wait=");
+    used = append_decimal(text, used, info.WipWaitMs);
+    used = append_text(text, used, "ms polls=");
+    used = append_decimal(text, used, info.BusyPolls);
+    if (info.PreResetTimedOut)
+    {
+        used = append_text(text, used, " pre_timeout");
+    }
+
+    text[used] = '\0';
+    (void)Service_Log_Post(info.PreResetTimedOut ? SERVICE_LOG_LEVEL_WARN : SERVICE_LOG_LEVEL_INFO,
+                           "FLASH",
+                           text);
+}
 
 /**
   * @brief  创建应用运行所需的全部任务，然后删除自身。
@@ -114,6 +194,8 @@ static void create_task(void *handle)
     {
         (void)Service_Log_Post(SERVICE_LOG_LEVEL_INFO, "BOOT", "FW unknown");
     }
+
+    log_flash_boot_reset();
 
     if (xTaskCreate(log_task,
                     "Log Task",

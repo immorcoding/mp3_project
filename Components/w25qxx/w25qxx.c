@@ -251,6 +251,147 @@ static W25Qxx_StatusTypeDef w25qxx_wait_for_status_register_write(
 }
 
 /**
+ * @brief 轮询 SR1 直到 WIP 清零或超过 W25QXX_IDLE_WAIT_TIMEOUT_MS，并把结果记入报告。
+ * @param[in,out] hflash 已验证总线接缝齐全的 W25Qxx Handle。
+ * @param[in,out] report 累计 WIP 观察、忙轮询次数与等待毫秒数的有效地址。
+ * @param[out] timed_out 返回本段是否因超时结束；读到空闲时为 false。
+ * @retval W25QXX_OK 本段结束（空闲或超时，以 timed_out 区分）。
+ * @retval W25QXX_ERROR 状态读取失败，ErrorCode 已记录。
+ * @note 先读状态、后读墙钟：任务在两次读之间被抢占越过时限时，仍以刚读到的状态为准
+ *       判断空闲，只有读到忙且墙钟已过时限才判超时（同 #220 的写擦超时顺序）。
+ */
+static W25Qxx_StatusTypeDef w25qxx_poll_wip_clear(
+    W25Qxx_HandleTypeDef *hflash,
+    W25Qxx_ResetReportTypeDef *report,
+    bool *timed_out)
+{
+    const uint32_t start_tick_ms = hflash->BusOps->GetTickMs(hflash->BusContext);
+    uint32_t elapsed_ms;
+    uint8_t status_register_1;
+    W25Qxx_BusStatusTypeDef bus_status;
+
+    *timed_out = false;
+    for (;;)
+    {
+        bus_status = hflash->BusOps->ReadCommand(
+            hflash->BusContext,
+            W25QXX_COMMAND_READ_STATUS_REGISTER_1,
+            &status_register_1,
+            sizeof(status_register_1));
+        if (bus_status != W25QXX_BUS_OK)
+        {
+            return w25qxx_record_failure(hflash,
+                                         W25QXX_ERROR_READ_STATUS_REGISTER_1,
+                                         bus_status);
+        }
+
+        elapsed_ms = (uint32_t)(hflash->BusOps->GetTickMs(hflash->BusContext) -
+                                start_tick_ms);
+        if ((status_register_1 & W25QXX_STATUS_REGISTER_1_WIP_MASK) == 0u)
+        {
+            report->WipWaitMs += elapsed_ms;
+            return W25QXX_OK;
+        }
+
+        report->WipObserved = true;
+        report->BusyPolls++;
+        if (elapsed_ms >= W25QXX_IDLE_WAIT_TIMEOUT_MS)
+        {
+            report->WipWaitMs += elapsed_ms;
+            *timed_out = true;
+            return W25QXX_OK;
+        }
+    }
+}
+
+/**
+ * @brief  开机软复位并等待芯片空闲：先等 WIP 清零，再发 0x66/0x99，延时恢复后再确认空闲。
+ * @param[in,out] hflash 已绑定 BusOps（含 DelayMs 与 GetTickMs）和 BusContext 的 Handle；
+ *         应在 W25Qxx_Init 之前调用，成功时不改变 State，由随后的 Init 重置。
+ * @param[out] report 接收 WIP 观察、忙轮询次数、等待毫秒数与复位前超时标记；可为 NULL。
+ * @retval W25QXX_OK 复位命令已送达且复位后 WIP 已清零。
+ * @retval W25QXX_ERROR 参数或总线接缝缺失、状态读取或复位命令失败，或复位后
+ *         W25QXX_IDLE_WAIT_TIMEOUT_MS 内 WIP 仍未清零；Device 进入 ERROR。
+ * @note   复位前等待超时不算失败：此时芯片状态未知，复位正是补救，只在报告里标记
+ *         PreResetTimedOut，成败由复位后的等待决定。先等空闲再复位，是因为 Winbond
+ *         手册提示在擦写进行中受理复位序列可能破坏数据。阻塞，只在调度器启动前
+ *         的 Platform 初始化路径调用。
+ */
+W25Qxx_StatusTypeDef W25Qxx_ResetAndWaitIdle(
+    W25Qxx_HandleTypeDef *hflash,
+    W25Qxx_ResetReportTypeDef *report)
+{
+    W25Qxx_ResetReportTypeDef local_report = {0};
+    W25Qxx_BusStatusTypeDef bus_status;
+    bool timed_out;
+
+    if (hflash == NULL)
+    {
+        return W25QXX_ERROR;
+    }
+
+    if (report == NULL)
+    {
+        report = &local_report;
+    }
+
+    report->WipObserved = false;
+    report->WipWaitMs = 0u;
+    report->BusyPolls = 0u;
+    report->PreResetTimedOut = false;
+
+    if ((hflash->BusOps == NULL) ||
+        (hflash->BusContext == NULL) ||
+        (hflash->BusOps->ReadCommand == NULL) ||
+        (hflash->BusOps->ExecuteCommand == NULL) ||
+        (hflash->BusOps->GetTickMs == NULL) ||
+        (hflash->BusOps->DelayMs == NULL))
+    {
+        return w25qxx_record_failure(hflash,
+                                     W25QXX_ERROR_BUS_NOT_BOUND,
+                                     W25QXX_BUS_ERROR);
+    }
+
+    if (w25qxx_poll_wip_clear(hflash, report, &timed_out) != W25QXX_OK)
+    {
+        return W25QXX_ERROR;
+    }
+
+    report->PreResetTimedOut = timed_out;
+
+    bus_status = hflash->BusOps->ExecuteCommand(hflash->BusContext,
+                                                W25QXX_COMMAND_ENABLE_RESET);
+    if (bus_status == W25QXX_BUS_OK)
+    {
+        bus_status = hflash->BusOps->ExecuteCommand(hflash->BusContext,
+                                                    W25QXX_COMMAND_RESET_DEVICE);
+    }
+
+    if (bus_status != W25QXX_BUS_OK)
+    {
+        return w25qxx_record_failure(hflash, W25QXX_ERROR_RESET, bus_status);
+    }
+
+    hflash->BusOps->DelayMs(hflash->BusContext, W25QXX_RESET_RECOVERY_DELAY_MS);
+
+    if (w25qxx_poll_wip_clear(hflash, report, &timed_out) != W25QXX_OK)
+    {
+        return W25QXX_ERROR;
+    }
+
+    if (timed_out)
+    {
+        return w25qxx_record_failure(hflash,
+                                     W25QXX_ERROR_IDLE_WAIT_TIMEOUT,
+                                     W25QXX_BUS_TIMEOUT);
+    }
+
+    hflash->ErrorCode = W25QXX_ERROR_NONE;
+    hflash->LastBusStatus = W25QXX_BUS_OK;
+    return W25QXX_OK;
+}
+
+/**
  * @brief  初始化 W25Qxx Device 并读取 JEDEC 三字节芯片标识。
  * @param  hflash 已由 Platform 绑定 BusOps 和 BusContext 的 W25Qxx Handle。
  * @retval W25QXX_OK 已成功读取且缓存 JEDEC ID，Device 进入 READY。
