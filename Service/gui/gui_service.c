@@ -185,8 +185,9 @@ static void service_gui_touch_log_faults(void)
     if ((report.Events & PLATFORM_TOUCH_FAULT_EVENT_DISABLED) != 0u)
     {
         (void)lv_snprintf(text, sizeof(text),
-                          "Disabled after %lu consecutive failed reads; touch stays released.",
-                          (unsigned long)report.DisabledAfter);
+                          "Disabled after %lu consecutive failed reads in %lu ms; touch stays released.",
+                          (unsigned long)report.DisabledAfter,
+                          (unsigned long)report.DisabledAfterMs);
         (void)Service_Log_Post(SERVICE_LOG_LEVEL_ERROR, service_gui_touch_log_tag, text);
     }
 }

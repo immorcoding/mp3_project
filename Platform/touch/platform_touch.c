@@ -7,7 +7,7 @@
   *          本 Module 长期持有 FT6X36 Device 和 STM32 HAL I2C/GPIO Adapter
   *          Context，将 CubeMX 的 I2C2、TP_RST 与本板触摸地址装配为上层只需
   *          了解的初始化和 Chip ID 读取能力。TP_IRQ 暂不参与轮询式最小链路。
-  *          读点失败按 HWD-7 只丢这一帧并重置 I2C2，连续失败达上限才停用；
+  *          读点失败按 HWD-7 只丢这一帧并重置 I2C2，连续失败满约 1 s 才停用；
   *          调度器启动后不直接写日志（DIAG-1），故障事件经
   *          Platform_Touch_TakeFaultReport() 交给 GUI Service 记录。
   ******************************************************************************
@@ -116,14 +116,15 @@ static uint32_t platform_touch_map_bus_error(uint32_t hal_error,
 }
 
 /**
-  * @brief  处理一次读点失败：计数，未达上限则重置 I2C2 并让 Device 回到可读。
+  * @brief  处理一次读点失败：计数计时，连续失败未满停用时长则重置 I2C2 并让 Device 回到可读。
   * @param[in] bus_error 本次失败的 PLATFORM_TOUCH_BUS_ERROR_* 组合。
   * @note   不复位触摸芯片（FT6X36_Init() 要阻塞约 0.2 s）。I2C 重置或清除失败不单独
   *         处理：下一帧读取会再失败并计数，最终按上限停用。
   */
 static void platform_touch_handle_read_failure(uint32_t bus_error)
 {
-    if (platform_touch_fault_on_failure(&platform_touch_fault, bus_error) ==
+    /* HAL 毫秒时基（HAL_GetTick），回绕由失败计数块处理。 */
+    if (platform_touch_fault_on_failure(&platform_touch_fault, bus_error, HAL_GetTick()) ==
         PLATFORM_TOUCH_FAULT_DISABLE)
     {
         platform_touch_available = false;
@@ -147,7 +148,7 @@ Platform_StatusTypeDef Platform_Touch_Init(void)
 {
     /* 重新初始化失败时，不能泄漏上一次成功初始化留下的可用状态。 */
     platform_touch_available = false;
-    platform_touch_fault_init(&platform_touch_fault, PLATFORM_TOUCH_FAULT_DISABLE_LIMIT);
+    platform_touch_fault_init(&platform_touch_fault, PLATFORM_TOUCH_FAULT_DISABLE_MS);
 
     if (FT6X36_I2C_STM32HALAdapter_Bind(&hplatform_touch,
                                          &hplatform_touch_adapter) != FT6X36_OK)
@@ -172,8 +173,8 @@ Platform_StatusTypeDef Platform_Touch_Init(void)
 
 /**
   * @brief  查询当前触摸硬件是否仍可供上层读取。
-  * @retval true 最近一次初始化成功，且读点未因连续失败达上限而停用。
-  * @retval false 初始化失败，或读点连续失败已达上限（停用后不再重试）。
+  * @retval true 最近一次初始化成功，且读点未因连续失败满停用时长而停用。
+  * @retval false 初始化失败，或读点连续失败已满停用时长（停用后不再重试）。
   * @note   该查询不访问 I2C。当前只由启动阶段和唯一 GUI Task 使用，故无需额外
   *         同步；未来若由多个 Task 共享触摸能力，应重新定义状态并发规则。
   */
@@ -214,7 +215,7 @@ Platform_StatusTypeDef Platform_Touch_ReadID(uint8_t *chip_id)
   * @note   本 Module 不转换坐标方向或解释多指手势；这些 UI 语义由调用者按
   *         当前显示方向决定。当前实现只转发 FT6X36 的第一触点。
   *         HWD-7：本帧失败时 point 报告释放，并已重置 I2C2 供下一帧重试；连续失败
-  *         达 PLATFORM_TOUCH_FAULT_DISABLE_LIMIT 才停用。不在此记日志。
+  *         持续满 PLATFORM_TOUCH_FAULT_DISABLE_MS 才停用。不在此记日志。
   */
 Platform_StatusTypeDef Platform_Touch_ReadRawPoint(
     Platform_Touch_RawPointTypeDef *point)

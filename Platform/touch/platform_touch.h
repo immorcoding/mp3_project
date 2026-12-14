@@ -24,7 +24,7 @@ typedef struct
 /* Platform_Touch_FaultReportTypeDef.Events 的位：自上次取走以来发生过的故障事件。 */
 #define PLATFORM_TOUCH_FAULT_EVENT_FAILED     0x01u  /**< 一轮故障的首次读失败（连续失败计数从 0 变 1）。 */
 #define PLATFORM_TOUCH_FAULT_EVENT_RECOVERED  0x02u  /**< 失败后又读成功，连续失败计数清零。 */
-#define PLATFORM_TOUCH_FAULT_EVENT_DISABLED   0x04u  /**< 连续失败达上限，触摸已停用且不再重试。 */
+#define PLATFORM_TOUCH_FAULT_EVENT_DISABLED   0x04u  /**< 连续失败满停用时长，触摸已停用且不再重试。 */
 
 /* Platform_Touch_FaultReportTypeDef.FirstBusError 的位：首次失败时总线报告的错误种类，可多位同时出现。 */
 #define PLATFORM_TOUCH_BUS_ERROR_BERR     0x01u  /**< 总线错误（非法 START/STOP）。 */
@@ -44,6 +44,7 @@ typedef struct
     uint32_t FirstBusError;   /**< FAILED 事件时首次失败的 PLATFORM_TOUCH_BUS_ERROR_* 组合。 */
     uint32_t RecoveredAfter;  /**< RECOVERED 事件时恢复前的连续失败次数。 */
     uint32_t DisabledAfter;   /**< DISABLED 事件时停用前的连续失败次数。 */
+    uint32_t DisabledAfterMs; /**< DISABLED 事件时从本轮第一次失败到停用的毫秒数。 */
 } Platform_Touch_FaultReportTypeDef;
 
 Platform_StatusTypeDef Platform_Touch_Init(void);

@@ -15,38 +15,44 @@
 #include <stddef.h>
 
 /**
-  * @brief  清零计数并设定连续失败上限。
+  * @brief  清零计数并设定停用时长。
   * @param[out] fault 失败计数状态。
-  * @param[in] limit 连续失败上限；传 0 按 1 处理（第一次失败即停用）。
+  * @param[in] disable_ms 连续失败持续满此毫秒数即停用；传 0 则第一次失败即停用。
   */
-void platform_touch_fault_init(platform_touch_fault_t *fault, uint32_t limit)
+void platform_touch_fault_init(platform_touch_fault_t *fault, uint32_t disable_ms)
 {
     if (fault == NULL)
     {
         return;
     }
 
-    fault->limit = (limit == 0u) ? 1u : limit;
+    fault->disable_ms = disable_ms;
     fault->consecutive = 0u;
+    fault->first_failure_ms = 0u;
     fault->disabled = false;
     fault->pending.Events = 0u;
     fault->pending.FirstBusError = 0u;
     fault->pending.RecoveredAfter = 0u;
     fault->pending.DisabledAfter = 0u;
+    fault->pending.DisabledAfterMs = 0u;
 }
 
 /**
   * @brief  记一次读失败并给出判定。
   * @param[in,out] fault 失败计数状态。
   * @param[in] bus_error 本次失败的 PLATFORM_TOUCH_BUS_ERROR_* 组合；只在一轮故障的首次失败时记入报告。
-  * @retval PLATFORM_TOUCH_FAULT_RETRY 未达上限：丢弃这一帧、重置 I2C 后继续。
-  * @retval PLATFORM_TOUCH_FAULT_DISABLE 已达上限或此前已停用：不再访问 I2C。
+  * @param[in] now_ms 本次失败的时刻（毫秒，单调递增，允许 32 位回绕）。
+  * @retval PLATFORM_TOUCH_FAULT_RETRY 连续失败未满停用时长：丢弃这一帧、重置 I2C 后继续。
+  * @retval PLATFORM_TOUCH_FAULT_DISABLE 已满停用时长或此前已停用：不再访问 I2C。
   * @note   同一轮故障只在首次失败与停用时各报告一次，不刷屏。
   */
 platform_touch_fault_verdict_t platform_touch_fault_on_failure(
     platform_touch_fault_t *fault,
-    uint32_t bus_error)
+    uint32_t bus_error,
+    uint32_t now_ms)
 {
+    uint32_t elapsed_ms;
+
     if (fault == NULL)
     {
         return PLATFORM_TOUCH_FAULT_DISABLE;
@@ -62,13 +68,17 @@ platform_touch_fault_verdict_t platform_touch_fault_on_failure(
     {
         fault->pending.Events |= PLATFORM_TOUCH_FAULT_EVENT_FAILED;
         fault->pending.FirstBusError = bus_error;
+        fault->first_failure_ms = now_ms;
     }
 
-    if (fault->consecutive >= fault->limit)
+    /* 无符号相减：毫秒计数回绕时经过时长仍对。 */
+    elapsed_ms = now_ms - fault->first_failure_ms;
+    if (elapsed_ms >= fault->disable_ms)
     {
         fault->disabled = true;
         fault->pending.Events |= PLATFORM_TOUCH_FAULT_EVENT_DISABLED;
         fault->pending.DisabledAfter = fault->consecutive;
+        fault->pending.DisabledAfterMs = elapsed_ms;
         return PLATFORM_TOUCH_FAULT_DISABLE;
     }
 
@@ -112,5 +122,6 @@ bool platform_touch_fault_take_report(platform_touch_fault_t *fault,
     fault->pending.FirstBusError = 0u;
     fault->pending.RecoveredAfter = 0u;
     fault->pending.DisabledAfter = 0u;
+    fault->pending.DisabledAfterMs = 0u;
     return report->Events != 0u;
 }

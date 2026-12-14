@@ -41,6 +41,7 @@ bool Platform_Touch_TakeFaultReport(Platform_Touch_FaultReportTypeDef *report)
         report->FirstBusError = 0u;
         report->RecoveredAfter = 0u;
         report->DisabledAfter = 0u;
+        report->DisabledAfterMs = 0u;
     }
     return false;
 }
