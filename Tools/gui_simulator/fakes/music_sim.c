@@ -34,6 +34,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "APP/apps/music/catalog/catalog.h"
 #include "APP/apps/music/catalog/catalog_name.h"
 #include "APP/apps/music/foreground/music_foreground.h"
 #include "APP/apps/music/music_cells.h"
@@ -288,6 +289,14 @@ static void music_sim_answer_title(const MusicCells_TitleRequestTypeDef *request
     }
 
     music_sim_publish_title(request->Sequence, music_sim_generation, request->Index);
+}
+
+/**
+ * @brief 替身的曲库内存准备：什么都不做，与生产的 `catalog_boot_init()` 同名。
+ * @note  真实的 `music_boot_init()` 经注册表调用它；模拟器没有曲库锁和扫描状态，曲库由本文件的固定曲目代替。
+ */
+void catalog_boot_init(void)
+{
 }
 
 /**

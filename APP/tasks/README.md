@@ -5,7 +5,7 @@
 ## APP 内部 Interface
 
 - `app_task_start()`：由 `APP/app.c` 创建 bootstrap task 并启动调度器；
-- `log_task()`、`audio_reader_task()`、`volume_task()`、`background_task()`、`foreground_task()`、`playback_task()`、`monitor_task()`、`gui_task()`：仅作为 FreeRTOS `TaskFunction_t` 交给创建器。播放任务用 `xTaskCreateStatic` 创建（TCB 与栈在 `app_tasks.c` 的 DTCM `.bss`）；卷任务同样静态创建，TCB 在 `.bss`，栈放 AXI SRAM 新段 `.app_axi_ram`；音频读取任务由 `audio_reader_task_create()` 静态创建（`audio_reader/audio_reader_task.c`，栈 4 KiB 同样在 `.app_axi_ram`），块池和两个信箱由 Boot 里的 `audio_reader_boot_init()` 先初始化；后台任务由 `background_task_create()` 静态创建（`background/background_task.c`，栈 6 KiB 同样在 `.app_axi_ram`）；一次性的 Flash 启动任务由卷任务静态创建（`volume/flash/volume_flash_task.c`，栈同样在 `.app_axi_ram`），其余任务仍用 `xTaskCreate`；`.app_axi_ram` 现有 0x9380 = 37760 B（五个任务栈 24 KiB：卷 4、音频读取 4、Flash 启动 4、后台 6、前台 6，加界面数据格子与 GUI 副本）；**Storage Task 随 #220 删除**（`storage_task()`、`Storage_StatusTypeDef`、`APP/tasks/storage/` 都不存在了，它的 README 拆到了卷任务、音频读取任务、曲库、后台任务和本页）；
+- `log_task()`、`audio_reader_task()`、`volume_task()`、`background_task()`、`foreground_task()`、`playback_task()`、`monitor_task()`、`gui_task()`：仅作为 FreeRTOS `TaskFunction_t` 交给创建器。每个任务都由自己目录里的 `<任务>_task_create()` 创建（返回任务句柄，失败为 `NULL`），`app_tasks.c` 的 Boot 任务只按顺序调用它们，不再内联 `xTaskCreate*`（#229）：播放任务（`playback_task_create()`）静态创建，TCB 与栈在 `playback_task.c` 的 DTCM `.bss`；卷任务（`volume_task_create()`）同样静态创建，TCB 在 `.bss`，栈放 AXI SRAM 新段 `.app_axi_ram`；音频读取任务（`audio_reader_task_create()`，栈 4 KiB 同样在 `.app_axi_ram`），块池和两个信箱由 Boot 里的 `audio_reader_boot_init()` 先初始化；后台任务（`background_task_create()`，栈 6 KiB 同样在 `.app_axi_ram`）；前台任务（`foreground_task_create()`）；一次性的 Flash 启动任务由卷任务静态创建（`volume/flash/volume_flash_task.c`，栈同样在 `.app_axi_ram`）；Log、Monitor、GUI 任务（`log_task_create()`、`monitor_task_create()`、`gui_task_create()`）动态创建；`.app_axi_ram` 现有 0x9380 = 37760 B（五个任务栈 24 KiB：卷 4、音频读取 4、Flash 启动 4、后台 6、前台 6，加界面数据格子与 GUI 副本）；**Storage Task 随 #220 删除**（`storage_task()`、`Storage_StatusTypeDef`、`APP/tasks/storage/` 都不存在了，它的 README 拆到了卷任务、音频读取任务、曲库、后台任务和本页）；
 - `foreground_task_wake()`（`foreground/foreground_task.h`）：APP 内部接口（#202 M 节授权），叫醒前台任务把所有应用的前台 step 各调一遍；任何任务上下文可调，不得从 ISR 调，见 [前台任务](foreground/README.md)；
 - `background_task_wake()`（`background/background_task.h`）：APP 内部接口（#202 M 节授权），叫醒后台任务把所有作业各调一遍；任何任务上下文可调，不得从 ISR 调，见 [后台任务](background/README.md)；
 - `playback_command_send()`、`playback_snapshot_read()`：播放任务公开合同（`playback/playback_contract.h`），只给音乐应用 GUI 分区（`APP/apps/music/gui/`）和模拟器脚本化后端使用，见 [播放任务](playback/README.md)。
@@ -57,4 +57,4 @@ Task 是 APP 创建后的运行时执行上下文：任务通过 Service/Platfor
 
 ## 命名
 
-任务入口和内部 Implementation 使用 `snake_case`；栈/优先级宏以 `APP_<TASK>_...` 命名。`APP/tasks` 是 APP 的私有分区，不因目录存在而形成面向其他 Module 的公开 Interface。
+任务入口和内部 Implementation 使用 `snake_case`；栈/优先级/任务名宏以 `APP_<TASK>_...` 命名（`APP_<TASK>_TASK_NAME` 在 `APP/app_config.h` 只定义一次，创建处与 Monitor 的登记表都引用它；名字最长 15 个字符）；前台、后台任务一圈共用的毫秒换 tick 与叫醒通知在 `app_task_loop.h`。`APP/tasks` 是 APP 的私有分区，不因目录存在而形成面向其他 Module 的公开 Interface。

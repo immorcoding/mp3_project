@@ -20,7 +20,7 @@
 | 字段 | 谁调用 | 时机 |
 |---|---|---|
 | `name` | 前台任务的 step 耗时日志 | 日志里标明是哪个应用的 step 慢（短名，例如 `music`） |
-| `boot_init` | `APP/tasks/app_tasks.c`（Boot 任务，`app_table_boot_init()`） | 创建前台任务和 GUI 任务**之前**调用一次：初始化应用的界面数据格子、缓存键表、`.apps_sdram` 里的组装缓冲。栈只有 192 word，函数要浅，不调文件接口 |
+| `boot_init` | `APP/tasks/app_tasks.c`（Boot 任务，`app_table_boot_init()`） | 创建前台任务和 GUI 任务**之前**调用一次：初始化应用的界面数据格子、缓存键表、`.apps_sdram` 里的组装缓冲（音乐还含曲库锁与扫描状态 `catalog_boot_init()`）。栈只有 192 word，函数要浅，不调文件接口 |
 | `gui_init` | `APP/tasks/gui/gui_task.c` | `Service_GUI_Init()` 成功之后调用一次 |
 | `gui_step` | `APP/tasks/gui/gui_task.c` | 每圈 `Service_GUI_ConsumeInput()` 之后、`Service_GUI_Process()` 之前；不等文件、不查询卷状态 |
 | `foreground_step` | `APP/tasks/foreground/foreground_task.c` | 前台任务每圈每个应用恰好一次；返回“多少 ms 后再叫我”（0 马上，`FOREGROUND_WAIT_FOREVER` 等通知），取所有应用里的最小值 |

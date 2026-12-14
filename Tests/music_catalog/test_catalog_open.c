@@ -1365,7 +1365,7 @@ static void test_stream_info_line(void)
 
     line = log_last_prefix("Stream");
     assert(line->level == SERVICE_LOG_LEVEL_INFO);
-    assert(strcmp(line->tag, "STORAGE") == 0);
+    assert(strcmp(line->tag, "Catalog") == 0);
     assert(strcmp(line->text, "Stream pos=12 off=345678 open=2100 lseek=870") == 0);
 }
 

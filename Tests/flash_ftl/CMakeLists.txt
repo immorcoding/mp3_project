@@ -67,13 +67,13 @@ add_executable(flash_file_benchmark_tests
     ../../Service/filesystem/filesystem_lock.c
     ../../Service/filesystem/filesystem_entry.c
     ../../Service/filesystem/filesystem_status.c
-    ../../APP/tasks/volume/benchmark/storage_flash_file_benchmark.c)
+    ../../APP/tasks/volume/benchmark/flash_file_benchmark.c)
 target_include_directories(flash_file_benchmark_tests BEFORE PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}/host_config" ../stubs/freertos ../..
     ../../FATFS/Target ../../Middlewares/Third_Party/FatFs/src)
 target_compile_definitions(flash_file_benchmark_tests PRIVATE FTL_TEST_FATFS
-    FTL_TEST_FILE_BENCHMARK STORAGE_FLASH_BENCHMARK_ENABLE=1
-    STORAGE_FLASH_BENCHMARK_FILE_TOTAL_BYTES=16384)
+    FTL_TEST_FILE_BENCHMARK APP_FLASH_BENCHMARK_ENABLE=1
+    APP_FLASH_BENCHMARK_FILE_TOTAL_BYTES=16384)
 target_compile_options(flash_file_benchmark_tests PRIVATE -UNDEBUG)
 foreach(OP WriteFile ReadFile SyncFile CloseFile RemoveFile)
     target_link_options(flash_file_benchmark_tests PRIVATE "-Wl,--wrap=Service_Filesystem_${OP}")

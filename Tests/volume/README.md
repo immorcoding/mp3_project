@@ -9,7 +9,7 @@
 | `volume_sd_default_tests`、`volume_sd_benchmark_tests`、`volume_sd_hook_tests` | `volume_sd`、`volume_sd_benchmark_order`、`volume_sd_fake_bounce_hook` | `volume_sd.c`、`volume_reconcile.c`、`volume_event.c` | 共用 FreeRTOS 桩、Service Log 替身（`Tests/stubs/lock_env`）、**Filesystem Service 的七个入口在测试文件里用脚本化的假实现**（StartSD、RefreshSD、PauseSD、ResumeSD、InitSD、MountSD、UnmountSD） |
 | `volume_flash_tests` | `volume_flash` | `volume_flash.c`、`volume_event.c` | 共用桩、Service Log 替身、Filesystem 的 InitFlash、MountFlash、FormatAndMountFlash 假实现 |
 
-`volume_sd` 的同一份测试源编三次：默认配置；`STORAGE_SD_BENCHMARK_ENABLE=1`（验证 SD 基准在发卷就绪之前运行：此时卷已挂载，卷序号还没变）；`VOLUME_HOOK_FAKE_BOUNCE=1`（验证假抖动钩子的 HOOK 行与节拍；钩子的节拍锚在启动的 tick，别的用例用的假时间会被它当成到期，所以这个配置只跑钩子相关的两个用例）。
+`volume_sd` 的同一份测试源编三次：默认配置；`APP_SD_BENCHMARK_ENABLE=1`（验证 SD 基准在发卷就绪之前运行：此时卷已挂载，卷序号还没变）；`VOLUME_HOOK_FAKE_BOUNCE=1`（验证假抖动钩子的 HOOK 行与节拍；钩子的节拍锚在启动的 tick，别的用例用的假时间会被它当成到期，所以这个配置只跑钩子相关的两个用例）。
 
 ## 覆盖
 

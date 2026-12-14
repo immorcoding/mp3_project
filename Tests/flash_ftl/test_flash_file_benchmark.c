@@ -2,8 +2,8 @@
  * @file test_flash_file_benchmark.c
  * @brief 真实 APP/Service/FatFs/USER/FTL 文件回归；仅替换任务、日志和故障边界。
  */
-#include "APP/tasks/volume/benchmark/storage_flash_benchmark.h"
-#include "APP/tasks/volume/benchmark/storage_flash_benchmark_config.h"
+#include "APP/tasks/volume/benchmark/flash_benchmark.h"
+#include "APP/tasks/volume/benchmark/flash_benchmark_config.h"
 #include "Service/filesystem/filesystem_file.h"
 #include "Service/filesystem/filesystem_service.h"
 #include "Service/log/log_service.h"
@@ -287,7 +287,7 @@ int test_flash_file_benchmark(void)
         assert(Service_Filesystem_InitFlash() == SERVICE_OK);
     }
     TCHAR path[40] = {(TCHAR)USERPath[0], ':', '/'};
-    const char *name = STORAGE_FLASH_BENCHMARK_FILE_NAME;
+    const char *name = APP_FLASH_BENCHMARK_FILE_NAME;
     for (size_t i = 0; i <= strlen(name); i++)
     {
         path[i + 3U] = (TCHAR)(unsigned char)name[i];
@@ -306,9 +306,9 @@ int test_flash_file_benchmark(void)
     DWORD free_before;
     FATFS *free_fs;
     assert(f_getfree(drive, &free_before, &free_fs) == FR_OK);
-    storage_flash_benchmark_run_file();
+    flash_benchmark_run_file();
     unsigned attempts = removes;
-    storage_flash_benchmark_run_file();
+    flash_benchmark_run_file();
     assert(removes == attempts);
     FILINFO info;
     FRESULT exists = f_stat(path, &info);

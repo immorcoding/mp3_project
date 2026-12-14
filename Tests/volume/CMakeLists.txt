@@ -51,7 +51,7 @@ foreach(VOLUME_SD_VARIANT default benchmark hook)
     target_compile_features(${VOLUME_SD_TARGET} PRIVATE c_std_11)
     target_compile_options(${VOLUME_SD_TARGET} PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 endforeach()
-target_compile_definitions(volume_sd_benchmark_tests PRIVATE STORAGE_SD_BENCHMARK_ENABLE=1)
+target_compile_definitions(volume_sd_benchmark_tests PRIVATE APP_SD_BENCHMARK_ENABLE=1)
 target_compile_definitions(volume_sd_hook_tests PRIVATE VOLUME_HOOK_FAKE_BOUNCE=1)
 
 add_test(NAME volume_sd COMMAND volume_sd_default_tests)

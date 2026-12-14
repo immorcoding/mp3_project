@@ -12,6 +12,7 @@
 /* Includes ------------------------------------------------------------------*/
 #include "APP/tasks/log/log_task.h"
 
+#include "APP/app_config.h"
 #include "Service/log/log_service.h"
 
 #include "Middlewares/Third_Party/FreeRTOS/Source/include/FreeRTOS.h"
@@ -33,4 +34,26 @@ void log_task(void *handle)
         vTaskDelay(pdMS_TO_TICKS(5));
         (void)Service_Log_Consume();
     }
+}
+
+/**
+ * @brief  创建日志任务（动态栈）。
+ * @return 任务句柄；创建失败（内核堆不足）为 NULL。
+ * @note   由 Boot 任务（`app_tasks.c`）调用。必须晚于 `Service_Log_Init()`：任务一运行就消费日志队列。
+ */
+TaskHandle_t log_task_create(void)
+{
+    TaskHandle_t task = NULL;
+
+    if (xTaskCreate(log_task,
+                    APP_LOG_TASK_NAME,
+                    APP_LOG_TASK_STACK_WORDS,
+                    NULL,
+                    APP_LOG_TASK_PRIORITY,
+                    &task) != pdPASS)
+    {
+        return NULL;
+    }
+
+    return task;
 }

@@ -40,7 +40,7 @@
 
 `.app_axi_ram` 在本票时是 `0x4800` = 18432 B（Debug map：`0x2404b600` 至 `0x2404fe00`）：卷 4096、读取任务 4096、后台 6144、Flash 启动 4096，没有别的贡献者；#218 加前台任务栈 6144 和音乐的格子与 GUI 副本后是 0x9380 = 37760 B，见 [前台任务](../foreground/README.md)“栈、内存与段”。链接脚本、`FreeRTOSConfig.h` 一个字没改。HWD-2：NOLOAD 不清零，栈由 `xTaskCreateStatic` 整块填成已知值后才首次使用，`audio_reader_task.c` 有和卷任务、后台任务相同的 `_Static_assert`。栈只经 CPU 读写，不作 DMA，不需要 Cache 维护。**MPU**：`Core/Src/main.c` 只配了 SDRAM 一个 MPU 区域（Region 2，0xC0000000 起 32 MB），AXI SRAM（0x24000000 起）走默认内存映射；`.app_axi_ram` 只由单核 CPU 读写栈，没有 DMA 与 Cache 一致性问题，没有为这个段新增或修改 MPU 区域（与卷任务、Flash 启动任务、后台任务同一结论）。栈 4 KiB 是初值，由 R4.11 修正：Storage 单任务做全部工作时板测最低剩余 1480 B / 4096 B；读取任务的函数栈帧都很小（Debug 最大的 `audio_reader_end_stream_card_removed` 144 B，含 96 B 日志缓冲），最深的调用链（开流 → 按定位符打开 → 探测）与拆分前相同，所以预期余量不比 1480 B 差。
 
-**启动**（`app_tasks.c` 的 `create_task`，即 Boot 任务）：Log Task → 可选的 SDRAM 自检 → `catalog_boot_init()` → **`audio_reader_boot_init()`（块池和两个信箱）** → `ui_cell_boot_init()`、`app_table_boot_init()`（#218，界面数据锁与各应用的内存准备）→ **Audio Read Task** → Volume Task → Playback Task → 前台任务（#218）→ Monitor、GUI、后台。块池 NOLOAD 段此后才有主（SDRAM 自检是破坏性的，必须在它之前独占运行，HWD-2），做完才创建用到块池和信箱的任务。读取任务入口：记下自己的句柄、登记卷事件订阅、（钩子打开时投一行 `HOOK:`）、进循环；第一圈**不等**，先比对一次卷序号、看一次请求信箱，所以它比第一条请求启动得晚、比卷任务启动得早或晚，都不会漏。
+**启动**（`app_tasks.c` 的 `create_task`，即 Boot 任务）：Log Task → 可选的 SDRAM 自检 → **`audio_reader_boot_init()`（块池和两个信箱）** → `ui_cell_boot_init()`、`app_table_boot_init()`（#218，界面数据锁与各应用的内存准备；音乐的 `boot_init` 里含 `catalog_boot_init()`）→ **Audio Read Task** → Volume Task → Playback Task → 前台任务（#218）→ Monitor、GUI、后台。块池 NOLOAD 段此后才有主（SDRAM 自检是破坏性的，必须在它之前独占运行，HWD-2），做完才创建用到块池和信箱的任务。读取任务入口：记下自己的句柄、登记卷事件订阅、（钩子打开时投一行 `HOOK:`）、进循环；第一圈**不等**，先比对一次卷序号、看一次请求信箱，所以它比第一条请求启动得晚、比卷任务启动得早或晚，都不会漏。
 
 ### Boot 栈核算（当时 128 word = 512 B；#220 起 192 word，最新核算见 [卷任务](../volume/README.md)“默认构建的 Boot 栈核算”）
 
@@ -151,7 +151,7 @@ SD 只有 4 个文件槽、2 个目录槽（`_FS_LOCK` 9，Flash 2 加 1，共 9
 
 块池 32 × 32 KiB = 1 MiB 放 SDRAM NOLOAD 段，块内容入队才有效，不依赖清零，**块只由 CPU 读写，不是 DMA 目标**（SD DMA → bounce buffer → memcpy 进块 → 播放任务 memcpy 进窗口）。
 
-- **启动**：`audio_reader_block_init()` 现在由 Boot 任务调用（原来在 Storage Task 里），晚于 Boot 任务里可选的 `storage_sdram_benchmark_run()` 全容量诊断（诊断是破坏性的，只能在块池入队前独占运行），早于创建音频读取任务和播放任务；只建队列并入队块指针，不触碰块内容。SDRAM 在 `main()` 经 `Platform/sdram` 完成正式初始化后任务才运行，满足“正式初始化之后、首次使用前”。队列控制块与存储放 DTCM `.bss`（块池两个队列 416 B，两个信箱 200 B，任务 TCB 120 B，读取任务的其余静态状态约 500 B，其中一次读全的曲目 280 B、探测缓冲 170 B）。
+- **启动**：`audio_reader_block_init()` 现在由 Boot 任务调用（原来在 Storage Task 里），晚于 Boot 任务里可选的 `sdram_benchmark_run()` 全容量诊断（诊断是破坏性的，只能在块池入队前独占运行），早于创建音频读取任务和播放任务；只建队列并入队块指针，不触碰块内容。SDRAM 在 `main()` 经 `Platform/sdram` 完成正式初始化后任务才运行，满足“正式初始化之后、首次使用前”。队列控制块与存储放 DTCM `.bss`（块池两个队列 416 B，两个信箱 200 B，任务 TCB 120 B，读取任务的其余静态状态约 500 B，其中一次读全的曲目 280 B、探测缓冲 170 B）。
 - **MPU**：`Core/Src/main.c` 的 Region 2 把 0xC0000000 起 32 MB 设为 Cacheable、Bufferable、不可执行、全访问，块池落其中；块只由单核 CPU 两个任务读写，无 DMA 与 Cache 一致性问题，ARC-18 不适用。
 - **链接段**：块池在链接脚本 `STM32H743xG_flash.ld` 的独立段 `.storage_audio_pool`（NOLOAD，>SDRAM），位于 `.sdram_framebuffer` 之后；段名由 `audio_reader_config.h` 的 `AUDIO_READER_POOL_SECTION` 持有，**改名不改段名**（#202 A 节），链接脚本这次一个字没改。Debug map：`c05dca20`、`0x100100` B。`hw:pending`：上板确认 map 中块池落点、SDRAM 总用量在容量内。
 
@@ -176,7 +176,7 @@ SD 只有 4 个文件槽、2 个目录槽（`_FS_LOCK` 9，Flash 2 加 1，共 9
 | `Volume event subscription failed.` | ERROR | 订阅表满（不会发生） | 开机 1 次 |
 | `HOOK: locator_miss ON` | WARN | 钩子打开时任务入口 | 开机 1 次 |
 
-`Stream pos= off= open= lseek=`（INFO）与 `Locator miss pos=`（WARN）仍由曲库的诊断模块投，标签 `STORAGE`，格式不变。
+`Stream pos= off= open= lseek=`（INFO）与 `Locator miss pos=`（WARN）仍由曲库的诊断模块投，标签 `Catalog`（0.10.1 前是 `STORAGE`），格式不变。
 
 **消息池核算**（Service Log 30 块，Log Task 每 5 ms 转交一条，排空约 5 ms/行）：Monitor 稳态现在 10 个任务共 15 行（`Audio Read Task` 多一行），开机后 `MountFlash` 期间 11 个任务共 16 行；最坏同时到达 = Monitor 16 + Filesystem 持锁统计 3 + 曲库短锁 1 + 一次拔卡 6 = **26 行，留 4 块**。拔卡的 6 行沿用上一票的口径（卷路径日志按上界 5 行：`sd edge`、`sd settle`、人读日志，刷新失败时再加诊断），加本任务新增的 `CARD_REMOVED lat=` 1 行；上一票的口径没有计入读取被打断时的 `Audio read interrupted` 和播放侧的 `Stop reason=CARD_REMOVED`（各 1 行，一次正常的播放中拔卡实际是 `sd edge`、`sd settle`、`Card removed.`、`Audio read interrupted`、`Stop reason`、`CARD_REMOVED lat` 共 6 行，刷新失败的罕见路径才到 8 行），更保守的口径是 Monitor 16 + 3 + 1 + 8 = 28 行，留 2 块。`SERVICE_BUSY` 是异常路径，同一时刻最多再加 1 行（26 行变 27 行，留 3 块；保守口径 29 行，留 1 块）。Flash 压力钩子打开的构建再加统计行 1 行；它的“卷满”和“停下”两条偶发行同时撞上整套最坏情形是 30 行以上，没有余量，实际上这几条同时到达的概率很低，真有丢失会在 Monitor 的 `Health log_svc=` 里数出来，丢了要注明、受影响的行不算通过（R1.3）。定位符失效钩子打开的构建每次开流多一行 `Locator miss`（WARN），只在用户点播放时出现，不与 Monitor 的批次叠加成新的最坏情形。
 

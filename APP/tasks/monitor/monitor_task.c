@@ -71,12 +71,12 @@ static char monitor_line[MONITOR_LOG_LINE_LENGTH];
   */
 static UBaseType_t monitor_get_task_stack_words(const char *task_name)
 {
-    if (strcmp(task_name, "Create Task") == 0)
+    if (strcmp(task_name, APP_BOOT_TASK_NAME) == 0)
     {
         return APP_BOOT_TASK_STACK_WORDS;
     }
 
-    if (strcmp(task_name, "Volume Task") == 0)
+    if (strcmp(task_name, APP_VOLUME_TASK_NAME) == 0)
     {
         return APP_VOLUME_TASK_STACK_WORDS;
     }
@@ -87,7 +87,7 @@ static UBaseType_t monitor_get_task_stack_words(const char *task_name)
         return APP_AUDIO_READER_TASK_STACK_WORDS;
     }
 
-    if (strcmp(task_name, "Background Task") == 0)
+    if (strcmp(task_name, APP_BACKGROUND_TASK_NAME) == 0)
     {
         return APP_BACKGROUND_TASK_STACK_WORDS;
     }
@@ -100,27 +100,27 @@ static UBaseType_t monitor_get_task_stack_words(const char *task_name)
 
     /* 一次性任务：只在开机后 MountFlash 期间存在（3.3 至 8.3 s），自删之后 Monitor 读不到它的栈，
      * 所以它自删前自己打一行栈水位。名字必须与 volume_flash_task.c 创建时一致。 */
-    if (strcmp(task_name, "Flash Boot Task") == 0)
+    if (strcmp(task_name, APP_FLASH_BOOT_TASK_NAME) == 0)
     {
         return APP_FLASH_BOOT_TASK_STACK_WORDS;
     }
 
-    if (strcmp(task_name, "Log Task") == 0)
+    if (strcmp(task_name, APP_LOG_TASK_NAME) == 0)
     {
         return APP_LOG_TASK_STACK_WORDS;
     }
 
-    if (strcmp(task_name, "Monitor Task") == 0)
+    if (strcmp(task_name, APP_MONITOR_TASK_NAME) == 0)
     {
         return APP_MONITOR_TASK_STACK_WORDS;
     }
 
-    if (strcmp(task_name, "GUI Task") == 0)
+    if (strcmp(task_name, APP_GUI_TASK_NAME) == 0)
     {
         return APP_GUI_TASK_STACK_WORDS;
     }
 
-    if (strcmp(task_name, "Playback Task") == 0)
+    if (strcmp(task_name, APP_PLAYBACK_TASK_NAME) == 0)
     {
         return APP_PLAYBACK_TASK_STACK_WORDS;
     }
@@ -391,4 +391,26 @@ void monitor_task(void *handle)
 
         (void)Platform_LED_Toggle(PLATFORM_LED_ID_STATUS);
     }
+}
+
+/**
+ * @brief  创建监控任务（动态栈）。
+ * @return 任务句柄；创建失败（内核堆不足）为 NULL。
+ * @note   由 Boot 任务（`app_tasks.c`）调用。
+ */
+TaskHandle_t monitor_task_create(void)
+{
+    TaskHandle_t task = NULL;
+
+    if (xTaskCreate(monitor_task,
+                    APP_MONITOR_TASK_NAME,
+                    APP_MONITOR_TASK_STACK_WORDS,
+                    NULL,
+                    APP_MONITOR_TASK_PRIORITY,
+                    &task) != pdPASS)
+    {
+        return NULL;
+    }
+
+    return task;
 }

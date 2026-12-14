@@ -126,7 +126,7 @@ static void begin_scenario(void)
 /** @brief 全部轮流：每圈每个作业恰好调一次，按表里的顺序，第一个返回 0 也不短路。 */
 static void test_every_job_is_called_once_per_lap_in_order(void)
 {
-    const background_job_step_t table[] = {job0, job1, job2};
+    const Background_JobStepCallback_t table[] = {job0, job1, job2};
 
     begin_scenario();
     jobs_state[0].returns = 0U; /* 马上再叫我，但这一圈后面的作业照样要调。 */
@@ -151,8 +151,8 @@ static void test_every_job_is_called_once_per_lap_in_order(void)
 /** @brief 最小等待：取各作业返回值里最小的，0 最小，等通知的哨兵最大；表空或全是空项是等通知。 */
 static void test_lap_returns_the_smallest_wait(void)
 {
-    const background_job_step_t table[] = {job0, job1, job2, job3};
-    const background_job_step_t with_gaps[] = {NULL, job1, NULL};
+    const Background_JobStepCallback_t table[] = {job0, job1, job2, job3};
+    const Background_JobStepCallback_t with_gaps[] = {NULL, job1, NULL};
 
     begin_scenario();
     jobs_state[0].returns = 500U;
@@ -193,7 +193,7 @@ static void test_wait_ticks_conversion(void)
 /** @brief 没人叫醒：睡满最小等待（桩里 tick 前进 20），返回假；作业这一圈调了一次。 */
 static void test_step_sleeps_the_smallest_wait_when_nobody_wakes(void)
 {
-    const background_job_step_t table[] = {job0, job1};
+    const Background_JobStepCallback_t table[] = {job0, job1};
 
     begin_scenario();
     jobs_state[0].returns = 300U;
@@ -211,7 +211,7 @@ static void test_step_sleeps_the_smallest_wait_when_nobody_wakes(void)
 /** @brief 全部等通知：无限等待，没有定时叫醒；没有作业（默认构建）同样一直阻塞。 */
 static void test_step_blocks_forever_when_every_job_waits_for_a_notification(void)
 {
-    const background_job_step_t table[] = {job0, job1};
+    const Background_JobStepCallback_t table[] = {job0, job1};
 
     begin_scenario();
     assert(!background_loop_step(table, 2U));
@@ -227,7 +227,7 @@ static void test_step_blocks_forever_when_every_job_waits_for_a_notification(voi
 /** @brief 通知提前醒：睡眠期间有人叫醒，返回真，时间没有前进到睡满；无限等待也叫得醒。 */
 static void test_step_wakes_early_on_notification(void)
 {
-    const background_job_step_t table[] = {job0, job1};
+    const Background_JobStepCallback_t table[] = {job0, job1};
 
     begin_scenario();
     jobs_state[0].returns = 5000U;
@@ -248,7 +248,7 @@ static void test_step_wakes_early_on_notification(void)
 /** @brief 通知在作业运行期间到达（不在睡眠里）不会丢：这一圈睡眠立刻结束，下一圈马上再调所有作业。 */
 static void test_notification_during_the_lap_is_not_lost(void)
 {
-    const background_job_step_t table[] = {job0, job1};
+    const Background_JobStepCallback_t table[] = {job0, job1};
 
     begin_scenario();
     jobs_state[0].returns = 5000U;
@@ -268,7 +268,7 @@ static void test_notification_during_the_lap_is_not_lost(void)
 /** @brief 连叫几次只算一次醒：置位合并，取走后下一圈不再被旧通知叫醒。 */
 static void test_repeated_wakes_collapse_into_one(void)
 {
-    const background_job_step_t table[] = {job0};
+    const Background_JobStepCallback_t table[] = {job0};
 
     begin_scenario();
     jobs_state[0].returns = 100U;
@@ -309,7 +309,7 @@ static void test_wake_targets_the_bound_task_slot_and_flag(void)
  */
 static void test_volume_event_wakes_the_loop_and_its_flag_is_cleared(void)
 {
-    const background_job_step_t table[] = {job0};
+    const Background_JobStepCallback_t table[] = {job0};
     const TaskHandle_t task = xTaskGetCurrentTaskHandle();
 
     begin_scenario();

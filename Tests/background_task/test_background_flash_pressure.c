@@ -462,7 +462,7 @@ static void test_registry_background_steps_follow_the_builtin_jobs(void)
         {"b", NULL, NULL, NULL, NULL, NULL},
         {"c", NULL, NULL, NULL, NULL, app_c_step},
     };
-    background_job_step_t jobs[BACKGROUND_JOB_MAX];
+    Background_JobStepCallback_t jobs[BACKGROUND_JOB_MAX];
     const size_t builtin = (BACKGROUND_HOOK_FLASH_PRESSURE != 0U) ? 2U : 1U;
     const size_t count = background_jobs_build(rows, 3U, jobs, BACKGROUND_JOB_MAX);
 
@@ -476,7 +476,7 @@ static void test_registry_background_steps_follow_the_builtin_jobs(void)
 static void test_registry_without_background_steps_adds_nothing(void)
 {
     const AppTable_EntryTypeDef rows[] = {{"a", NULL, NULL, NULL, NULL, NULL}};
-    background_job_step_t jobs[BACKGROUND_JOB_MAX];
+    Background_JobStepCallback_t jobs[BACKGROUND_JOB_MAX];
     const size_t builtin = (BACKGROUND_HOOK_FLASH_PRESSURE != 0U) ? 2U : 1U;
 
     assert(background_jobs_build(rows, 1U, jobs, BACKGROUND_JOB_MAX) == builtin);
@@ -492,7 +492,7 @@ static void test_registry_without_background_steps_adds_nothing(void)
  */
 static void test_default_build_has_no_pressure_job(void)
 {
-    background_job_step_t jobs[BACKGROUND_JOB_MAX];
+    Background_JobStepCallback_t jobs[BACKGROUND_JOB_MAX];
     size_t count;
 
     begin_scenario(false);
@@ -533,7 +533,7 @@ static void test_announce_posts_one_hook_line(void)
 /** @brief 钩子打开：作业表里是回收作业在前、压力钩子在后。 */
 static void test_table_registers_the_job(void)
 {
-    background_job_step_t jobs[BACKGROUND_JOB_MAX];
+    Background_JobStepCallback_t jobs[BACKGROUND_JOB_MAX];
     const size_t count = background_jobs_build(NULL, 0U, jobs, BACKGROUND_JOB_MAX);
 
     assert(count == 2U);

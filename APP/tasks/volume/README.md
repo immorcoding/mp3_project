@@ -154,12 +154,12 @@ APP 内部接口，按 #202 M 节授权（“卷状态函数”）；没有改 S
 
 ## Boot 栈核算（SDRAM 自检搬到 Boot）
 
-Boot 任务的栈现在是 `APP_BOOT_TASK_STACK_WORDS = 192` word（768 B，#220 从 128 word 提上来；下面这一节核算的是 SDRAM 自检，用的是旧的 512 B）。SDRAM 自检（`STORAGE_SDRAM_BENCHMARK_ENABLE`，默认 0）现在在 Boot 任务里、创建其他任务之前运行（独占 SDRAM，HWD-2）。核算（`-fstack-usage`，`create_task` 与 `storage_sdram_benchmark_run` 用工程的真实编译命令，libc 函数从 Debug ELF 反汇编数 `push`/`sub sp`）：
+Boot 任务的栈现在是 `APP_BOOT_TASK_STACK_WORDS = 192` word（768 B，#220 从 128 word 提上来；下面这一节核算的是 SDRAM 自检，用的是旧的 512 B）。SDRAM 自检（`APP_SDRAM_BENCHMARK_ENABLE`，默认 0）现在在 Boot 任务里、创建其他任务之前运行（独占 SDRAM，HWD-2）。核算（`-fstack-usage`，`create_task` 与 `sdram_benchmark_run` 用工程的真实编译命令，libc 函数从 Debug ELF 反汇编数 `push`/`sub sp`）：
 
 | 调用链上的函数 | Debug（-O0） | Release（-Os） |
 |---|---|---|
 | `create_task` | 48 B | 32 B |
-| `storage_sdram_benchmark_run`（128 B 文本缓冲加诊断结构） | 200 B | 184 B |
+| `sdram_benchmark_run`（128 B 文本缓冲加诊断结构） | 200 B | 184 B |
 | `snprintf`（`sniprintf`，含 FILE 结构） | 136 B | 136 B |
 | `_svfiprintf_r` | 144 B | 144 B |
 | `_printf_i` → `_printf_common` → `__ssputs_r` → `memcpy` | 48 + 32 + 32 + 8 = 120 B | 120 B |
@@ -167,7 +167,7 @@ Boot 任务的栈现在是 `APP_BOOT_TASK_STACK_WORDS = 192` word（768 B，#220
 | 一次任务切换最坏要在任务栈上留的 | 约 204 B（硬件压栈 26 word 加软件保存 25 word，Cortex-M7 带 FPU） | 约 204 B |
 | **需要** | **约 852 B** | **约 820 B** |
 
-另一条链 `Platform_SDRAM_RunDiagnostic`（16 加 56 加 24 加 24，约 120 B）加 `storage_sdram_benchmark_run` 200 B，约 370 B，比 `snprintf` 链浅。**结论：512 B 不够，缺约 340 B；#220 提到 768 B 后仍不够（需要约 852 B，缺约 84 B），所以打开 SDRAM 自检时 Boot 栈放不下。** 默认构建自检关闭，所以不影响产品固件和本票的板测；我没有加大 Boot 栈（那是 `app_config.h` 里的决定，不在这张票的授权里），而是在 `app_tasks.c` 加了一个编译期断言：打开 `STORAGE_SDRAM_BENCHMARK_ENABLE` 且 `APP_BOOT_TASK_STACK_WORDS < 320` 时直接编译失败，提醒先决定怎么办（比如 Boot 栈加到 320 word 以上，或把自检放进别的有足够栈的地方）。320 word（1280 B）是按上表数字给的最小建议，不是已决定的值；断言仍然成立（192 < 320）。
+另一条链 `Platform_SDRAM_RunDiagnostic`（16 加 56 加 24 加 24，约 120 B）加 `sdram_benchmark_run` 200 B，约 370 B，比 `snprintf` 链浅。**结论：512 B 不够，缺约 340 B；#220 提到 768 B 后仍不够（需要约 852 B，缺约 84 B），所以打开 SDRAM 自检时 Boot 栈放不下。** 默认构建自检关闭，所以不影响产品固件和本票的板测；我没有加大 Boot 栈（那是 `app_config.h` 里的决定，不在这张票的授权里），而是在 `app_tasks.c` 加了一个编译期断言：打开 `APP_SDRAM_BENCHMARK_ENABLE` 且 `APP_BOOT_TASK_STACK_WORDS < 320` 时直接编译失败，提醒先决定怎么办（比如 Boot 栈加到 320 word 以上，或把自检放进别的有足够栈的地方）。320 word（1280 B）是按上表数字给的最小建议，不是已决定的值；断言仍然成立（192 < 320）。
 
 ### 默认构建的 Boot 栈核算（#220，192 word = 768 B）
 
@@ -176,7 +176,7 @@ Boot 任务的栈现在是 `APP_BOOT_TASK_STACK_WORDS = 192` word（768 B，#220
 | 项 | Debug（-O0） | Release（-Os） |
 |---|---|---|
 | ① 会走的最深链：`create_task` → `ui_cell_boot_init` → `ensure_lock` → `xQueueCreateMutexStatic` → `prvInitialiseMutex` → `xQueueGenericSend` → `prvCopyDataToQueue` → `xTaskPriorityDisinherit` | 48 + 8 + 8 + 40 + 16 + 48 + 32 + 32 = **232 B**（含 `uxListRemove` 24 B 是 256 B） | 约 120 B（40 + 8 + 24 + 48） |
-| ② `catalog_boot_init` 链（创建曲库锁，同样进队列发送路径；整块 `memset` 是叶函数） | 48 + 8 + 40 + 16 + 48 + 32 + 32 = **224 B** | 约 120 B |
+| ② `catalog_boot_init` 链（创建曲库锁，同样进队列发送路径；整块 `memset` 是叶函数）；**0.10.1（#229）起经注册表调用**，在 `create_task` 与它之间多 `app_table_boot_init`、`app_table_boot_init_rows`、`music_boot_init` 三层帧（各按 24 B 估，未重跑 `-fstack-usage`），表里 ② 的帧数是直接调用时的 | 48 + 8 + 40 + 16 + 48 + 32 + 32 = **224 B**（直接调用）；经注册表估约 **296 B**，加任务切换 204 B 约 **500 B**，余量约 **268 B** | 约 120 B（直接调用）；经注册表估约 190 B |
 | ③ `audio_reader_boot_init` → `audio_reader_block_init` → `xQueueGenericSend`（32 次） | **168 B** | 约 136 B（40 + 8 + 40 + 48） |
 | ④ 动态创建任务：`create_task` → `xTaskCreate` → `prvCreateTask` → `pvPortMalloc` → `xTaskResumeAll` | 48 + 40 + 48 + 40 + 40 = **216 B** | 约 176 B（40 + 48 + 40 + 48，`prvCreateTask` 被内联） |
 | **静态调用图最深**（含从不执行的分支：`xTaskResumeAll` 里补记 tick 的 `xTaskIncrementTick`、`xQueueGenericSend` 的阻塞分支） | **260 B**（④ 加 `xTaskIncrementTick` 40 + `prvResetNextTaskUnblockTime` 4） | **232 B** |

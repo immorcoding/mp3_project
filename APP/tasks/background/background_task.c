@@ -56,7 +56,7 @@ static StackType_t background_task_stack[APP_BACKGROUND_TASK_STACK_WORDS]
 void background_task(void *handle)
 {
     TaskHandle_t task = xTaskGetCurrentTaskHandle();
-    background_job_step_t jobs[BACKGROUND_JOB_MAX];
+    Background_JobStepCallback_t jobs[BACKGROUND_JOB_MAX];
     const size_t job_count = background_jobs_build(app_table, app_table_count, jobs, BACKGROUND_JOB_MAX);
 
     (void)handle;
@@ -83,7 +83,7 @@ void background_task(void *handle)
 TaskHandle_t background_task_create(void)
 {
     return xTaskCreateStatic(background_task,
-                             "Background Task",
+                             APP_BACKGROUND_TASK_NAME,
                              APP_BACKGROUND_TASK_STACK_WORDS,
                              NULL,
                              APP_BACKGROUND_TASK_PRIORITY,

@@ -9,7 +9,7 @@
  *          Filesystem Service 的七个入口（StartSD、RefreshSD、PauseSD、ResumeSD、InitSD、MountSD、UnmountSD）
  *          在本文件里用脚本化的假实现替换，并记录调用顺序、闸的开合以及调用那一刻的卷状态字。
  *          同一份源文件编两次：默认配置，以及打开假抖动钩子和 SD 基准的配置（`VOLUME_HOOK_FAKE_BOUNCE=1`、
- *          `STORAGE_SD_BENCHMARK_ENABLE=1`），后者验证钩子的节拍与基准在发卷就绪之前运行。
+ *          `APP_SD_BENCHMARK_ENABLE=1`），后者验证钩子的节拍与基准在发卷就绪之前运行。
  *
  *          主机测试是单线程的：这里证明每一条路径上调用的顺序、卷状态字的更新时机、闸的开合是对的，
  *          不证明真实任务之间的交错、优先级继承、等锁时长和真实 ISR 时序（第 3 次上板）。
@@ -33,8 +33,8 @@
 #include "Service/filesystem/filesystem_service.h"
 #include "Service/log/log_service.h"
 
-#if STORAGE_SD_BENCHMARK_ENABLE
-#include "APP/tasks/volume/benchmark/storage_sd_benchmark.h"
+#if APP_SD_BENCHMARK_ENABLE
+#include "APP/tasks/volume/benchmark/sd_benchmark.h"
 #endif
 
 #define CALLS_MAX 48U
@@ -263,12 +263,12 @@ Service_StatusTypeDef Service_Filesystem_UnmountSD(void)
     return fake.unmount_status;
 }
 
-#if STORAGE_SD_BENCHMARK_ENABLE
+#if APP_SD_BENCHMARK_ENABLE
 /**
  * @brief 假 SD 基准：记下被调用那一刻已经挂载了几次、卷序号是多少。
  * @return 恒为 true。
  */
-bool storage_sd_benchmark_run(void)
+bool sd_benchmark_run(void)
 {
     fake.benchmark_calls++;
     note_call('B');
@@ -424,7 +424,7 @@ static void test_boot_with_card_mounts_then_publishes_ready(void)
 
     assert(volume_sd_start(subscriber));
 
-    assert(strcmp(fake.calls, (STORAGE_SD_BENCHMARK_ENABLE != 0) ? "SIMB" : "SIM") == 0);
+    assert(strcmp(fake.calls, (APP_SD_BENCHMARK_ENABLE != 0) ? "SIMB" : "SIM") == 0);
     assert(fake.detect_callback == volume_sd_detect_callback);
     assert(fake.detect_context == subscriber);
     assert(volume_status(VOLUME_ID_SD).Mounted);
@@ -523,9 +523,9 @@ static void test_sd_benchmark_runs_after_mount_and_before_ready(void)
     assert(volume_sd_start(subscriber));
 
     (void)sequence; /* 只有基准打开的配置才比较它。 */
-    if (STORAGE_SD_BENCHMARK_ENABLE != 0)
+    if (APP_SD_BENCHMARK_ENABLE != 0)
     {
-#if STORAGE_SD_BENCHMARK_ENABLE
+#if APP_SD_BENCHMARK_ENABLE
         assert(fake.benchmark_calls == 1U);
         assert(fake.benchmark_saw_mount_calls == 1U);
         assert(fake.benchmark_saw_sequence == sequence);

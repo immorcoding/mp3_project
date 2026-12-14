@@ -11,6 +11,9 @@
 
 #include <stdint.h>
 
+#include "Middlewares/Third_Party/FreeRTOS/Source/include/FreeRTOS.h"
+#include "Middlewares/Third_Party/FreeRTOS/Source/include/task.h"
+
 #include "APP/tasks/playback/playback_task_config.h"
 
 /**
@@ -23,6 +26,7 @@ typedef enum
     PLAYBACK_NOTIFY_COUNT         /**< 本任务占用的通知槽数量，不是可等待的事件。 */
 } Playback_NotifyIndexTypeDef;
 
+TaskHandle_t playback_task_create(void);
 void playback_task(void *handle);
 uint32_t playback_task_get_underrun_total(void);
 

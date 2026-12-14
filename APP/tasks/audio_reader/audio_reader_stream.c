@@ -69,7 +69,7 @@ static QueueHandle_t audio_reader_record_queue;
 
 /* 音频读取任务入口记下的句柄；播放任务通知它（请求、块归还）。空表示任务还没跑起来，通知跳过——靠“进入循环先看一次信箱”补上。 */
 static volatile TaskHandle_t audio_reader_task_handle;
-static volatile AudioReader_Wake_Callback_t audio_reader_wake_callback;
+static volatile AudioReader_WakeCallback_t audio_reader_wake_callback;
 
 /* 以下仅音频读取任务访问。 */
 static AudioReader_RecordTypeDef audio_reader_record;      /* 流记录信箱内容的本地副本。 */
@@ -132,7 +132,7 @@ void audio_reader_stream_bind(TaskHandle_t reader_task)
  * @param[in] callback 回调；NULL 表示不唤醒。
  * @note  播放任务外壳在启动时调用，回调把原因映射为自己事件槽的 FLAG。
  */
-void audio_reader_stream_set_wake_callback(AudioReader_Wake_Callback_t callback)
+void audio_reader_stream_set_wake_callback(AudioReader_WakeCallback_t callback)
 {
     audio_reader_wake_callback = callback;
 }
@@ -143,7 +143,7 @@ void audio_reader_stream_set_wake_callback(AudioReader_Wake_Callback_t callback)
  */
 static void audio_reader_wake(AudioReader_WakeTypeDef reason)
 {
-    AudioReader_Wake_Callback_t callback = audio_reader_wake_callback;
+    AudioReader_WakeCallback_t callback = audio_reader_wake_callback;
 
     if (callback != NULL)
     {

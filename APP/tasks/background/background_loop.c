@@ -23,7 +23,7 @@ static volatile TaskHandle_t background_loop_task;
  * @return 最小返回值；没有任何作业被调用时为 `BACKGROUND_WAIT_FOREVER`。
  * @note   不因为某个作业返回 0 就跳过后面的作业：每圈每个作业恰好一次，顺序就是表的顺序。
  */
-uint32_t background_loop_run_jobs(const background_job_step_t *jobs, size_t count)
+uint32_t background_loop_run_jobs(const Background_JobStepCallback_t *jobs, size_t count)
 {
     uint32_t smallest = BACKGROUND_WAIT_FOREVER;
 
@@ -77,7 +77,7 @@ TickType_t background_loop_wait_ticks(uint32_t wait_ms)
  * @retval true 被通知叫醒（含作业运行期间已到的通知）。
  * @retval false 等满了超时。
  */
-bool background_loop_step(const background_job_step_t *jobs, size_t count)
+bool background_loop_step(const Background_JobStepCallback_t *jobs, size_t count)
 {
     const TickType_t wait_ticks = background_loop_wait_ticks(background_loop_run_jobs(jobs, count));
     uint32_t flags = 0U;

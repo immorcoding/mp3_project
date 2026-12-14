@@ -8,6 +8,9 @@
 #ifndef VOLUME_TASK_H
 #define VOLUME_TASK_H
 
+#include "Middlewares/Third_Party/FreeRTOS/Source/include/FreeRTOS.h"
+#include "Middlewares/Third_Party/FreeRTOS/Source/include/task.h"
+
 #include "APP/tasks/volume/volume_event.h"
 #include "APP/tasks/volume/volume_task_config.h"
 
@@ -21,6 +24,7 @@ typedef enum
     VOLUME_NOTIFY_COUNT         /**< 本任务占用的通知槽数量，不是可等待的事件。 */
 } Volume_NotifyIndexTypeDef;
 
+TaskHandle_t volume_task_create(void);
 void volume_task(void *handle);
 
 #endif /* VOLUME_TASK_H */

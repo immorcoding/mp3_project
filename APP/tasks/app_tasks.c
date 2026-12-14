@@ -5,8 +5,8 @@
   *
   * @details
   *          Create Task（Boot）先建立 Log Service 的静态消息池与 FreeRTOS 队列，再创建
-  *          消费日志的 Log Task，做内存准备（可选的 SDRAM 自检、曲库锁与扫描状态、音频块池与两个信箱、注册表里各应用的 `boot_init`：
-  *          界面数据格子、行缓存键表），然后创建读文件填块池的 Audio Reader Task（静态创建）、负责 SD 热插拔与挂载并发布卷事件的
+  *          消费日志的 Log Task，做内存准备（可选的 SDRAM 自检、音频块池与两个信箱、注册表里各应用的 `boot_init`：
+  *          音乐的曲库锁与扫描状态、界面数据格子、行缓存键表），然后创建读文件填块池的 Audio Reader Task（静态创建）、负责 SD 热插拔与挂载并发布卷事件的
   *          Volume Task（静态创建）、持有播放状态机的 Playback Task（静态创建）、轮流调各应用前台 step 的 Foreground Task（静态创建）、
   *          监控 Task、独占 LVGL 执行上下文的 GUI Task 以及轮流调后台作业（曲库扫描、Flash 回收）的 Background Task（静态创建）。
   *          所有任务创建成功后 Create Task 自删。
@@ -15,7 +15,6 @@
 
 #include "APP/tasks/app_tasks.h"
 
-#include "APP/apps/music/catalog/catalog.h"
 #include "APP/apps/app_table.h"
 #include "APP/tasks/audio_reader/audio_reader_task.h"
 #include "APP/tasks/background/background_task.h"
@@ -27,12 +26,12 @@
 #include "APP/tasks/gui/gui_task.h"
 #include "APP/ui_cell/ui_cell.h"
 
-#if STORAGE_SDRAM_BENCHMARK_ENABLE
-#include "APP/tasks/volume/benchmark/storage_sdram_benchmark.h"
+#if APP_SDRAM_BENCHMARK_ENABLE
+#include "APP/tasks/volume/benchmark/sdram_benchmark.h"
 
 /*
  * Boot 任务（本文件的 create_task）只有 APP_BOOT_TASK_STACK_WORDS = 192 word（768 B，#220 从 128 word 提上来），仍装不下自检：
- * 最深的调用链是 create_task → storage_sdram_benchmark_run（局部 128 B 文本加诊断结构）→ newlib-nano 的 snprintf
+ * 最深的调用链是 create_task → sdram_benchmark_run（局部 128 B 文本加诊断结构）→ newlib-nano 的 snprintf
  * → _svfiprintf_r → _printf_i → _printf_common → __ssputs_r → memcpy，实测栈帧加起来 Debug 648 B、Release 616 B，
  * 再加一次任务切换最坏要在任务栈上留的约 204 B（Cortex-M7 带 FPU：硬件压栈 104 B 加软件保存 100 B），
  * 需要约 820 至 850 B，超出 768 B。核算过程见 APP/tasks/volume/README.md“Boot 栈核算”。
@@ -54,21 +53,6 @@ _Static_assert(APP_BOOT_TASK_STACK_WORDS >= 320U,
 
 #include "Middlewares/Third_Party/FreeRTOS/Source/include/FreeRTOS.h"
 #include "Middlewares/Third_Party/FreeRTOS/Source/include/task.h"
-
-/* Playback Task 的 TCB 与栈静态持有（A7），位于 DTCM .bss，不占内核堆。 */
-static StaticTask_t playback_task_tcb;
-static StackType_t playback_task_stack[APP_PLAYBACK_TASK_STACK_WORDS];
-
-/*
- * Volume Task 的 TCB 静态持有，位于 DTCM .bss；栈放 AXI SRAM 新段 .app_axi_ram（NOLOAD，不自动清零，
- * 只经 CPU 读写，不作 DMA）。HWD-2：栈在 xTaskCreateStatic 里被内核整块填成已知值（tskSET_NEW_STACKS_TO_KNOWN_VALUE），
- * 首次使用前因此完整写入；下面的断言在配置让这个前提失效时在编译期报错。
- */
-_Static_assert((configCHECK_FOR_STACK_OVERFLOW > 1) || (configUSE_TRACE_FACILITY == 1),
-               "static task stacks in NOLOAD .app_axi_ram rely on the kernel filling them at creation (HWD-2)");
-static StaticTask_t volume_task_tcb;
-static StackType_t volume_task_stack[APP_VOLUME_TASK_STACK_WORDS]
-    __attribute__((section(".app_axi_ram"), aligned(8)));
 
 /**
  * @brief  把无符号十进制数追加到文本末尾（不用 snprintf：Boot 栈只有 192 word，装不下它的调用链）。
@@ -149,10 +133,11 @@ static void log_flash_boot_reset(void)
 /**
   * @brief  创建应用运行所需的全部任务，然后删除自身。
   * @param  handle 当前未使用，保留为 FreeRTOS TaskFunction_t 规定的参数。
-  * @note   启动分三段：内存准备归本任务（可选的 SDRAM 自检、曲库锁与扫描状态、音频块池与两个信箱、注册表各应用的 `boot_init`，做完才创建用到它们的任务）；
+  * @note   启动分三段：内存准备归本任务（可选的 SDRAM 自检、音频块池与两个信箱、注册表各应用的 `boot_init`，做完才创建用到它们的任务）；
   *         卷启动由 Volume Task 决定时机（它入口先创建 Flash 启动任务，再初始化 SD）；SD 基准在 Volume Task 发卷就绪之前跑。
-  *         曲库锁（`catalog_boot_init()`，静态互斥量）、音频块池、请求信箱、流记录信箱（`audio_reader_boot_init()`）
-  *         和各应用的 `boot_init`（`app_table_boot_init()`：音乐的四个界面数据格子、行缓存键表）
+  *         音频块池、请求信箱、流记录信箱（`audio_reader_boot_init()`）
+  *         和各应用的 `boot_init`（`app_table_boot_init()`：音乐的曲库锁与扫描状态（`catalog_boot_init()`，静态互斥量，ARC-23）、
+  *         四个界面数据格子、行缓存键表）
   *         在内存准备里创建，早于创建任何任务，所以早于任何任务第一次读写它们（Foreground Task 与 GUI Task 创建即用格子）。
   *         Service_Log 必须先于任意可能调用 Service_Log_Post() 的任务创建。SDRAM 自检在 Log Task 创建之后、
   *         块池初始化和各任务创建之前运行（独占 SDRAM，块池 NOLOAD 段此后才有主，HWD-2）；本任务栈 192 word（#220 从 128 提上来），
@@ -176,8 +161,7 @@ static void log_flash_boot_reset(void)
 static void create_task(void *handle)
 {
     TaskHandle_t playback_task_handle;
-    TaskHandle_t volume_task_handle;
-    TaskHandle_t gui_task_handle = NULL;
+    TaskHandle_t gui_task_handle;
 
     (void)handle;
 
@@ -197,23 +181,15 @@ static void create_task(void *handle)
 
     log_flash_boot_reset();
 
-    if (xTaskCreate(log_task,
-                    "Log Task",
-                    APP_LOG_TASK_STACK_WORDS,
-                    NULL,
-                    APP_LOG_TASK_PRIORITY,
-                    NULL) != pdPASS)
+    if (log_task_create() == NULL)
     {
         Error_Handler();
     }
 
-#if STORAGE_SDRAM_BENCHMARK_ENABLE
+#if APP_SDRAM_BENCHMARK_ENABLE
     /* 内存准备：SDRAM 破坏性自检必须早于任何使用 SDRAM 的任务（Flash 的 FTL 表、块池、曲库）。 */
-    storage_sdram_benchmark_run();
+    sdram_benchmark_run();
 #endif
-
-    /* 曲库锁（静态互斥量）和扫描遍历状态（`.apps_sdram`，NOLOAD，整块写入）：早于创建任何会读写曲库的任务。 */
-    catalog_boot_init();
 
     /* 音频块池（SDRAM NOLOAD 段，晚于可选的 SDRAM 自检）和请求、流记录两个信箱：早于创建音频读取任务和播放任务。 */
     audio_reader_boot_init();
@@ -231,25 +207,12 @@ static void create_task(void *handle)
         Error_Handler();
     }
 
-    volume_task_handle = xTaskCreateStatic(volume_task,
-                                           "Volume Task",
-                                           APP_VOLUME_TASK_STACK_WORDS,
-                                           NULL,
-                                           APP_VOLUME_TASK_PRIORITY,
-                                           volume_task_stack,
-                                           &volume_task_tcb);
-    if (volume_task_handle == NULL)
+    if (volume_task_create() == NULL)
     {
         Error_Handler();
     }
 
-    playback_task_handle = xTaskCreateStatic(playback_task,
-                                             "Playback Task",
-                                             APP_PLAYBACK_TASK_STACK_WORDS,
-                                             NULL,
-                                             APP_PLAYBACK_TASK_PRIORITY,
-                                             playback_task_stack,
-                                             &playback_task_tcb);
+    playback_task_handle = playback_task_create();
     if (playback_task_handle == NULL)
     {
         Error_Handler();
@@ -263,18 +226,12 @@ static void create_task(void *handle)
         Error_Handler();
     }
 
-    if ((xTaskCreate(monitor_task,
-                     "Monitor Task",
-                     APP_MONITOR_TASK_STACK_WORDS,
-                     NULL,
-                     APP_MONITOR_TASK_PRIORITY,
-                     NULL) != pdPASS) ||
-        (xTaskCreate(gui_task,
-                     "GUI Task",
-                     APP_GUI_TASK_STACK_WORDS,
-                     NULL,
-                     APP_GUI_TASK_PRIORITY,
-                     &gui_task_handle) != pdPASS))
+    if (monitor_task_create() == NULL)
+    {
+        Error_Handler();
+    }
+    gui_task_handle = gui_task_create();
+    if (gui_task_handle == NULL)
     {
         Error_Handler();
     }
@@ -298,7 +255,7 @@ static void create_task(void *handle)
 void app_task_start(void)
 {
     if (xTaskCreate(create_task,
-                    "Create Task",
+                    APP_BOOT_TASK_NAME,
                     APP_BOOT_TASK_STACK_WORDS,
                     NULL,
                     APP_BOOT_TASK_PRIORITY,

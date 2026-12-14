@@ -66,7 +66,7 @@ typedef enum
 } AudioReader_WakeTypeDef;
 
 /** @brief 唤醒播放任务的回调；在音频读取任务上下文调用，不得阻塞。 */
-typedef void (*AudioReader_Wake_Callback_t)(AudioReader_WakeTypeDef reason);
+typedef void (*AudioReader_WakeCallback_t)(AudioReader_WakeTypeDef reason);
 
 /* Boot 任务调用一次：创建请求信箱和流记录信箱（静态）。块池另由 audio_reader_block_init() 初始化。须早于创建播放任务和音频读取任务。 */
 void audio_reader_stream_boot_init(void);
@@ -79,7 +79,7 @@ void audio_reader_stream_read_block(void);
 void audio_reader_stream_pace_input(AudioReader_PaceInputTypeDef *input);
 
 /* 播放任务调用。 */
-void audio_reader_stream_set_wake_callback(AudioReader_Wake_Callback_t callback);
+void audio_reader_stream_set_wake_callback(AudioReader_WakeCallback_t callback);
 bool audio_reader_stream_request(const AudioReader_RequestTypeDef *request);
 bool audio_reader_stream_get_record(AudioReader_RecordTypeDef *record);
 bool audio_reader_stream_return_block(AudioReader_BlockTypeDef *block);
