@@ -22,8 +22,8 @@
   * @param  port_status Adapter 返回的归一化底层状态。
   * @param  register_address 失败关联的寄存器；没有寄存器时传入 0。
   * @retval FT6X36_ERROR。
-  * @note   错误状态要求调用者重新执行 FT6X36_Init()，避免在未确认初始化和
-  *         I2C 状态的情况下继续读取寄存器。
+  * @note   错误状态下读取被拒绝：初始化类失败要求调用者重新执行 FT6X36_Init()；
+  *         寄存器读失败可在调用者恢复总线后经 FT6X36_ClearReadError() 回到就绪。
   */
 static FT6X36_StatusTypeDef ft6x36_record_port_failure(
     FT6X36_HandleTypeDef *hft6x36,
@@ -229,6 +229,44 @@ FT6X36_StatusTypeDef FT6X36_ReadRawPoint(
     hft6x36->LastPortStatus = FT6X36_PORT_OK;
     hft6x36->LastFailedRegister = 0u;
     hft6x36->ErrorCode = FT6X36_ERROR_NONE;
+    hft6x36->State = FT6X36_STATE_READY;
+    return FT6X36_OK;
+}
+
+/**
+  * @brief  清除寄存器读失败留下的错误状态，使 Device 回到可读。
+  * @param[in,out] hft6x36 已成功初始化、随后读 Chip ID 或触点失败的 Handle。
+  * @retval FT6X36_OK Device 已就绪（原本就绪，或读错误已清除）。
+  * @retval FT6X36_ERROR 参数无效、从未初始化，或错误来自绑定、初始化、探测；
+  *         这些情况仍须重新执行 FT6X36_Init()。
+  * @note   本函数不访问总线、不复位芯片。调用者应先自行恢复总线（如重置 I2C
+  *         外设）；之后的读取若仍失败，会再次进入错误状态（HWD-7）。
+  */
+FT6X36_StatusTypeDef FT6X36_ClearReadError(FT6X36_HandleTypeDef *hft6x36)
+{
+    if (hft6x36 == NULL)
+    {
+        return FT6X36_ERROR;
+    }
+
+    if (hft6x36->State == FT6X36_STATE_READY)
+    {
+        return FT6X36_OK;
+    }
+
+    /*
+     * 只有寄存器读失败会记下非 0 的失败寄存器；绑定、初始化、探测失败记 0。
+     * 不看 ErrorCode：错误状态下再读会被拒并把它改成 NOT_READY，失败寄存器不变。
+     */
+    if ((hft6x36->State != FT6X36_STATE_ERROR) ||
+        (hft6x36->LastFailedRegister == 0u))
+    {
+        return FT6X36_ERROR;
+    }
+
+    hft6x36->ErrorCode = FT6X36_ERROR_NONE;
+    hft6x36->LastPortStatus = FT6X36_PORT_OK;
+    hft6x36->LastFailedRegister = 0u;
     hft6x36->State = FT6X36_STATE_READY;
     return FT6X36_OK;
 }

@@ -26,5 +26,9 @@ typedef struct
 FT6X36_StatusTypeDef FT6X36_I2C_STM32HALAdapter_Bind(
     FT6X36_HandleTypeDef *hft6x36,
     FT6X36_I2C_STM32HALAdapterTypeDef *adapter);
+uint32_t FT6X36_I2C_STM32HALAdapter_GetBusError(
+    const FT6X36_I2C_STM32HALAdapterTypeDef *adapter);
+FT6X36_StatusTypeDef FT6X36_I2C_STM32HALAdapter_ResetBus(
+    FT6X36_I2C_STM32HALAdapterTypeDef *adapter);
 
 #endif /* FT6X36_I2C_STM32_HAL_ADAPTER_H */

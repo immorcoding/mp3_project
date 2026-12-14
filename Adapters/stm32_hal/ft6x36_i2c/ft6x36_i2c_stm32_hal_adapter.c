@@ -203,3 +203,67 @@ FT6X36_StatusTypeDef FT6X36_I2C_STM32HALAdapter_Bind(
 
     return FT6X36_OK;
 }
+
+/**
+  * @brief  读取最近一次 HAL I2C 传输留下的错误码。
+  * @param[in] adapter 已绑定的 Adapter Context。
+  * @retval HAL_I2C_ERROR_* 位组合；Context 无效时为 HAL_I2C_ERROR_NONE。
+  * @note   必须在失败后、下一次传输或 ResetBus() 之前读取：两者都会清除错误码。
+  */
+uint32_t FT6X36_I2C_STM32HALAdapter_GetBusError(
+    const FT6X36_I2C_STM32HALAdapterTypeDef *adapter)
+{
+    if ((adapter == NULL) || (adapter->I2CHandle == NULL))
+    {
+        return HAL_I2C_ERROR_NONE;
+    }
+
+    return HAL_I2C_GetError(adapter->I2CHandle);
+}
+
+/**
+  * @brief  重置已绑定的 I2C 外设：HAL_I2C_DeInit() 后按原配置重新初始化。
+  * @param[in,out] adapter 已绑定的 Adapter Context；其 I2C Handle 被重新初始化。
+  * @retval FT6X36_OK 外设已按原时序与滤波配置重新就绪。
+  * @retval FT6X36_ERROR Context 无效或 HAL 重新初始化失败；之后的读取会继续失败，
+  *         由调用者按连续失败计数处理。
+  * @note   HWD-7：读点失败后由 Platform Touch 在 GUI Task 中调用，不复位触摸芯片、
+  *         不延时，耗时为微秒到毫秒级。Init 字段保留在 Handle 中；HAL_I2C_Init()
+  *         会改写 CR1，所以先读出模拟/数字滤波配置，重新初始化后再写回。
+  *         DeInit 经 MSP 关闭外设时钟并释放引脚，Init 经 MSP 重新配置，二者不在
+  *         中断里调用。
+  */
+FT6X36_StatusTypeDef FT6X36_I2C_STM32HALAdapter_ResetBus(
+    FT6X36_I2C_STM32HALAdapterTypeDef *adapter)
+{
+    I2C_HandleTypeDef *handle;
+    uint32_t control;
+    uint32_t analog_filter;
+    uint32_t digital_filter;
+
+    if ((adapter == NULL) || (adapter->I2CHandle == NULL) ||
+        (adapter->I2CHandle->Instance == NULL))
+    {
+        return FT6X36_ERROR;
+    }
+
+    handle = adapter->I2CHandle;
+    control = handle->Instance->CR1;
+    analog_filter = ((control & I2C_CR1_ANFOFF) != 0u) ?
+                    I2C_ANALOGFILTER_DISABLE : I2C_ANALOGFILTER_ENABLE;
+    digital_filter = (control & I2C_CR1_DNF) >> I2C_CR1_DNF_Pos;
+
+    if (HAL_I2C_DeInit(handle) != HAL_OK)
+    {
+        return FT6X36_ERROR;
+    }
+
+    if ((HAL_I2C_Init(handle) != HAL_OK) ||
+        (HAL_I2CEx_ConfigAnalogFilter(handle, analog_filter) != HAL_OK) ||
+        (HAL_I2CEx_ConfigDigitalFilter(handle, digital_filter) != HAL_OK))
+    {
+        return FT6X36_ERROR;
+    }
+
+    return FT6X36_OK;
+}
