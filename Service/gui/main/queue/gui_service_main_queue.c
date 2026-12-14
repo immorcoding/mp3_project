@@ -709,7 +709,17 @@ Service_StatusTypeDef service_gui_main_queue_apply(
     }
 
     service_gui_main_queue_note_edges(window_index, length);
-    service_gui_main_queue_adjust_scroll(delta);
+    if (service_gui_main_queue_applied_length == 0U)
+    {
+        /* 从空窗重填（开机首窗、拔插卡重扫后）：本窗首行一律从顶部画起。空窗期间 QueueTab 上没结束的滚动手势
+         * （清空时手指仍在拖，或松手后的惯性）结束时，LVGL 在空列表上把 scroll_y 回弹到 −视口高度；
+         * 按窗口起点差扣行高不会碰到它，新窗会从视口下方开始画，顶部整屏空白（#227）。 */
+        lv_obj_scroll_to_y(service_gui_main_queue_music->queue_tab, 0, LV_ANIM_OFF);
+    }
+    else
+    {
+        service_gui_main_queue_adjust_scroll(delta);
+    }
     service_gui_main_queue_applied_index = window_index;
     service_gui_main_queue_applied_length = length;
     return SERVICE_OK;

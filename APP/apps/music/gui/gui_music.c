@@ -23,6 +23,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "APP/apps/music/music_cells.h"
@@ -65,6 +66,9 @@ static bool gui_music_window_request_open;
 static uint32_t gui_music_title_request_tick;
 static uint32_t gui_music_title_request_sequence;
 static bool gui_music_title_latency_open;
+
+/** @brief Queue 清空与重填诊断（Debug，#227）：下一次套用成功的窗口是清空（或开机）后的重填，要记一行。 */
+static bool gui_music_queue_diag_refill;
 
 /** @brief 翻页注入钩子（默认关闭）：上一次看到的 `TrackStartCount`，以及是否已经有基准。 */
 static uint32_t gui_music_hook_track_start_count;
@@ -253,6 +257,52 @@ static bool gui_music_dispatch_input_seek_settled(const Service_GUI_InputTypeDef
 }
 
 /**
+ * @brief Queue 清空诊断（Debug，#227）：记清空前的滚动整行数、所显示窗口与最近写出的窗口需求起点。
+ * @param[in] lead 清空前的滚动整行数（`Service_GUI_QueueScrollLead()`）。
+ * @param[in] shown_index 清空前所显示窗口的起点。
+ * @param[in] shown_length 清空前所显示窗口的条数。
+ * @note  清空后下一次套用成功的窗口按重填记一行（`gui_music_queue_diag_refill_applied()`）。
+ */
+static void gui_music_queue_diag_clear(uint16_t lead, uint16_t shown_index, uint16_t shown_length)
+{
+    char text[MUSIC_QUEUE_DIAG_LINE_BYTES];
+
+    if (MUSIC_QUEUE_DIAG_ENABLE == 0U)
+    {
+        return;
+    }
+
+    (void)snprintf(text, sizeof(text), "Queue CLEAR lead=%u idx=%u len=%u req=%u",
+                   (unsigned)lead, (unsigned)shown_index, (unsigned)shown_length,
+                   (unsigned)gui_music_queue_window_client.written_index);
+    (void)Service_Log_Post(SERVICE_LOG_LEVEL_INFO, gui_music_log_tag, text);
+}
+
+/**
+ * @brief Queue 重填诊断（Debug，#227）：清空或开机后第一次套用成功时记一行，之后的换窗不记。
+ * @param[in] lead_before 套用前的滚动整行数。
+ * @note  `lead` 取 `Service_GUI_QueueScrollLead()`，负的 scroll_y 读作 0；`lead=a->b` 是套用前后，`idx`/`len`/`gen` 是套用的窗口，
+ *        `req` 是最近写出的窗口需求起点。
+ */
+static void gui_music_queue_diag_refill_applied(uint16_t lead_before)
+{
+    char text[MUSIC_QUEUE_DIAG_LINE_BYTES];
+
+    if ((MUSIC_QUEUE_DIAG_ENABLE == 0U) || !gui_music_queue_diag_refill)
+    {
+        return;
+    }
+
+    gui_music_queue_diag_refill = false;
+    (void)snprintf(text, sizeof(text), "Queue APPLY lead=%u->%u idx=%u len=%u gen=%lu req=%u",
+                   (unsigned)lead_before, (unsigned)Service_GUI_QueueScrollLead(),
+                   (unsigned)gui_music_window_copy.Index, (unsigned)gui_music_window_copy.Length,
+                   (unsigned long)gui_music_window_copy.Generation,
+                   (unsigned)gui_music_queue_window_client.written_index);
+    (void)Service_Log_Post(SERVICE_LOG_LEVEL_INFO, gui_music_log_tag, text);
+}
+
+/**
  * @brief 推进窗口一帧：读窗口结果（变了才读）、套用或清空，再按滚动算出的起点写最新窗口需求。
  * @return 本帧对窗口结果的动作。
  * @note  APPLY 的高亮按最后一份已追上的快照与新窗口代次计算（C3 后三条），与 B6 撤回同一规则；CLEAR 只清空 Queue，
@@ -263,10 +313,13 @@ static GUI_MusicQueueWindowActionTypeDef gui_music_window_step(void)
 {
     GUI_MusicQueueWindowActionTypeDef action;
     bool new_result;
+    const uint16_t lead = Service_GUI_QueueScrollLead();
+    const uint16_t shown_index = gui_music_queue_window_client.applied_index;
+    const uint16_t shown_length = gui_music_queue_window_client.applied_length;
 
     gui_music_queue_window_note_lead(
         &gui_music_queue_window_client,
-        Service_GUI_QueueScrollLead(),
+        lead,
         MUSIC_WINDOW_MAX_ENTRIES);
 
     new_result = ui_cell_read_if_changed(&music_cell_window_result, &gui_music_window_copy, &gui_music_window_seen) &&
@@ -306,6 +359,7 @@ static GUI_MusicQueueWindowActionTypeDef gui_music_window_step(void)
                     applied_index,
                     applied_length,
                     gui_music_window_copy.Generation);
+                gui_music_queue_diag_refill_applied(lead);
 
                 /* 显示延迟：套用的窗口起点正是最近一次写出的需求时，量写需求到套用的时间。 */
                 if (gui_music_window_request_open && (gui_music_window_copy.Index == gui_music_window_request_index))
@@ -325,6 +379,8 @@ static GUI_MusicQueueWindowActionTypeDef gui_music_window_step(void)
             gui_music_shown.highlight = GUI_MUSIC_QUEUE_WINDOW_NO_CURRENT;
             gui_music_shown.highlight_stale = false;
             music_display_stats_note_clear((uint32_t)xTaskGetTickCount());
+            gui_music_queue_diag_clear(lead, shown_index, shown_length);
+            gui_music_queue_diag_refill = true;
             break;
 
         default:
@@ -496,6 +552,7 @@ void gui_music_init(void)
     gui_music_title_latency_open = false;
     gui_music_hook_has_baseline = false;
     gui_music_queue_window_client_init(&gui_music_queue_window_client);
+    gui_music_queue_diag_refill = true;
     gui_music_transport_init(&gui_music_transport);
     gui_music_title_client_init(&gui_music_title_client);
     gui_music_shown.has_decision = false;
