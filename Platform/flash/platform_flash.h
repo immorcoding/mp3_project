@@ -31,6 +31,19 @@ typedef struct
     bool IsQuadEnabled;
 } Platform_Flash_StatusRegistersTypeDef;
 
+/**
+ * @brief 开机软复位与等待空闲的结果，供启动日志作板测证据（#226）。
+ * @note  `Platform_Flash_Init()` 在调度器启动前运行，日志核心此时还不能用，所以结果留在
+ *        Platform，由调度器启动后的启动任务读出并投一行日志。
+ */
+typedef struct
+{
+    bool WipObserved;      /**< 复位前后读到过 WIP=1，即开机时撞上了 NOR 内部擦写。 */
+    uint32_t WipWaitMs;    /**< 复位前、后两段等待 WIP 清零累计的毫秒数。 */
+    uint32_t BusyPolls;    /**< 读到 WIP=1 的轮询次数；WipWaitMs 为 0 而它非 0 表示忙不足 1 ms。 */
+    bool PreResetTimedOut; /**< 复位前等待超过上限，未等空闲就直接复位。 */
+} Platform_Flash_BootResetInfoTypeDef;
+
 /** @brief ADR-0009 固定保留的 Flash 自检扇区。 */
 typedef enum
 {
@@ -58,6 +71,8 @@ typedef void (*Platform_Flash_OperationCallback_t)(
     void *context);
 
 Platform_StatusTypeDef Platform_Flash_Init(void);
+Platform_StatusTypeDef Platform_Flash_GetBootResetInfo(
+    Platform_Flash_BootResetInfoTypeDef *info);
 Platform_StatusTypeDef Platform_Flash_GetJedecID(
     Platform_Flash_JedecIDTypeDef *jedec_id);
 Platform_StatusTypeDef Platform_Flash_ReadStatusRegisters(

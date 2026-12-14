@@ -1804,6 +1804,317 @@ static void test_ftl_bridge_bounds_and_async_progress(void)
     assert(ftl.Ops->Process(ftl.Context) == FLASH_FTL_RAW_OK);
 }
 
+
+/* ===== 开机软复位与等待空闲（#226） ===== */
+
+#define RESET_FAKE_EVENT_CAPACITY  64u
+#define RESET_FAKE_SCRIPT_CAPACITY 16u
+
+typedef enum
+{
+    RESET_EVENT_STATUS_READ = 1,
+    RESET_EVENT_ENABLE_RESET,
+    RESET_EVENT_RESET_DEVICE,
+    RESET_EVENT_DELAY
+} ResetFakeEventTypeDef;
+
+/** @brief 只记录“开机复位”相关总线事件的 Fake：命令顺序、状态读取脚本、毫秒时钟。 */
+typedef struct
+{
+    ResetFakeEventTypeDef Events[RESET_FAKE_EVENT_CAPACITY];
+    uint32_t EventCount;
+    uint8_t StatusScript[RESET_FAKE_SCRIPT_CAPACITY];  /**< 前 N 次读 SR1 依次返回的值。 */
+    uint32_t StatusScriptCount;
+    uint8_t StatusFallback;                            /**< 脚本耗尽后一直返回的值。 */
+    uint32_t StatusReadCount;                          /**< 已读 SR1 的次数，也是脚本下标。 */
+    bool ResetDone;                                    /**< 0x99 已执行。 */
+    bool UseStatusAfterReset;                          /**< 复位后不再按脚本，改返回 StatusAfterReset。 */
+    uint8_t StatusAfterReset;
+    uint32_t TickMs;
+    uint32_t TickPerStatusReadMs;                      /**< 每次读 SR1 墙钟前进的毫秒数。 */
+    uint8_t FailInstruction;                           /**< 非零则该指令的 ExecuteCommand 返回错误。 */
+} ResetFakeBusTypeDef;
+
+/**
+ * @brief 追加一条总线事件到 Fake 的事件序列。
+ * @param[in,out] fake 复位 Fake Bus；事件序列容量用尽即断言失败。
+ * @param[in] event 要记录的事件。
+ */
+static void reset_fake_log(ResetFakeBusTypeDef *fake, ResetFakeEventTypeDef event)
+{
+    assert(fake->EventCount < RESET_FAKE_EVENT_CAPACITY);
+    fake->Events[fake->EventCount++] = event;
+}
+
+/**
+ * @brief 按脚本返回 SR1（0x05）并推进墙钟，记录一次状态读取事件。
+ * @param[in,out] context 复位 Fake Bus。
+ * @param[in] instruction 须为 0x05。
+ * @param[out] data 接收 SR1 的一个字节。
+ * @param[in] data_length 须为 1。
+ * @return 指令与长度正确返回 BUS_OK，否则 BUS_ERROR。
+ */
+static W25Qxx_BusStatusTypeDef reset_fake_read_command(
+    void *context, uint8_t instruction, uint8_t *data, uint32_t data_length)
+{
+    ResetFakeBusTypeDef *fake = context;
+
+    if ((instruction != W25QXX_COMMAND_READ_STATUS_REGISTER_1) || (data_length != 1u))
+    {
+        return W25QXX_BUS_ERROR;
+    }
+
+    if (fake->ResetDone && fake->UseStatusAfterReset)
+    {
+        *data = fake->StatusAfterReset;
+    }
+    else if (fake->StatusReadCount < fake->StatusScriptCount)
+    {
+        *data = fake->StatusScript[fake->StatusReadCount];
+    }
+    else
+    {
+        *data = fake->StatusFallback;
+    }
+
+    fake->StatusReadCount++;
+    reset_fake_log(fake, RESET_EVENT_STATUS_READ);
+    fake->TickMs += fake->TickPerStatusReadMs;
+    return W25QXX_BUS_OK;
+}
+
+/**
+ * @brief 记录 0x66/0x99 事件；FailInstruction 指定的命令返回错误。
+ * @param[in,out] context 复位 Fake Bus。
+ * @param[in] instruction 命令字节。
+ * @return 受理返回 BUS_OK，失败注入或未知命令返回 BUS_ERROR。
+ */
+static W25Qxx_BusStatusTypeDef reset_fake_execute_command(void *context, uint8_t instruction)
+{
+    ResetFakeBusTypeDef *fake = context;
+
+    if (instruction == fake->FailInstruction)
+    {
+        return W25QXX_BUS_ERROR;
+    }
+
+    if (instruction == W25QXX_COMMAND_ENABLE_RESET)
+    {
+        reset_fake_log(fake, RESET_EVENT_ENABLE_RESET);
+        return W25QXX_BUS_OK;
+    }
+
+    if (instruction == W25QXX_COMMAND_RESET_DEVICE)
+    {
+        reset_fake_log(fake, RESET_EVENT_RESET_DEVICE);
+        fake->ResetDone = true;
+        return W25QXX_BUS_OK;
+    }
+
+    return W25QXX_BUS_ERROR;
+}
+
+/**
+ * @brief 返回复位 Fake 的毫秒墙钟。
+ * @param[in] context 复位 Fake Bus。
+ * @return 当前墙钟毫秒数。
+ */
+static uint32_t reset_fake_get_tick_ms(void *context)
+{
+    return ((ResetFakeBusTypeDef *)context)->TickMs;
+}
+
+/**
+ * @brief 记录延时事件并让墙钟前进相应毫秒。
+ * @param[in,out] context 复位 Fake Bus。
+ * @param[in] delay_ms 延时毫秒数。
+ */
+static void reset_fake_delay_ms(void *context, uint32_t delay_ms)
+{
+    ResetFakeBusTypeDef *fake = context;
+
+    reset_fake_log(fake, RESET_EVENT_DELAY);
+    fake->TickMs += delay_ms;
+}
+
+static const W25Qxx_BusOpsTypeDef reset_fake_bus_ops = {
+    .ReadCommand = reset_fake_read_command,
+    .ExecuteCommand = reset_fake_execute_command,
+    .GetTickMs = reset_fake_get_tick_ms,
+    .DelayMs = reset_fake_delay_ms
+};
+
+/**
+ * @brief 事件序列中第一次出现 event 的下标。
+ * @param[in] fake 复位 Fake Bus。
+ * @param[in] event 要查找的事件。
+ * @return 第一次出现的下标；没有出现返回 EventCount。
+ */
+static uint32_t reset_fake_index_of(const ResetFakeBusTypeDef *fake, ResetFakeEventTypeDef event)
+{
+    for (uint32_t i = 0u; i < fake->EventCount; i++)
+    {
+        if (fake->Events[i] == event)
+        {
+            return i;
+        }
+    }
+
+    return fake->EventCount;
+}
+
+/**
+ * @brief 空闲芯片：0x66 紧接 0x99，复位后先延时恢复、再确认空闲，且没有观察到 WIP。
+ */
+static void test_w25qxx_reset_and_wait_idle_sends_reset_sequence_then_confirms_idle(void)
+{
+    ResetFakeBusTypeDef fake = {0};
+    W25Qxx_HandleTypeDef device = {.BusOps = &reset_fake_bus_ops, .BusContext = &fake};
+    W25Qxx_ResetReportTypeDef report;
+
+    assert(W25Qxx_ResetAndWaitIdle(&device, &report) == W25QXX_OK);
+
+    const uint32_t enable = reset_fake_index_of(&fake, RESET_EVENT_ENABLE_RESET);
+    const uint32_t reset = reset_fake_index_of(&fake, RESET_EVENT_RESET_DEVICE);
+    const uint32_t delay = reset_fake_index_of(&fake, RESET_EVENT_DELAY);
+
+    assert(enable < fake.EventCount);
+    assert(reset == (enable + 1u));                      /* 0x66 之后紧接 0x99，中间不夹别的事件。 */
+    assert(delay == (reset + 1u));                       /* 复位后先等恢复间隔……  */
+    assert(fake.Events[fake.EventCount - 1u] == RESET_EVENT_STATUS_READ); /* ……再读状态确认空闲。 */
+    assert(fake.EventCount > (delay + 1u));
+    assert(!report.WipObserved);
+    assert(report.WipWaitMs == 0u);
+    assert(report.BusyPolls == 0u);
+    assert(!report.PreResetTimedOut);
+}
+
+/**
+ * @brief 复位撞上擦写：复位前先等 WIP 清零（不在擦写中途复位），等待时长与次数记入报告。
+ */
+static void test_w25qxx_reset_and_wait_idle_waits_for_wip_before_resetting(void)
+{
+    ResetFakeBusTypeDef fake = {
+        .StatusScript = {0x01u, 0x01u, 0x01u},  /* 三次忙，第四次起空闲。 */
+        .StatusScriptCount = 3u,
+        .TickPerStatusReadMs = 10u
+    };
+    W25Qxx_HandleTypeDef device = {.BusOps = &reset_fake_bus_ops, .BusContext = &fake};
+    W25Qxx_ResetReportTypeDef report;
+
+    assert(W25Qxx_ResetAndWaitIdle(&device, &report) == W25QXX_OK);
+
+    const uint32_t reset = reset_fake_index_of(&fake, RESET_EVENT_ENABLE_RESET);
+    uint32_t reads_before_reset = 0u;
+
+    for (uint32_t i = 0u; i < reset; i++)
+    {
+        assert(fake.Events[i] == RESET_EVENT_STATUS_READ);
+        reads_before_reset++;
+    }
+
+    assert(reads_before_reset == 4u);                    /* 3 次忙 + 1 次空闲，之后才复位。 */
+    assert(report.WipObserved);
+    assert(report.BusyPolls == 3u);
+    assert(report.WipWaitMs >= 30u);
+    assert(!report.PreResetTimedOut);
+}
+
+/**
+ * @brief 复位后短暂仍忙（tRST 期间）：继续等到空闲才返回成功，等待计入报告。
+ */
+static void test_w25qxx_reset_and_wait_idle_waits_for_wip_after_reset(void)
+{
+    ResetFakeBusTypeDef fake = {
+        .StatusScript = {0x00u, 0x01u, 0x01u},  /* 复位前空闲；复位后先忙两次。 */
+        .StatusScriptCount = 3u,
+        .TickPerStatusReadMs = 5u
+    };
+    W25Qxx_HandleTypeDef device = {.BusOps = &reset_fake_bus_ops, .BusContext = &fake};
+    W25Qxx_ResetReportTypeDef report;
+
+    assert(W25Qxx_ResetAndWaitIdle(&device, &report) == W25QXX_OK);
+    assert(report.WipObserved);
+    assert(report.BusyPolls == 2u);
+    assert(report.WipWaitMs >= 10u);
+    assert(!report.PreResetTimedOut);
+}
+
+/**
+ * @brief 复位后 WIP 一直不清零：到上限返回错误并记录超时，Device 进入 ERROR。
+ */
+static void test_w25qxx_reset_and_wait_idle_times_out_when_wip_never_clears_after_reset(void)
+{
+    ResetFakeBusTypeDef fake = {
+        .StatusScript = {0x00u},                 /* 复位前空闲。 */
+        .StatusScriptCount = 1u,
+        .StatusFallback = 0x01u,                 /* 复位后永远忙。 */
+        .TickPerStatusReadMs = 100u
+    };
+    W25Qxx_HandleTypeDef device = {.BusOps = &reset_fake_bus_ops, .BusContext = &fake};
+    W25Qxx_ResetReportTypeDef report;
+
+    assert(W25Qxx_ResetAndWaitIdle(&device, &report) == W25QXX_ERROR);
+    assert(device.ErrorCode == W25QXX_ERROR_IDLE_WAIT_TIMEOUT);
+    assert(device.LastBusStatus == W25QXX_BUS_TIMEOUT);
+    assert(device.State == W25QXX_STATE_ERROR);
+    assert(report.WipObserved);
+    assert(report.WipWaitMs >= W25QXX_IDLE_WAIT_TIMEOUT_MS);
+}
+
+/**
+ * @brief 复位前等不到空闲：不等了直接复位（复位正是补救），复位后空闲则开机继续，并在报告里标明。
+ */
+static void test_w25qxx_reset_and_wait_idle_resets_anyway_when_pre_reset_wait_times_out(void)
+{
+    ResetFakeBusTypeDef fake = {
+        .StatusFallback = 0x01u,                 /* 复位前一直忙。 */
+        .UseStatusAfterReset = true,
+        .StatusAfterReset = 0x00u,               /* 复位之后恢复正常。 */
+        .TickPerStatusReadMs = 100u
+    };
+    W25Qxx_HandleTypeDef device = {.BusOps = &reset_fake_bus_ops, .BusContext = &fake};
+    W25Qxx_ResetReportTypeDef report;
+
+    assert(W25Qxx_ResetAndWaitIdle(&device, &report) == W25QXX_OK);
+    assert(report.PreResetTimedOut);
+    assert(report.WipObserved);
+    assert(report.WipWaitMs >= W25QXX_IDLE_WAIT_TIMEOUT_MS);
+    assert(reset_fake_index_of(&fake, RESET_EVENT_RESET_DEVICE) < fake.EventCount);
+}
+
+/**
+ * @brief 复位命令发送失败：返回错误并记录 W25QXX_ERROR_RESET，不再等待空闲。
+ */
+static void test_w25qxx_reset_and_wait_idle_reports_reset_command_failure(void)
+{
+    ResetFakeBusTypeDef fake = {.FailInstruction = W25QXX_COMMAND_RESET_DEVICE};
+    W25Qxx_HandleTypeDef device = {.BusOps = &reset_fake_bus_ops, .BusContext = &fake};
+    W25Qxx_ResetReportTypeDef report;
+
+    assert(W25Qxx_ResetAndWaitIdle(&device, &report) == W25QXX_ERROR);
+    assert(device.ErrorCode == W25QXX_ERROR_RESET);
+    assert(device.State == W25QXX_STATE_ERROR);
+    assert(reset_fake_index_of(&fake, RESET_EVENT_DELAY) == fake.EventCount);
+}
+
+/**
+ * @brief 总线没提供复位所需的接缝（延时或时间源）：拒绝，且不发出任何命令。
+ */
+static void test_w25qxx_reset_and_wait_idle_rejects_unbound_bus(void)
+{
+    ResetFakeBusTypeDef fake = {0};
+    W25Qxx_BusOpsTypeDef ops = reset_fake_bus_ops;
+    W25Qxx_HandleTypeDef device = {.BusOps = &ops, .BusContext = &fake};
+    W25Qxx_ResetReportTypeDef report;
+
+    ops.DelayMs = NULL;
+    assert(W25Qxx_ResetAndWaitIdle(&device, &report) == W25QXX_ERROR);
+    assert(device.ErrorCode == W25QXX_ERROR_BUS_NOT_BOUND);
+    assert(fake.EventCount == 0u);
+    assert(W25Qxx_ResetAndWaitIdle(NULL, &report) == W25QXX_ERROR);
+}
+
 /**
  * @brief 运行 W25Qxx 识别、Quad 配置、数组操作、安全收尾及真实 FTL Bridge 回归。
  * @return 全部断言通过返回 0，失败由断言终止进程。
@@ -1842,6 +2153,14 @@ int main(void)
     test_w25qxx_process_completes_async_read_preempted_after_it_finished();
     test_w25qxx_process_still_times_out_when_preempted_and_still_busy();
     test_w25qxx_process_timeout_boundary_is_unchanged();
+
+    test_w25qxx_reset_and_wait_idle_sends_reset_sequence_then_confirms_idle();
+    test_w25qxx_reset_and_wait_idle_waits_for_wip_before_resetting();
+    test_w25qxx_reset_and_wait_idle_waits_for_wip_after_reset();
+    test_w25qxx_reset_and_wait_idle_times_out_when_wip_never_clears_after_reset();
+    test_w25qxx_reset_and_wait_idle_resets_anyway_when_pre_reset_wait_times_out();
+    test_w25qxx_reset_and_wait_idle_reports_reset_command_failure();
+    test_w25qxx_reset_and_wait_idle_rejects_unbound_bus();
 
     return 0;
 }
