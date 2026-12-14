@@ -15,6 +15,15 @@
 #include <stddef.h>
 
 /**
+  * @brief  把故障报告全部字段清零（新增字段时只改这一处）。
+  * @param[out] report 要清零的报告。
+  */
+static void platform_touch_fault_report_clear(Platform_Touch_FaultReportTypeDef *report)
+{
+    *report = (Platform_Touch_FaultReportTypeDef){0};
+}
+
+/**
   * @brief  清零计数并设定停用时长。
   * @param[out] fault 失败计数状态。
   * @param[in] disable_ms 连续失败持续满此毫秒数即停用；传 0 则第一次失败即停用。
@@ -30,11 +39,7 @@ void platform_touch_fault_init(platform_touch_fault_t *fault, uint32_t disable_m
     fault->consecutive = 0u;
     fault->first_failure_ms = 0u;
     fault->disabled = false;
-    fault->pending.Events = 0u;
-    fault->pending.FirstBusError = 0u;
-    fault->pending.RecoveredAfter = 0u;
-    fault->pending.DisabledAfter = 0u;
-    fault->pending.DisabledAfterMs = 0u;
+    platform_touch_fault_report_clear(&fault->pending);
 }
 
 /**
@@ -118,10 +123,6 @@ bool platform_touch_fault_take_report(platform_touch_fault_t *fault,
     }
 
     *report = fault->pending;
-    fault->pending.Events = 0u;
-    fault->pending.FirstBusError = 0u;
-    fault->pending.RecoveredAfter = 0u;
-    fault->pending.DisabledAfter = 0u;
-    fault->pending.DisabledAfterMs = 0u;
+    platform_touch_fault_report_clear(&fault->pending);
     return report->Events != 0u;
 }

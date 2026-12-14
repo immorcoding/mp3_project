@@ -109,7 +109,7 @@ typedef struct
     Catalog_ScanFailureTypeDef Failure;
     uint32_t SeenSequence;      /**< 最近处理过的 SD 卷序号；扫描进行中也是本轮扫描开始时的序号，发布时与当时的卷序号比对。 */
     uint32_t Index;             /**< 本轮已收录的条数（播放列表的工作下标）。 */
-    uint32_t WarnLogged;        /**< 本轮已记的节流 WARN 条数（目录打不开、目录栈满），见 `catalog_scan_warn()`。 */
+    uint32_t FirstLineLogged;   /**< 本轮“结束前第一行”名额是否已用（0 未用、1 已用）：被第一条节流 WARN（目录打不开、目录栈满，见 `catalog_scan_warn()`）或第一次重试 INFO（见 `catalog_scan_note_retry()`）占用。 */
     uint32_t WarnSkipped;       /**< 本轮因节流没记的 WARN 条数，汇总进 `Scan done` 行的 `skipped=`。 */
     const char *FailureAt;      /**< 失败发生在哪一步（`"read"`、`"close"`、`"reopen"` 的字面量）：其他错误进那一条 ERROR，卷不可用进放弃的 `Scan done` 行（#225）；没有失败为 `""`。 */
     int FailureStatus;          /**< 那次失败的 Service 状态数值。 */
@@ -181,7 +181,7 @@ static uint32_t catalog_lock_stamp_diff_us(const catalog_lock_stamp_t *from, con
                                           to->cycles,
                                           (uint32_t)(to->tick - from->tick),
                                           (uint32_t)configTICK_RATE_HZ,
-                                          CATALOG_LOCK_STATS_DWT_LIMIT_TICKS);
+                                          CORTEX_M7_CYCLE_COUNTER_WRAP_LIMIT_TICKS);
 }
 
 /**
@@ -455,7 +455,7 @@ static void catalog_scan_note_discard(const char *at, Service_StatusTypeDef stat
 /**
  * @brief 第一次“卷不可用时再开一次”记一行 INFO：`Scan retry at=open status=<n> sd=… dev=… port=…`（#225）。
  * @param[in] status 触发重试的那次打开返回的 Service 状态。
- * @note  每轮扫描只试这一次，之后的重试不再记。它与节流 WARN 共用“结束前第一行”的名额（`WarnLogged`），所以一轮扫描
+ * @note  每轮扫描只试这一次，之后的重试不再记。它与节流 WARN 共用“结束前第一行”的名额（`FirstLineLogged`），所以一轮扫描
  *        仍至多 3 行日志（消息池核算的上界不变）；名额已被占用就不记（重试本身不是失败，不计入 `skipped=`）。
  */
 static void catalog_scan_note_retry(Service_StatusTypeDef status)
@@ -469,11 +469,11 @@ static void catalog_scan_note_retry(Service_StatusTypeDef status)
     }
     catalog_scan_state.RetryLogged = true;
 
-    if (catalog_scan_state.WarnLogged != 0U)
+    if (catalog_scan_state.FirstLineLogged != 0U)
     {
         return;
     }
-    catalog_scan_state.WarnLogged = 1U;
+    catalog_scan_state.FirstLineLogged = 1U;
 
     length = snprintf(text, sizeof(text), "Scan retry at=open status=%d ", (int)status);
     if ((length > 0) && ((size_t)length < sizeof(text)))
@@ -492,9 +492,9 @@ static void catalog_scan_note_retry(Service_StatusTypeDef status)
  */
 static void catalog_scan_warn(const char *text)
 {
-    if (catalog_scan_state.WarnLogged == 0U)
+    if (catalog_scan_state.FirstLineLogged == 0U)
     {
-        catalog_scan_state.WarnLogged = 1U;
+        catalog_scan_state.FirstLineLogged = 1U;
         (void)Service_Log_Post(SERVICE_LOG_LEVEL_WARN, catalog_log_tag, text);
     }
     else if (catalog_scan_state.WarnSkipped < UINT32_MAX)
@@ -555,7 +555,7 @@ static void catalog_scan_begin(uint32_t sequence)
     catalog_scan_state.Failure = CATALOG_SCAN_FAILURE_NONE;
     catalog_scan_state.FailureAt = "";
     catalog_scan_state.FailureStatus = 0;
-    catalog_scan_state.WarnLogged = 0U;
+    catalog_scan_state.FirstLineLogged = 0U;
     catalog_scan_state.WarnSkipped = 0U;
     catalog_scan_state.DirectoryOpen = false;
     catalog_scan_state.OpenRetried = false;

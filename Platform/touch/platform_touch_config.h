@@ -26,7 +26,7 @@
  *   2：连续失败：第 PLATFORM_TOUCH_HOOK_FAULT_CONTINUOUS_AFTER 次读点起每次都失败，满 1 s 停用（T2）。
  */
 #ifndef PLATFORM_TOUCH_HOOK_FAULT
-#define PLATFORM_TOUCH_HOOK_FAULT                   0u
+#define PLATFORM_TOUCH_HOOK_FAULT                   0u    /* 注入模式，默认 0（关闭）；各模式含义见上方注释。 */
 #endif
 #define PLATFORM_TOUCH_HOOK_FAULT_SINGLE_EVERY      375u  /* 模式 1 的注入间隔，单位为读点次数：375 × 16 ms ≈ 6 s，1 min 约 10 次。 */
 #define PLATFORM_TOUCH_HOOK_FAULT_CONTINUOUS_AFTER  625u  /* 模式 2 的起点，单位为读点次数：GUI 开始读点后约 10 s，之后满 PLATFORM_TOUCH_FAULT_DISABLE_MS 停用。 */

@@ -16,6 +16,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+/* 32 位周期计数器 480 MHz 下约 8.9 s 回绕；区间达到这个 tick 数（1 kHz tick 下 4 s，取回绕周期的一半以内并留足余量）就改用 tick 量，供 CortexM7CycleCounter_ElapsedUs() 的 wrap_limit_ticks 使用。 */
+#define CORTEX_M7_CYCLE_COUNTER_WRAP_LIMIT_TICKS 4000U
+
 bool CortexM7CycleCounter_Start(void);
 uint32_t CortexM7CycleCounter_Read(void);
 uint32_t CortexM7CycleCounter_GetFrequencyHz(void);

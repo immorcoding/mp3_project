@@ -215,7 +215,7 @@ static uint32_t filesystem_lock_stamp_diff_us(const filesystem_lock_stamp_t *fro
                                           to->cycles,
                                           (uint32_t)(to->tick - from->tick),
                                           (uint32_t)configTICK_RATE_HZ,
-                                          FILESYSTEM_LOCK_STATS_DWT_LIMIT_TICKS);
+                                          CORTEX_M7_CYCLE_COUNTER_WRAP_LIMIT_TICKS);
 }
 
 /**
