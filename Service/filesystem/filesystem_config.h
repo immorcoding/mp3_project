@@ -43,6 +43,7 @@
 #endif
 #define FILESYSTEM_LOCK_STATS_PERIOD_MS      10000U  /* 持锁统计汇总日志的节拍：一次公开调用放锁后发现距上次汇总已满此时长，就投一批（每把锁一行，共 3 行）。 */
 #define FILESYSTEM_LOCK_STATS_LINE_BYTES     128U    /* 汇总行容量（含结尾 '\0'），与 Service Log 单条正文容量相同；超长的文本会被 Log 丢弃，所以成行时按此截断。 */
+#define FILESYSTEM_LOCK_STATS_DWT_LIMIT_TICKS 4000U  /* 周期计数器是 32 位的，480 MHz 下约 8.9 s 回绕；持锁或等锁区间达到这个 tick 数（4 s，留足余量）就改用 tick 量。 */
 
 /* filesystem_service.c */
 #define FILESYSTEM_MKFS_WORK_BUFFER_SIZE     512U    /* 当前 FatFs 配置使用 512 B 扇区，格式化工作区无需占用任务栈。 */

@@ -1,6 +1,6 @@
 /**
   ******************************************************************************
-  * @file    storage_flash_benchmark.c
+  * @file    flash_benchmark.c
   * @brief   Flash 启动任务 中外部 W25Q256 的读取、页编程测速与保留扇区自检。
   *
   * @details
@@ -13,11 +13,11 @@
 
 #include "APP/app_config.h"
 
-#if STORAGE_FLASH_BENCHMARK_ENABLE
+#if APP_FLASH_BENCHMARK_ENABLE
 
 /* Includes ------------------------------------------------------------------*/
-#include "APP/tasks/volume/benchmark/storage_flash_benchmark.h"
-#include "APP/tasks/volume/benchmark/storage_flash_benchmark_config.h"
+#include "APP/tasks/volume/benchmark/flash_benchmark.h"
+#include "APP/tasks/volume/benchmark/flash_benchmark_config.h"
 #include "Service/filesystem/filesystem_flash_access.h"
 
 #include <stdbool.h>
@@ -35,25 +35,25 @@
  *        读取共用它；MDMA 开始前 Adapter 清理 Cache，完成后在任务上下文失效
  *        Cache，因而这块缓冲区在同一时间只能服务一条 Flash 读取。
  */
-static uint8_t storage_flash_benchmark_buffer[STORAGE_FLASH_BENCHMARK_READ_CHUNK_BYTES]
+static uint8_t flash_benchmark_buffer[APP_FLASH_BENCHMARK_READ_CHUNK_BYTES]
     __attribute__((section(".flash_write_buffer"), aligned(PLATFORM_DCACHE_LINE_SIZE)));
 
 /** @brief 本 Module 的稳定日志标签。 */
-static const char storage_flash_benchmark_log_tag[] = "FLASH";
+static const char flash_benchmark_log_tag[] = "FLASH";
 
 /** @brief 防止同一上电周期重复占用 Flash 启动任务 进行测速。 */
-static bool storage_flash_benchmark_completed;
+static bool flash_benchmark_completed;
 
 /** @brief 防止未来从多个启动路径重入基准入口。 */
-static bool storage_flash_benchmark_running;
+static bool flash_benchmark_running;
 
 /* Private functions ---------------------------------------------------------*/
 /**
  * @brief  把 Cortex-M7 核心周期间隔换算为毫秒。
- * @param  elapsed_cycles 本次测速累计的核心周期数。
+ * @param[in]  elapsed_cycles 本次测速累计的核心周期数。
  * @retval 向下取整的毫秒数。
  */
-static uint64_t storage_flash_benchmark_cycles_to_ms(uint32_t elapsed_cycles)
+static uint64_t flash_benchmark_cycles_to_ms(uint32_t elapsed_cycles)
 {
     const uint32_t core_frequency_hz = CortexM7CycleCounter_GetFrequencyHz();
 
@@ -67,11 +67,11 @@ static uint64_t storage_flash_benchmark_cycles_to_ms(uint32_t elapsed_cycles)
 
 /**
  * @brief  根据指定数据量与 Cortex-M7 周期间隔计算百分之一 MiB/s。
- * @param  byte_count 本次传输的累计字节数。
- * @param  elapsed_cycles 本次测速累计的核心周期数。
+ * @param[in]  byte_count 本次传输的累计字节数。
+ * @param[in]  elapsed_cycles 本次测速累计的核心周期数。
  * @retval 吞吐率乘以 100；周期数或核心频率无效时返回零。
  */
-static uint64_t storage_flash_benchmark_mib_per_second_x100(
+static uint64_t flash_benchmark_mib_per_second_x100(
     uint32_t byte_count,
     uint32_t elapsed_cycles)
 {
@@ -90,16 +90,16 @@ static uint64_t storage_flash_benchmark_mib_per_second_x100(
 
 /**
  * @brief  顺序读取配置的物理数组范围并采集端到端耗时。
- * @param  elapsed_cycles 接收累计核心周期数的有效地址。
+ * @param[out]  elapsed_cycles 接收累计核心周期数的有效地址。
  * @retval true 全部 QSPI 读取成功。
  * @retval false 参数无效或任一 Platform Flash 读取失败。
  * @note   计时范围包含每块 0xEC 指令、地址、模式字节、dummy cycle、HAL 轮询
  *         和数据搬运；中断与调度带来的延迟同样保留在真实产品吞吐结果中。调用
  *         前必须由本 Module 成功启动全局 DWT 周期计数器。
  */
-static bool storage_flash_benchmark_read_poll(uint32_t *elapsed_cycles)
+static bool flash_benchmark_read_poll(uint32_t *elapsed_cycles)
 {
-    uint32_t address = STORAGE_FLASH_BENCHMARK_READ_START_ADDRESS;
+    uint32_t address = APP_FLASH_BENCHMARK_READ_START_ADDRESS;
     const uint32_t start_cycles = CortexM7CycleCounter_Read();
 
     if (elapsed_cycles == NULL)
@@ -108,17 +108,17 @@ static bool storage_flash_benchmark_read_poll(uint32_t *elapsed_cycles)
     }
 
     for (uint32_t offset = 0U;
-         offset < STORAGE_FLASH_BENCHMARK_READ_TOTAL_BYTES;
-         offset += STORAGE_FLASH_BENCHMARK_READ_CHUNK_BYTES)
+         offset < APP_FLASH_BENCHMARK_READ_TOTAL_BYTES;
+         offset += APP_FLASH_BENCHMARK_READ_CHUNK_BYTES)
     {
         if (Platform_Flash_ReadArray(address,
-                                     storage_flash_benchmark_buffer,
-                                     sizeof(storage_flash_benchmark_buffer)) != PLATFORM_OK)
+                                     flash_benchmark_buffer,
+                                     sizeof(flash_benchmark_buffer)) != PLATFORM_OK)
         {
             return false;
         }
 
-        address += STORAGE_FLASH_BENCHMARK_READ_CHUNK_BYTES;
+        address += APP_FLASH_BENCHMARK_READ_CHUNK_BYTES;
     }
 
     *elapsed_cycles = CortexM7CycleCounter_Read() - start_cycles;
@@ -127,16 +127,16 @@ static bool storage_flash_benchmark_read_poll(uint32_t *elapsed_cycles)
 
 /**
  * @brief  顺序执行由 MDMA 搬运的 0xEC 数组读取并采集端到端耗时。
- * @param  elapsed_cycles 接收累计核心周期数的有效地址。
+ * @param[out]  elapsed_cycles 接收累计核心周期数的有效地址。
  * @retval true 所有 MDMA 读取都在有界时限内完成并通过 Platform 收尾。
  * @retval false 参数无效、启动失败、未收到 IRQ 通知，或 QSPI/MDMA 收尾失败。
  * @note   每块的 QSPI IRQ 订阅、遗留通知清理、等待与普通上下文收尾均由
  *         Filesystem Flash 执行器完成。回调可能在启动函数返回前到达，但任务
  *         通知会保存最终事件值，后续等待仍能立即取得完成结果。
  */
-static bool storage_flash_benchmark_read_mdma(uint32_t *elapsed_cycles)
+static bool flash_benchmark_read_mdma(uint32_t *elapsed_cycles)
 {
-    uint32_t address = STORAGE_FLASH_BENCHMARK_READ_START_ADDRESS;
+    uint32_t address = APP_FLASH_BENCHMARK_READ_START_ADDRESS;
     const uint32_t start_cycles = CortexM7CycleCounter_Read();
 
     if (elapsed_cycles == NULL)
@@ -145,19 +145,19 @@ static bool storage_flash_benchmark_read_mdma(uint32_t *elapsed_cycles)
     }
 
     for (uint32_t offset = 0U;
-         offset < STORAGE_FLASH_BENCHMARK_READ_TOTAL_BYTES;
-         offset += STORAGE_FLASH_BENCHMARK_READ_CHUNK_BYTES)
+         offset < APP_FLASH_BENCHMARK_READ_TOTAL_BYTES;
+         offset += APP_FLASH_BENCHMARK_READ_CHUNK_BYTES)
     {
         if (Service_Filesystem_ReadFlashArray(address,
-                                              storage_flash_benchmark_buffer,
-                                              sizeof(storage_flash_benchmark_buffer),
-                                              STORAGE_FLASH_BENCHMARK_MDMA_TIMEOUT_MS) !=
+                                              flash_benchmark_buffer,
+                                              sizeof(flash_benchmark_buffer),
+                                              APP_FLASH_BENCHMARK_MDMA_TIMEOUT_MS) !=
             SERVICE_OK)
         {
             return false;
         }
 
-        address += STORAGE_FLASH_BENCHMARK_READ_CHUNK_BYTES;
+        address += APP_FLASH_BENCHMARK_READ_CHUNK_BYTES;
     }
 
     *elapsed_cycles = CortexM7CycleCounter_Read() - start_cycles;
@@ -166,8 +166,8 @@ static bool storage_flash_benchmark_read_mdma(uint32_t *elapsed_cycles)
 
 /**
  * @brief 验证 H7 QSPI 映射窗口与间接读取一致，并测速顺序映射读取。
- * @param elapsed_cycles 接收 1 MiB 直接映射读取的核心周期数。
- * @param checksum 接收该范围的确定性滚动校验值。
+ * @param[out] elapsed_cycles 接收 1 MiB 直接映射读取的核心周期数。
+ * @param[out] checksum 接收该范围的确定性滚动校验值。
  * @retval true 4 KiB 交叉比对及完整映射读取均已完成。
  * @retval false 间接参照读取、映射开启、地址范围校验或任一字节比对失败。
  * @note 先通过 Platform 间接读取首个 4 KiB，才开启映射并逐字节比较，避免只凭
@@ -175,7 +175,7 @@ static bool storage_flash_benchmark_read_mdma(uint32_t *elapsed_cycles)
  *       每个字节都是一次真实的映射窗口读取；函数返回后故意保持映射开启，供
  *       后续 Resource Pack 使用。该测试必须在所有破坏性自检之后执行。
  */
-static bool storage_flash_benchmark_read_memory_mapped(
+static bool flash_benchmark_read_memory_mapped(
     uint32_t *elapsed_cycles,
     uint32_t *checksum)
 {
@@ -190,9 +190,9 @@ static bool storage_flash_benchmark_read_memory_mapped(
         return false;
     }
 
-    if (Platform_Flash_ReadArray(STORAGE_FLASH_BENCHMARK_READ_START_ADDRESS,
-                                 storage_flash_benchmark_buffer,
-                                 sizeof(storage_flash_benchmark_buffer)) != PLATFORM_OK)
+    if (Platform_Flash_ReadArray(APP_FLASH_BENCHMARK_READ_START_ADDRESS,
+                                 flash_benchmark_buffer,
+                                 sizeof(flash_benchmark_buffer)) != PLATFORM_OK)
     {
         return false;
     }
@@ -203,19 +203,19 @@ static bool storage_flash_benchmark_read_memory_mapped(
         return false;
     }
 
-    if (STORAGE_FLASH_BENCHMARK_READ_TOTAL_BYTES >
-        (mapped_size - STORAGE_FLASH_BENCHMARK_READ_START_ADDRESS))
+    if (APP_FLASH_BENCHMARK_READ_TOTAL_BYTES >
+        (mapped_size - APP_FLASH_BENCHMARK_READ_START_ADDRESS))
     {
         return false;
     }
 
     mapped_data = (volatile const uint8_t *)(mapped_base +
-                                             STORAGE_FLASH_BENCHMARK_READ_START_ADDRESS);
+                                             APP_FLASH_BENCHMARK_READ_START_ADDRESS);
     for (uint32_t offset = 0u;
-         offset < sizeof(storage_flash_benchmark_buffer);
+         offset < sizeof(flash_benchmark_buffer);
          ++offset)
     {
-        if (mapped_data[offset] != storage_flash_benchmark_buffer[offset])
+        if (mapped_data[offset] != flash_benchmark_buffer[offset])
         {
             return false;
         }
@@ -223,7 +223,7 @@ static bool storage_flash_benchmark_read_memory_mapped(
 
     start_cycles = CortexM7CycleCounter_Read();
     for (uint32_t offset = 0u;
-         offset < STORAGE_FLASH_BENCHMARK_READ_TOTAL_BYTES;
+         offset < APP_FLASH_BENCHMARK_READ_TOTAL_BYTES;
          ++offset)
     {
         local_checksum = (local_checksum << 5u) - local_checksum + mapped_data[offset];
@@ -234,7 +234,7 @@ static bool storage_flash_benchmark_read_memory_mapped(
     return true;
 }
 
-#if STORAGE_FLASH_BENCHMARK_PROGRAM_ENABLE
+#if APP_FLASH_BENCHMARK_PROGRAM_ENABLE
 /**
  * @brief  使用当前 MDMA 配置读回并校验刚完成轮询自检的两个保留扇区。
  * @retval true 首、尾 4 KiB 均经 MDMA 读取、普通上下文 Cache 收尾并逐字节校验。
@@ -243,7 +243,7 @@ static bool storage_flash_benchmark_read_memory_mapped(
  *         且刚由本 Module 经受限擦写入口完成轮询读回验证。APP 不掌握
  *         保留扇区的物理地址或图样，只向 Platform 传递区域语义。
  */
-static bool storage_flash_benchmark_verify_diagnostic_with_mdma(void)
+static bool flash_benchmark_verify_diagnostic_with_mdma(void)
 {
     static const Platform_Flash_DiagnosticRegionTypeDef regions[] = {
         PLATFORM_FLASH_DIAGNOSTIC_REGION_HEAD,
@@ -256,17 +256,17 @@ static bool storage_flash_benchmark_verify_diagnostic_with_mdma(void)
     {
         if (Service_Filesystem_ReadFlashDiagnostic(
                 regions[index],
-                storage_flash_benchmark_buffer,
-                sizeof(storage_flash_benchmark_buffer),
-                STORAGE_FLASH_BENCHMARK_MDMA_TIMEOUT_MS) != SERVICE_OK)
+                flash_benchmark_buffer,
+                sizeof(flash_benchmark_buffer),
+                APP_FLASH_BENCHMARK_MDMA_TIMEOUT_MS) != SERVICE_OK)
         {
             return false;
         }
 
         if (Platform_Flash_VerifyDiagnosticReadBuffer(
                 regions[index],
-                storage_flash_benchmark_buffer,
-                sizeof(storage_flash_benchmark_buffer)) != PLATFORM_OK)
+                flash_benchmark_buffer,
+                sizeof(flash_benchmark_buffer)) != PLATFORM_OK)
         {
             return false;
         }
@@ -282,7 +282,7 @@ static bool storage_flash_benchmark_verify_diagnostic_with_mdma(void)
  * @note   物理地址、图样和所有实际擦写均收敛在 Platform Flash；APP 只提供
  *         4 KiB 缓冲、MDMA 等待和日志策略，不能指定或修改任意 W25Q256 物理区域。
  */
-static bool storage_flash_benchmark_run_destructive_diagnostic(void)
+static bool flash_benchmark_run_destructive_diagnostic(void)
 {
     static const Platform_Flash_DiagnosticRegionTypeDef regions[] = {
         PLATFORM_FLASH_DIAGNOSTIC_REGION_HEAD,
@@ -300,39 +300,39 @@ static bool storage_flash_benchmark_run_destructive_diagnostic(void)
     {
         if (Service_Filesystem_EraseFlashDiagnostic(
                 regions[index],
-                STORAGE_FLASH_BENCHMARK_SECTOR_ERASE_TIMEOUT_MS) != SERVICE_OK)
+                APP_FLASH_BENCHMARK_SECTOR_ERASE_TIMEOUT_MS) != SERVICE_OK)
         {
             (void)Service_Log_Post(SERVICE_LOG_LEVEL_ERROR,
-                                   storage_flash_benchmark_log_tag,
+                                   flash_benchmark_log_tag,
                                    "Self-test erase failed.");
             return false;
         }
 
         if (Platform_Flash_FillDiagnosticBuffer(
                 regions[index],
-                storage_flash_benchmark_buffer,
-                sizeof(storage_flash_benchmark_buffer)) != PLATFORM_OK)
+                flash_benchmark_buffer,
+                sizeof(flash_benchmark_buffer)) != PLATFORM_OK)
         {
             (void)Service_Log_Post(SERVICE_LOG_LEVEL_ERROR,
-                                   storage_flash_benchmark_log_tag,
+                                   flash_benchmark_log_tag,
                                    "Self-test pattern setup failed.");
             return false;
         }
 
         const uint32_t program_start_cycles = CortexM7CycleCounter_Read();
         for (uint32_t page_offset = 0U;
-             page_offset < sizeof(storage_flash_benchmark_buffer);
-             page_offset += STORAGE_FLASH_BENCHMARK_PROGRAM_PAGE_BYTES)
+             page_offset < sizeof(flash_benchmark_buffer);
+             page_offset += APP_FLASH_BENCHMARK_PROGRAM_PAGE_BYTES)
         {
             if (Service_Filesystem_ProgramFlashDiagnostic(
                     regions[index],
                     page_offset,
-                    &storage_flash_benchmark_buffer[page_offset],
-                    STORAGE_FLASH_BENCHMARK_PROGRAM_PAGE_BYTES,
-                    STORAGE_FLASH_BENCHMARK_PAGE_PROGRAM_TIMEOUT_MS) != SERVICE_OK)
+                    &flash_benchmark_buffer[page_offset],
+                    APP_FLASH_BENCHMARK_PROGRAM_PAGE_BYTES,
+                    APP_FLASH_BENCHMARK_PAGE_PROGRAM_TIMEOUT_MS) != SERVICE_OK)
             {
                 (void)Service_Log_Post(SERVICE_LOG_LEVEL_ERROR,
-                                       storage_flash_benchmark_log_tag,
+                                       flash_benchmark_log_tag,
                                        "Self-test page program failed.");
                 return false;
             }
@@ -342,33 +342,33 @@ static bool storage_flash_benchmark_run_destructive_diagnostic(void)
 
         if ((Platform_Flash_ReadDiagnostic(
                  regions[index],
-                 storage_flash_benchmark_buffer,
-                 sizeof(storage_flash_benchmark_buffer)) != PLATFORM_OK) ||
+                 flash_benchmark_buffer,
+                 sizeof(flash_benchmark_buffer)) != PLATFORM_OK) ||
             (Platform_Flash_VerifyDiagnosticReadBuffer(
                  regions[index],
-                 storage_flash_benchmark_buffer,
-                 sizeof(storage_flash_benchmark_buffer)) != PLATFORM_OK))
+                 flash_benchmark_buffer,
+                 sizeof(flash_benchmark_buffer)) != PLATFORM_OK))
         {
             (void)Service_Log_Post(SERVICE_LOG_LEVEL_ERROR,
-                                   storage_flash_benchmark_log_tag,
+                                   flash_benchmark_log_tag,
                                    "Self-test poll read or verify failed.");
             return false;
         }
     }
 
-    if (!storage_flash_benchmark_verify_diagnostic_with_mdma())
+    if (!flash_benchmark_verify_diagnostic_with_mdma())
     {
         (void)Service_Log_Post(SERVICE_LOG_LEVEL_ERROR,
-                               storage_flash_benchmark_log_tag,
+                               flash_benchmark_log_tag,
                                "Self-test MDMA failed: head/tail read or verify.");
         return false;
     }
 
     program_byte_count = (uint32_t)(sizeof(regions) / sizeof(regions[0])) *
-                         (uint32_t)sizeof(storage_flash_benchmark_buffer);
-    elapsed_ms = (uint32_t)storage_flash_benchmark_cycles_to_ms(
+                         (uint32_t)sizeof(flash_benchmark_buffer);
+    elapsed_ms = (uint32_t)flash_benchmark_cycles_to_ms(
         program_elapsed_cycles);
-    speed_x100 = (uint32_t)storage_flash_benchmark_mib_per_second_x100(
+    speed_x100 = (uint32_t)flash_benchmark_mib_per_second_x100(
         program_byte_count,
         program_elapsed_cycles);
     (void)snprintf(text,
@@ -380,20 +380,20 @@ static bool storage_flash_benchmark_run_destructive_diagnostic(void)
                    (unsigned long)(speed_x100 / 100U),
                    (unsigned long)(speed_x100 % 100U));
     (void)Service_Log_Post(SERVICE_LOG_LEVEL_INFO,
-                           storage_flash_benchmark_log_tag,
+                           flash_benchmark_log_tag,
                            text);
     return true;
 }
-#endif /* STORAGE_FLASH_BENCHMARK_PROGRAM_ENABLE */
+#endif /* APP_FLASH_BENCHMARK_PROGRAM_ENABLE */
 
 /* Exported functions --------------------------------------------------------*/
 /**
  * @brief  执行一次外部 W25Q256 顺序读取基准并将结果投递到 Log Service。
  * @note   仅在 Flash 启动任务 启动早期、FTL 挂载前运行物理读取和可选保留扇区自检。
  *         不访问 FTL/FAT 元数据；破坏性开关开启时会改写两个保留自检扇区。
- *         文件读写测试由挂载成功后的 storage_flash_benchmark_run_file() 单独执行。
+ *         文件读写测试由挂载成功后的 flash_benchmark_run_file() 单独执行。
  */
-void storage_flash_benchmark_run(void)
+void flash_benchmark_run(void)
 {
     uint32_t elapsed_cycles;
     uint32_t elapsed_ms;
@@ -401,108 +401,108 @@ void storage_flash_benchmark_run(void)
     uint32_t speed_x100;
     char text[128];
 
-    if (storage_flash_benchmark_completed || storage_flash_benchmark_running)
+    if (flash_benchmark_completed || flash_benchmark_running)
     {
         return;
     }
 
-    storage_flash_benchmark_running = true;
+    flash_benchmark_running = true;
 
     if (!CortexM7CycleCounter_Start())
     {
         (void)Service_Log_Post(SERVICE_LOG_LEVEL_ERROR,
-                               storage_flash_benchmark_log_tag,
+                               flash_benchmark_log_tag,
                                "Flash benchmark DWT counter is unavailable.");
         goto complete;
     }
 
-    if (!storage_flash_benchmark_read_poll(&elapsed_cycles))
+    if (!flash_benchmark_read_poll(&elapsed_cycles))
     {
         (void)Service_Log_Post(SERVICE_LOG_LEVEL_ERROR,
-                               storage_flash_benchmark_log_tag,
+                               flash_benchmark_log_tag,
                                "Bench poll read failed.");
         goto complete;
     }
 
-    elapsed_ms = (uint32_t)storage_flash_benchmark_cycles_to_ms(elapsed_cycles);
-    speed_x100 = (uint32_t)storage_flash_benchmark_mib_per_second_x100(
-        STORAGE_FLASH_BENCHMARK_READ_TOTAL_BYTES,
+    elapsed_ms = (uint32_t)flash_benchmark_cycles_to_ms(elapsed_cycles);
+    speed_x100 = (uint32_t)flash_benchmark_mib_per_second_x100(
+        APP_FLASH_BENCHMARK_READ_TOTAL_BYTES,
         elapsed_cycles);
     (void)snprintf(text,
                    sizeof(text),
                    "Bench poll read: %lu KiB, %lu ms, %lu.%02lu MiB/s.",
-                   (unsigned long)(STORAGE_FLASH_BENCHMARK_READ_TOTAL_BYTES / 1024U),
+                   (unsigned long)(APP_FLASH_BENCHMARK_READ_TOTAL_BYTES / 1024U),
                    (unsigned long)elapsed_ms,
                    (unsigned long)(speed_x100 / 100U),
                    (unsigned long)(speed_x100 % 100U));
     (void)Service_Log_Post(SERVICE_LOG_LEVEL_INFO,
-                           storage_flash_benchmark_log_tag,
+                           flash_benchmark_log_tag,
                            text);
 
-    if (!storage_flash_benchmark_read_mdma(&elapsed_cycles))
+    if (!flash_benchmark_read_mdma(&elapsed_cycles))
     {
         (void)Service_Log_Post(SERVICE_LOG_LEVEL_ERROR,
-                               storage_flash_benchmark_log_tag,
+                               flash_benchmark_log_tag,
                                "Bench MDMA read failed.");
         goto complete;
     }
 
-    elapsed_ms = (uint32_t)storage_flash_benchmark_cycles_to_ms(elapsed_cycles);
-    speed_x100 = (uint32_t)storage_flash_benchmark_mib_per_second_x100(
-        STORAGE_FLASH_BENCHMARK_READ_TOTAL_BYTES,
+    elapsed_ms = (uint32_t)flash_benchmark_cycles_to_ms(elapsed_cycles);
+    speed_x100 = (uint32_t)flash_benchmark_mib_per_second_x100(
+        APP_FLASH_BENCHMARK_READ_TOTAL_BYTES,
         elapsed_cycles);
     (void)snprintf(text,
                    sizeof(text),
                    "Bench MDMA read: %lu KiB, %lu ms, %lu.%02lu MiB/s.",
-                   (unsigned long)(STORAGE_FLASH_BENCHMARK_READ_TOTAL_BYTES / 1024U),
+                   (unsigned long)(APP_FLASH_BENCHMARK_READ_TOTAL_BYTES / 1024U),
                    (unsigned long)elapsed_ms,
                    (unsigned long)(speed_x100 / 100U),
                    (unsigned long)(speed_x100 % 100U));
     (void)Service_Log_Post(SERVICE_LOG_LEVEL_INFO,
-                           storage_flash_benchmark_log_tag,
+                           flash_benchmark_log_tag,
                            text);
 
-#if STORAGE_FLASH_BENCHMARK_PROGRAM_ENABLE
-    if (!storage_flash_benchmark_run_destructive_diagnostic())
+#if APP_FLASH_BENCHMARK_PROGRAM_ENABLE
+    if (!flash_benchmark_run_destructive_diagnostic())
     {
         goto complete;
     }
 #endif
 
-    if (!storage_flash_benchmark_read_memory_mapped(&elapsed_cycles,
+    if (!flash_benchmark_read_memory_mapped(&elapsed_cycles,
                                                     &mapped_checksum))
     {
         (void)Service_Log_Post(SERVICE_LOG_LEVEL_ERROR,
-                               storage_flash_benchmark_log_tag,
+                               flash_benchmark_log_tag,
                                "Bench memory-mapped read failed.");
         goto complete;
     }
 
-    elapsed_ms = (uint32_t)storage_flash_benchmark_cycles_to_ms(elapsed_cycles);
-    speed_x100 = (uint32_t)storage_flash_benchmark_mib_per_second_x100(
-        STORAGE_FLASH_BENCHMARK_READ_TOTAL_BYTES,
+    elapsed_ms = (uint32_t)flash_benchmark_cycles_to_ms(elapsed_cycles);
+    speed_x100 = (uint32_t)flash_benchmark_mib_per_second_x100(
+        APP_FLASH_BENCHMARK_READ_TOTAL_BYTES,
         elapsed_cycles);
     (void)snprintf(text,
                    sizeof(text),
                    "Bench memory-mapped read: %lu KiB, %lu ms, %lu.%02lu MiB/s, "
                    "checksum %08lX.",
-                   (unsigned long)(STORAGE_FLASH_BENCHMARK_READ_TOTAL_BYTES / 1024U),
+                   (unsigned long)(APP_FLASH_BENCHMARK_READ_TOTAL_BYTES / 1024U),
                    (unsigned long)elapsed_ms,
                    (unsigned long)(speed_x100 / 100U),
                    (unsigned long)(speed_x100 % 100U),
                    (unsigned long)mapped_checksum);
     (void)Service_Log_Post(SERVICE_LOG_LEVEL_INFO,
-                           storage_flash_benchmark_log_tag,
+                           flash_benchmark_log_tag,
                            text);
 
 complete:
-    storage_flash_benchmark_completed = true;
-    storage_flash_benchmark_running = false;
+    flash_benchmark_completed = true;
+    flash_benchmark_running = false;
 }
 
 #else
 
 /* 保持基准开关关闭时的翻译单元非空，不引入任何运行时代码。 */
-typedef int storage_flash_benchmark_disabled_translation_unit_t;
+typedef int flash_benchmark_disabled_translation_unit_t;
 
-#endif /* STORAGE_FLASH_BENCHMARK_ENABLE */
+#endif /* APP_FLASH_BENCHMARK_ENABLE */

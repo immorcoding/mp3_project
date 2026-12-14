@@ -28,7 +28,7 @@
  */
 size_t background_jobs_build(const AppTable_EntryTypeDef *rows,
                              size_t row_count,
-                             background_job_step_t *jobs,
+                             Background_JobStepCallback_t *jobs,
                              size_t capacity);
 
 /* 后台任务入口调用一次：各个钩子在这里投"我开着"的启动日志（DIAG-7）。 */

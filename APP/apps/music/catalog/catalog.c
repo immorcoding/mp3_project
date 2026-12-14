@@ -134,9 +134,6 @@ static Catalog_ScanStateTypeDef catalog_scan_state
 _Static_assert(CATALOG_MUSIC_MAX_NUM <= UINT16_MAX, "the catalog count must fit uint16_t");
 
 #if CATALOG_LOCK_STATS_ENABLE
-/* 周期计数器是 32 位的，480 MHz 下约 8.9 s 回绕；区间超过这个 tick 数（4 s，留足余量）就改用 tick 量。 */
-#define CATALOG_LOCK_STATS_DWT_LIMIT_TICKS 4000U
-
 _Static_assert(configTICK_RATE_HZ <= 1000000U, "tick fallback converts ticks to microseconds");
 
 /** @brief 一个时间点：周期计数 + tick，用来在周期计数回绕前后都量对。 */
@@ -180,17 +177,11 @@ static catalog_lock_stamp_t catalog_lock_stamp_now(void)
  */
 static uint32_t catalog_lock_stamp_diff_us(const catalog_lock_stamp_t *from, const catalog_lock_stamp_t *to)
 {
-    const TickType_t tick_delta = to->tick - from->tick;
-    const uint32_t cycles_per_us = CortexM7CycleCounter_GetFrequencyHz() / 1000000U;
-    uint64_t microseconds;
-
-    if ((cycles_per_us == 0U) || (tick_delta >= CATALOG_LOCK_STATS_DWT_LIMIT_TICKS))
-    {
-        microseconds = (uint64_t)tick_delta * (1000000U / (uint32_t)configTICK_RATE_HZ);
-        return (microseconds > UINT32_MAX) ? UINT32_MAX : (uint32_t)microseconds;
-    }
-
-    return (to->cycles - from->cycles) / cycles_per_us;
+    return CortexM7CycleCounter_ElapsedUs(from->cycles,
+                                          to->cycles,
+                                          (uint32_t)(to->tick - from->tick),
+                                          (uint32_t)configTICK_RATE_HZ,
+                                          CATALOG_LOCK_STATS_DWT_LIMIT_TICKS);
 }
 
 /**

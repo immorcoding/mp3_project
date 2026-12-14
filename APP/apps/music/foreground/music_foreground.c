@@ -347,7 +347,7 @@ static uint32_t music_foreground_process_title(void)
         {
             music_foreground_warn_name_fail(request.Index, request.Generation);
         }
-        /* 读标签时卷不可用（拔卡的正常竞态）：不是文件错误，以空名收尾，不缓存。 */
+        /* 打开、取长度或读标签时卷不可用（拔卡的正常竞态）：不是文件错误，以空名收尾，不缓存。 */
         music_foreground_publish_title(request.Sequence, 0U, NULL, NULL, music_track.Generation);
         return 0U;
     }

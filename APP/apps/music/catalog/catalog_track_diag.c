@@ -49,7 +49,7 @@ typedef struct
     uint32_t MaxOpenUs;                                 /**< 本窗最长单次打开耗时，单位 µs。 */
 } CatalogTrackDiag_WindowTypeDef;
 
-static const char catalog_track_diag_tag[] = "STORAGE";
+static const char catalog_track_diag_tag[] = "Catalog";
 
 static const char *const catalog_track_diag_reason_name[CATALOG_TRACK_DIAG_COUNT] =
 {

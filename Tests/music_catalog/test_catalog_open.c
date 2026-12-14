@@ -218,6 +218,9 @@ static uint32_t g_sub_count;       /* Music/Sub/ 下的文件数 */
 static uint32_t g_zero_locator_id; /* 该文件扫描时给全零定位符；UINT32_MAX 表示没有 */
 static uint32_t g_stale_id;        /* 该文件按定位符打开时报核对不符（介质已变）；UINT32_MAX 表示没有 */
 static bool g_locator_failed;      /* 按定位符打开一律报其他失败（BUSY） */
+static Service_StatusTypeDef g_size_status = SERVICE_OK; /* 非 SERVICE_OK 时，取文件长度返回它 */
+static Service_StatusTypeDef g_seek_status = SERVICE_OK; /* 非 SERVICE_OK 时，seek 返回它 */
+static Service_StatusTypeDef g_file_read_status = SERVICE_OK; /* 非 SERVICE_OK 时，读文件返回它 */
 static Service_StatusTypeDef g_locator_failed_status = SERVICE_BUSY; /* 上面那个失败的具体状态 */
 static uint32_t g_locator_cost_us; /* 一次按定位符打开消耗的微秒 */
 static uint32_t g_path_cost_us;    /* 一次按路径打开消耗的微秒 */
@@ -642,7 +645,7 @@ Service_StatusTypeDef Service_Filesystem_SeekFile(Service_Filesystem_FileHandleT
 {
     (void)file;
     (void)offset;
-    return SERVICE_OK;
+    return g_seek_status;
 }
 
 /**
@@ -659,6 +662,11 @@ Service_StatusTypeDef Service_Filesystem_ReadFile(Service_Filesystem_FileHandleT
                                                   uint32_t *transferred)
 {
     (void)file;
+    if (g_file_read_status != SERVICE_OK)
+    {
+        *transferred = 0U;
+        return g_file_read_status;
+    }
     /* 每次读都从当前 seek 位置开始会更真实；曲目文本只在首块读到 TIT2，故从文件头给即可。 */
     uint32_t n = (requested < g_file_length) ? requested : g_file_length;
 
@@ -676,6 +684,10 @@ Service_StatusTypeDef Service_Filesystem_ReadFile(Service_Filesystem_FileHandleT
 Service_StatusTypeDef Service_Filesystem_GetFileSize(Service_Filesystem_FileHandleTypeDef file, uint64_t *size)
 {
     (void)file;
+    if (g_size_status != SERVICE_OK)
+    {
+        return g_size_status;
+    }
     *size = g_file_length;
     return SERVICE_OK;
 }
@@ -748,6 +760,9 @@ static void world_reset(void)
     g_stale_id = UINT32_MAX;
     g_locator_failed = false;
     g_locator_failed_status = SERVICE_BUSY;
+    g_size_status = SERVICE_OK;
+    g_seek_status = SERVICE_OK;
+    g_file_read_status = SERVICE_OK;
     g_locator_cost_us = 0U;
     g_path_cost_us = 0U;
     g_log_cost_us = 0U;
@@ -1128,6 +1143,59 @@ static void test_text_read_treats_a_volume_unavailable_open_as_no_result(void)
     }
 }
 
+/**
+ * @brief 取文件长度、seek、读文件得到 NO_MEDIA / NOT_READY / INVALID_HANDLE（读到一半卷没了，拔卡的正常竞态，spec #202）：
+ *        与打开时一样返回空结果、置“卷不可用”标志，不回退文件主名、不算读取错误；文件句柄照常关闭；下一次读取清标志。
+ */
+static void test_text_read_treats_a_volume_unavailable_size_seek_or_read_as_no_result(void)
+{
+    static const Service_StatusTypeDef unavailable[] = {SERVICE_NO_MEDIA, SERVICE_NOT_READY, SERVICE_INVALID_HANDLE};
+    Service_StatusTypeDef *const knobs[] = {&g_size_status, &g_seek_status, &g_file_read_status};
+
+    for (size_t knob = 0U; knob < sizeof(knobs) / sizeof(knobs[0]); knob++)
+    {
+        for (size_t index = 0U; index < sizeof(unavailable) / sizeof(unavailable[0]); index++)
+        {
+            world_reset();
+            scan(3U, 0U);
+            g_log_count = 0U;
+            *knobs[knob] = unavailable[index];
+
+            assert(read_text(1U) == NULL);
+            assert(catalog_track_text_last_read_unavailable());
+            assert(g_open_handles == 0U);
+
+            *knobs[knob] = SERVICE_OK;
+            assert(read_text(1U) != NULL);
+            assert(!catalog_track_text_last_read_unavailable());
+        }
+    }
+}
+
+/**
+ * @brief 取文件长度、seek、读文件得到其他错误（SERVICE_ERROR）仍是文件错误：回退文件主名、分类“读取错误”，
+ *        不置“卷不可用”标志（与卷不可用的用例互为对照）。
+ */
+static void test_text_read_still_falls_back_on_a_real_size_seek_or_read_error(void)
+{
+    Service_StatusTypeDef *const knobs[] = {&g_size_status, &g_seek_status, &g_file_read_status};
+
+    for (size_t knob = 0U; knob < sizeof(knobs) / sizeof(knobs[0]); knob++)
+    {
+        const CatalogTrackText_ResultTypeDef *result;
+
+        world_reset();
+        scan(3U, 0U);
+        *knobs[knob] = SERVICE_ERROR;
+
+        result = read_text(1U);
+        assert(result != NULL);
+        assert(result->Text.Result == CATALOG_TEXT_READ_ERROR);
+        assert(!catalog_track_text_last_read_unavailable());
+        assert(g_open_handles == 0U);
+    }
+}
+
 /** @brief 曲库下标越界时无路径可开：返回空，不打开任何文件。 */
 static void test_text_read_with_unknown_catalog_index_returns_null(void)
 {
@@ -1297,7 +1365,7 @@ static void test_stream_info_line(void)
 
     line = log_last_prefix("Stream");
     assert(line->level == SERVICE_LOG_LEVEL_INFO);
-    assert(strcmp(line->tag, "STORAGE") == 0);
+    assert(strcmp(line->tag, "Catalog") == 0);
     assert(strcmp(line->text, "Stream pos=12 off=345678 open=2100 lseek=870") == 0);
 }
 
@@ -2442,6 +2510,8 @@ int main(void)
     test_each_locator_miss_is_logged();
     test_locator_open_failure_is_not_retried_by_path();
     test_text_read_treats_a_volume_unavailable_open_as_no_result();
+    test_text_read_treats_a_volume_unavailable_size_seek_or_read_as_no_result();
+    test_text_read_still_falls_back_on_a_real_size_seek_or_read_error();
     test_text_read_with_unknown_catalog_index_returns_null();
     test_name_info_separates_open_from_tag_read();
     test_name_fallback_info_has_open();

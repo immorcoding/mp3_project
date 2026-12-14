@@ -1,13 +1,13 @@
 /**
   ******************************************************************************
-  * @file    storage_sdram_benchmark.h
+  * @file    sdram_benchmark.h
   * @brief   Boot 任务 的 SDRAM 诊断与基准入口。
   ******************************************************************************
   */
 
-#ifndef STORAGE_SDRAM_BENCHMARK_H
-#define STORAGE_SDRAM_BENCHMARK_H
+#ifndef APP_SDRAM_BENCHMARK_H
+#define APP_SDRAM_BENCHMARK_H
 
-void storage_sdram_benchmark_run(void);
+void sdram_benchmark_run(void);
 
-#endif /* STORAGE_SDRAM_BENCHMARK_H */
+#endif /* APP_SDRAM_BENCHMARK_H */

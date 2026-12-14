@@ -32,16 +32,16 @@ typedef enum
  * @brief  一个后台作业的单步函数。
  * @return 多少毫秒后再调它：0 马上；`BACKGROUND_WAIT_FOREVER` 等通知（不需要定时）。
  */
-typedef uint32_t (*background_job_step_t)(void);
+typedef uint32_t (*Background_JobStepCallback_t)(void);
 
 /* 把表里的每个作业各调一次（空项跳过），返回最小的返回值；没有作业返回 BACKGROUND_WAIT_FOREVER。 */
-uint32_t background_loop_run_jobs(const background_job_step_t *jobs, size_t count);
+uint32_t background_loop_run_jobs(const Background_JobStepCallback_t *jobs, size_t count);
 
 /* 毫秒换成等待 tick：0 为 0，BACKGROUND_WAIT_FOREVER 为 portMAX_DELAY，其余向上取整（不会把非零等待变成 0）。 */
 TickType_t background_loop_wait_ticks(uint32_t wait_ms);
 
 /* 一圈：调一遍作业，再按最小返回值等通知。被通知叫醒（含调作业期间已到的通知）返回真，等满超时返回假。 */
-bool background_loop_step(const background_job_step_t *jobs, size_t count);
+bool background_loop_step(const Background_JobStepCallback_t *jobs, size_t count);
 
 /* 任务入口调用一次，记下自己的句柄，之后 `background_task_wake()` 才知道叫谁。 */
 void background_loop_bind(TaskHandle_t task);

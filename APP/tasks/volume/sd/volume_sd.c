@@ -37,8 +37,8 @@
 #include "Service/filesystem/filesystem_service.h"
 #include "Service/log/log_service.h"
 
-#if STORAGE_SD_BENCHMARK_ENABLE
-#include "APP/tasks/volume/benchmark/storage_sd_benchmark.h"
+#if APP_SD_BENCHMARK_ENABLE
+#include "APP/tasks/volume/benchmark/sd_benchmark.h"
 #endif
 
 /** @brief 人读日志沿用的标签。 */
@@ -290,8 +290,8 @@ bool volume_sd_start(TaskHandle_t task)
         return false;
     }
 
-#if STORAGE_SD_BENCHMARK_ENABLE /* SD 读写基准测试：在发卷就绪之前运行，别的任务还不会碰这个卷。 */
-    (void)storage_sd_benchmark_run();
+#if APP_SD_BENCHMARK_ENABLE /* SD 读写基准测试：在发卷就绪之前运行，别的任务还不会碰这个卷。 */
+    (void)sd_benchmark_run();
 #endif
 
     volume_sd_post_boot_line(VOLUME_PATH_MOUNT, &card, "ok", before, volume_publish_ready(VOLUME_ID_SD));

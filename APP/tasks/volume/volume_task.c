@@ -12,6 +12,7 @@
  */
 
 #include "APP/tasks/volume/volume_task.h"
+#include "APP/app_config.h"
 #include "APP/tasks/volume/flash/volume_flash.h"
 #include "APP/tasks/volume/sd/volume_sd.h"
 
@@ -21,6 +22,17 @@
 #include "Middlewares/Third_Party/FreeRTOS/Source/include/task.h"
 
 #include "Service/log/log_service.h"
+
+/*
+ * Volume Task 的 TCB 静态持有，位于 DTCM .bss；栈放 AXI SRAM 新段 .app_axi_ram（NOLOAD，不自动清零，
+ * 只经 CPU 读写，不作 DMA）。HWD-2：栈在 xTaskCreateStatic 里被内核整块填成已知值（tskSET_NEW_STACKS_TO_KNOWN_VALUE），
+ * 首次使用前因此完整写入；下面的断言在配置让这个前提失效时在编译期报错。
+ */
+_Static_assert((configCHECK_FOR_STACK_OVERFLOW > 1) || (configUSE_TRACE_FACILITY == 1),
+               "static task stacks in NOLOAD .app_axi_ram rely on the kernel filling them at creation (HWD-2)");
+static StaticTask_t volume_task_tcb;
+static StackType_t volume_task_stack[APP_VOLUME_TASK_STACK_WORDS]
+    __attribute__((section(".app_axi_ram"), aligned(8)));
 
 /**
  * @brief  运行卷任务：先创建 Flash 启动任务（不等它），再启动 SD，然后进入消抖循环。
@@ -61,4 +73,20 @@ void volume_task(void *handle)
                                      wait_ticks);
         wait_ticks = volume_sd_step(xTaskGetTickCount(), (flags & VOLUME_NOTIFY_FLAG_SD_DETECT) != 0U);
     }
+}
+
+/**
+ * @brief  静态创建卷任务。
+ * @return 任务句柄；创建失败为 NULL（静态创建只在参数为空时失败，实际不会发生）。
+ * @note   由 Boot 任务（`app_tasks.c`）调用，晚于音频读取任务：它发布的卷事件才有订阅者。
+ */
+TaskHandle_t volume_task_create(void)
+{
+    return xTaskCreateStatic(volume_task,
+                             APP_VOLUME_TASK_NAME,
+                             APP_VOLUME_TASK_STACK_WORDS,
+                             NULL,
+                             APP_VOLUME_TASK_PRIORITY,
+                             volume_task_stack,
+                             &volume_task_tcb);
 }

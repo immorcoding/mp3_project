@@ -4,6 +4,8 @@
 
 它不实现 ST7789 命令、SPI DMA、FT6X36 寄存器协议、FMC/SDRAM 初始化，也不创建 FreeRTOS Task；这些职责分别属于 Platform、下层 Component/Adapter 和 APP。
 
+**内容页按应用分区（ARC-23、ADR-0023，目标）：** Service/gui 的内容页（`main/` 下的 Screen 内容与 `view/` 的手写 view）按应用分区，每个应用一块，不算共用层；共用的是 `canvas/`、`font/`、`theme/`、`boot/` 与输入、休眠。现状是还没有搬动：音乐的 LVGL 部分仍在 `main/` 的按控件分的子目录（`background`、`pager`、`queue`、`title`、`transport`、`vinyl`）里，没有 `main/<app>/` 目录；加第二个应用时再按应用分区，APP 一侧的分区见 [应用接入约定](../../APP/apps/README.md)。
+
 ## 公开 Interface
 
 - `Service_GUI_Init(notify_index)`：仅由 GUI Task 调用一次。`notify_index` 是本任务 `GUI_NotifyIndexTypeDef` 给出的 LCD DMA 完成槽。初始化 LVGL，注册 v8 显示驱动与 Pointer 输入驱动，绑定 LCD DMA 最终回调；以 STARTUP 外观初始化共享颜色 style，由 `view/` 创建全部 Screen 并加载 Boot，再应用 Screen 外观、准备 Main 与 Boot。
