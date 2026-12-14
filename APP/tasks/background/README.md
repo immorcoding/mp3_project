@@ -9,7 +9,7 @@
 | 路径 | 内容 | 主机测试 |
 |---|---|---|
 | `background_task.c/.h` | 静态创建（`background_task_create()`）、任务入口：拼作业表、登记卷事件订阅、`for(;;) background_loop_step()`；`background_task_wake()` 的声明 | 否（只含任务 API，上板核对） |
-| `background_loop.c/.h` | 一圈的判断：`background_loop_run_jobs()`（每个作业一次、取最小）、`background_loop_wait_ticks()`、`background_loop_step()`（调一遍再等通知）、`background_loop_bind()`、`background_task_wake()` 的实现 | 是 |
+| `background_loop.c/.h` | 一圈的判断：`background_loop_run_jobs()`（每个作业一次、取最小）、`background_loop_wait_ticks()`（毫秒换成 tick 与叫醒通知和前台任务共用 `APP/tasks/app_task_loop.h`）、`background_loop_step()`（调一遍再等通知）、`background_loop_bind()`、`background_task_wake()` 的实现 | 是 |
 | `background_jobs.c/.h` | 拼作业表 `background_jobs_build()`：内置作业（回收、压力钩子）在前，注册表各应用的 `background_step`（空字段跳过）在后；各钩子的启动日志 `background_jobs_announce()` | 是（随压力钩子的测试） |
 | `background_reclaim.c/.h` | Flash 回收作业（STOR-12）：100 ms 周期、一次一块、失败一次就停、卷序号为 0 直接返回 | 是（`background_reclaim_tests`） |
 | `background_flash_pressure.c/.h` | Flash 压力钩子作业 | 是 |

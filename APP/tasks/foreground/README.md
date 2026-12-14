@@ -9,7 +9,7 @@
 - `foreground_task_create()`（`foreground_task.h`）：静态创建，由 `app_tasks.c` 的 Boot 任务调用，**必须晚于 `app_table_boot_init()`**（它的优先级 2 高于 Boot，创建后立即运行，第一圈就会调各应用的 step，格子和缓存键表必须已准备好）。
 - `foreground_task_wake()`：APP 内部接口（[#202](https://github.com/immorcoding/mp3_project/issues/202) M 节授权），不是 Service 接口。叫醒前台任务，让它马上把所有应用的 step 各调一遍。任何任务上下文可调，不得从 ISR 调；任务还没绑定句柄时是空操作（第一圈本来就调所有应用）。叫醒的来源有三：GUI 写需求（`ui_cell` 的叫醒回调，音乐的两个需求格传它）、曲库发布（`catalog.c` 发布成功后叫醒一次）、卷事件（任务入口登记订阅，卷就绪和卷消失都叫醒）。
 - 注册表的 `foreground_step`（`APP/apps/app_table.h`）：`uint32_t step(void)`，返回“多少 ms 后再叫我”：0 马上，`FOREGROUND_WAIT_FOREVER`（`UINT32_MAX`）等通知。每圈每个应用恰好调一次（返回 0 的 step 不会让后面的应用被跳过），空字段跳过。
-- `foreground_loop.h`（任务内部，可主机测试）：`foreground_loop_run_steps()`、`foreground_loop_step()`、`foreground_loop_step_max_us()`、`foreground_loop_report()`，以及 `app_table_boot_init_rows()`（`APP/apps/app_table_boot.c`，Boot 逐行调用 `boot_init`）。
+- `foreground_loop.h`（任务内部，可主机测试）：`foreground_loop_run_steps()`、`foreground_loop_step()`、`foreground_loop_wait_ticks()`、`foreground_loop_report()`（毫秒换成 tick 与叫醒通知与后台任务共用 `APP/tasks/app_task_loop.h`），以及 `app_table_boot_init_rows()`（`APP/apps/app_table_boot.c`，Boot 逐行调用 `boot_init`）。
 
 ## 一圈做什么
 

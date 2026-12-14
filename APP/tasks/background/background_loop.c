@@ -10,6 +10,7 @@
  */
 
 #include "APP/tasks/background/background_loop.h"
+#include "APP/tasks/app_task_loop.h"
 #include "APP/tasks/background/background_task.h"
 #include "APP/tasks/background/background_task_config.h"
 
@@ -54,20 +55,7 @@ uint32_t background_loop_run_jobs(const Background_JobStepCallback_t *jobs, size
  */
 TickType_t background_loop_wait_ticks(uint32_t wait_ms)
 {
-    uint64_t ticks;
-
-    if (wait_ms == BACKGROUND_WAIT_FOREVER)
-    {
-        return portMAX_DELAY;
-    }
-
-    ticks = (((uint64_t)wait_ms * (uint64_t)configTICK_RATE_HZ) + 999ULL) / 1000ULL;
-    if (ticks >= (uint64_t)portMAX_DELAY)
-    {
-        return (TickType_t)(portMAX_DELAY - 1U);
-    }
-
-    return (TickType_t)ticks;
+    return app_task_loop_wait_ticks(wait_ms, BACKGROUND_WAIT_FOREVER);
 }
 
 /**
@@ -104,13 +92,5 @@ void background_loop_bind(TaskHandle_t task)
  */
 void background_task_wake(void)
 {
-    const TaskHandle_t task = background_loop_task;
-
-    if (task != NULL)
-    {
-        (void)xTaskNotifyIndexed(task,
-                                 (UBaseType_t)BACKGROUND_NOTIFY_EVENT,
-                                 BACKGROUND_NOTIFY_FLAG_WAKE,
-                                 eSetBits);
-    }
+    app_task_loop_wake(background_loop_task, (UBaseType_t)BACKGROUND_NOTIFY_EVENT, BACKGROUND_NOTIFY_FLAG_WAKE);
 }

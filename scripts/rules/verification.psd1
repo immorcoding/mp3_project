@@ -236,6 +236,7 @@
             Name = 'foreground_task'
             PathPatterns = @(
                 '^APP/tasks/foreground/'
+                '^APP/tasks/app_task_loop\.h$'
                 '^APP/apps/app_table(?:_boot)?\.[ch]$'
                 '^Service/gui/gui_service\.h$'
                 '^Platform/platform\.h$'
@@ -295,6 +296,7 @@
             Name = 'background_task'
             PathPatterns = @(
                 '^APP/tasks/background/'
+                '^APP/tasks/app_task_loop\.h$'
                 # 作业表从注册表的 `background_step` 拼起（#220）：background_jobs.h 包含注册表头，它再包含 Service/gui 的聚合头（输入类型）。
                 '^APP/apps/app_table\.h$'
                 '^Service/gui/gui_service\.h$'

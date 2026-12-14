@@ -13,6 +13,8 @@
 
 #include "APP/tasks/foreground/foreground_loop.h"
 
+#include "APP/tasks/app_task_loop.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -36,18 +38,6 @@ static uint32_t foreground_loop_report_last_ms;
 
 /* 汇总行的缓冲，放静态区，不占前台任务栈（step 里不放大局部变量）。 */
 static char foreground_loop_line[FOREGROUND_LOG_LINE_BYTES];
-
-/**
- * @brief  把周期数换成微秒。
- * @param[in] cycles 周期数（32 位无符号差）。
- * @return 微秒；计数器没启动（频率不足 1 MHz）时为 0。
- */
-static uint32_t foreground_loop_cycles_to_us(uint32_t cycles)
-{
-    const uint32_t cycles_per_us = CortexM7CycleCounter_GetFrequencyHz() / 1000000U;
-
-    return (cycles_per_us == 0U) ? 0U : (cycles / cycles_per_us);
-}
 
 /**
  * @brief  一个 step 跑完之后记录它的耗时：刷新最长值，超过阈值且刷新了才记 WARN。
@@ -104,7 +94,7 @@ uint32_t foreground_loop_run_steps(const AppTable_EntryTypeDef *rows, size_t cou
         wait_ms = rows[index].foreground_step();
         foreground_loop_note_step(index,
                                   rows[index].name,
-                                  foreground_loop_cycles_to_us(CortexM7CycleCounter_Read() - start_cycles));
+                                  CortexM7CycleCounter_CyclesToUs(CortexM7CycleCounter_Read() - start_cycles));
 
         if (wait_ms < smallest)
         {
@@ -123,20 +113,7 @@ uint32_t foreground_loop_run_steps(const AppTable_EntryTypeDef *rows, size_t cou
  */
 TickType_t foreground_loop_wait_ticks(uint32_t wait_ms)
 {
-    uint64_t ticks;
-
-    if (wait_ms == FOREGROUND_WAIT_FOREVER)
-    {
-        return portMAX_DELAY;
-    }
-
-    ticks = (((uint64_t)wait_ms * (uint64_t)configTICK_RATE_HZ) + 999ULL) / 1000ULL;
-    if (ticks >= (uint64_t)portMAX_DELAY)
-    {
-        return (TickType_t)(portMAX_DELAY - 1U);
-    }
-
-    return (TickType_t)ticks;
+    return app_task_loop_wait_ticks(wait_ms, FOREGROUND_WAIT_FOREVER);
 }
 
 /**
@@ -162,16 +139,6 @@ bool foreground_loop_step(const AppTable_EntryTypeDef *rows, size_t count, void 
                                   FOREGROUND_NOTIFY_FLAG_EVENT_MASK,
                                   &flags,
                                   wait_ticks) == pdTRUE;
-}
-
-/**
- * @brief  第 app_index 个应用从启动起 step 的最长耗时。
- * @param[in] app_index 应用在表里的序号。
- * @return 微秒；序号越界或没有样本为 0。
- */
-uint32_t foreground_loop_step_max_us(size_t app_index)
-{
-    return (app_index < (size_t)FOREGROUND_STEP_APP_MAX) ? foreground_loop_max_us[app_index] : 0U;
 }
 
 /**
@@ -245,13 +212,5 @@ void foreground_loop_reset(void)
  */
 void foreground_task_wake(void)
 {
-    const TaskHandle_t task = foreground_loop_task;
-
-    if (task != NULL)
-    {
-        (void)xTaskNotifyIndexed(task,
-                                 (UBaseType_t)FOREGROUND_NOTIFY_EVENT,
-                                 FOREGROUND_NOTIFY_FLAG_WAKE,
-                                 eSetBits);
-    }
+    app_task_loop_wake(foreground_loop_task, (UBaseType_t)FOREGROUND_NOTIFY_EVENT, FOREGROUND_NOTIFY_FLAG_WAKE);
 }
