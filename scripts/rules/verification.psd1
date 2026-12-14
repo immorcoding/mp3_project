@@ -20,6 +20,7 @@
         'playback_service'
         'playback_task'
         'monitor_warn'
+        'touch'
         'board_test_card'
     )
 
@@ -85,6 +86,19 @@
                 '^Service/log/log_service(?:_config)?\.h$'
                 '^APP/app_config\.h$'
                 '^Tests/filesystem_locator/'
+            )
+        }
+        @{
+            Name = 'touch'
+            PathPatterns = @(
+                # 触摸读点失败计数与停用判定（HWD-7、#224）与 FT6X36 Device 的清除读错误。
+                '^Platform/touch/platform_touch_fault\.[ch]$'
+                '^Platform/touch/platform_touch\.h$'
+                '^Components/ft6x36/'
+                # 测试编译到的 Platform 聚合头与它包含的配置头（由 check-test-paths.ps1 发现）。
+                '^Platform/platform\.h$'
+                '^Adapters/cortex/cache/cortex_m7_dcache_adapter_config\.h$'
+                '^Tests/touch/'
             )
         }
         @{

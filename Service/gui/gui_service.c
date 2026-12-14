@@ -25,6 +25,7 @@
 #include "Service/gui/theme/gui_service_theme.h"
 #include "Service/gui/theme/gui_service_theme_style.h"
 #include "Service/gui/view/gui_service_view.h"
+#include "Service/log/log_service.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -68,7 +69,8 @@ static bool service_gui_ready;
   * @param  indev_drv 当前 LVGL Pointer 输入驱动。
   * @param  data LVGL 提供的输入采样输出。
   * @note   回调由 GUI Task 内的 LVGL 定时器调用。I2C 读取失败时主动报告释放，
-  *         防止暂态通信错误使 LVGL 永久保留上一次按下状态。坐标当前直接使用
+  *         防止暂态通信错误使 LVGL 永久保留上一次按下状态；Platform 已在失败时
+  *         重置 I2C，下一帧照常读（HWD-7）。本回调不记日志。坐标当前直接使用
   *         控制器原始 X/Y；后续校准仅修改本函数，不向 Platform 下沉 UI 方向。
   */
 static void service_gui_touch_read_callback(
@@ -80,7 +82,7 @@ static void service_gui_touch_read_callback(
     (void)indev_drv;
     data->state = LV_INDEV_STATE_RELEASED;
 
-    /* 触摸初始化或上一次读取失败后，不再触发 I2C 轮询。 */
+    /* 触摸初始化失败或连续读失败已停用后，不再触发 I2C 轮询（HWD-7）。 */
     if (!Platform_Touch_IsAvailable())
     {
         return;
@@ -105,6 +107,89 @@ static void service_gui_touch_read_callback(
     data->point.x = (lv_coord_t)raw_point.X;
     data->point.y = (lv_coord_t)raw_point.Y;
     data->state = LV_INDEV_STATE_PRESSED;
+}
+
+/** @brief 触摸故障日志的 tag（静态存储期，DIAG-1）。 */
+static const char service_gui_touch_log_tag[] = "TOUCH";
+
+/**
+  * @brief  把总线错误种类写成 `NACK|TIMEOUT` 形式的短文本。
+  * @param[in] bus_error PLATFORM_TOUCH_BUS_ERROR_* 组合。
+  * @param[out] text 输出缓冲。
+  * @param[in] size 输出缓冲字节数；6 个名字全出现时需 37 字节，放不下时截断。
+  */
+static void service_gui_touch_format_bus_error(uint32_t bus_error, char *text, uint32_t size)
+{
+    static const struct
+    {
+        uint32_t bit;
+        const char *name;
+    } names[] = {
+        {PLATFORM_TOUCH_BUS_ERROR_BERR, "BERR"},
+        {PLATFORM_TOUCH_BUS_ERROR_ARLO, "ARLO"},
+        {PLATFORM_TOUCH_BUS_ERROR_NACK, "NACK"},
+        {PLATFORM_TOUCH_BUS_ERROR_TIMEOUT, "TIMEOUT"},
+        {PLATFORM_TOUCH_BUS_ERROR_OTHER, "OTHER"},
+        {PLATFORM_TOUCH_BUS_ERROR_INJECTED, "INJECTED"},
+    };
+    uint32_t used = 0u;
+    uint32_t i;
+
+    text[0] = '\0';
+    for (i = 0u; i < (uint32_t)(sizeof(names) / sizeof(names[0])); i++)
+    {
+        if ((bus_error & names[i].bit) == 0u)
+        {
+            continue;
+        }
+        used += (uint32_t)lv_snprintf(&text[used], size - used, "%s%s",
+                                      (used == 0u) ? "" : "|", names[i].name);
+        if (used >= size)
+        {
+            return;
+        }
+    }
+}
+
+/**
+  * @brief  取走 Platform Touch 的读点故障报告并记日志（HWD-7）。
+  * @note   在 Service_GUI_Process() 中、LVGL 读点回调之外调用：正常读点时 Platform
+  *         没有报告，不投递任何日志；每轮故障最多首次失败、恢复、停用三行（DIAG-3）。
+  */
+static void service_gui_touch_log_faults(void)
+{
+    Platform_Touch_FaultReportTypeDef report;
+    char bus_text[40];
+    char text[96];
+
+    if (!Platform_Touch_TakeFaultReport(&report))
+    {
+        return;
+    }
+
+    if ((report.Events & PLATFORM_TOUCH_FAULT_EVENT_FAILED) != 0u)
+    {
+        service_gui_touch_format_bus_error(report.FirstBusError, bus_text, sizeof(bus_text));
+        (void)lv_snprintf(text, sizeof(text),
+                          "Read failed: bus=%s, frame dropped, I2C reset.", bus_text);
+        (void)Service_Log_Post(SERVICE_LOG_LEVEL_WARN, service_gui_touch_log_tag, text);
+    }
+
+    if ((report.Events & PLATFORM_TOUCH_FAULT_EVENT_RECOVERED) != 0u)
+    {
+        (void)lv_snprintf(text, sizeof(text), "Recovered after %lu failed reads.",
+                          (unsigned long)report.RecoveredAfter);
+        (void)Service_Log_Post(SERVICE_LOG_LEVEL_INFO, service_gui_touch_log_tag, text);
+    }
+
+    if ((report.Events & PLATFORM_TOUCH_FAULT_EVENT_DISABLED) != 0u)
+    {
+        (void)lv_snprintf(text, sizeof(text),
+                          "Disabled after %lu consecutive failed reads in %lu ms; touch stays released.",
+                          (unsigned long)report.DisabledAfter,
+                          (unsigned long)report.DisabledAfterMs);
+        (void)Service_Log_Post(SERVICE_LOG_LEVEL_ERROR, service_gui_touch_log_tag, text);
+    }
 }
 
 static void service_gui_lcd_transfer_callback(
@@ -321,6 +406,9 @@ uint32_t Service_GUI_Process(void)
     }
 
     timer_ms = lv_timer_handler();
+
+    /* 读点回调在 handler 里；故障日志在它之外投递，不进每帧的读点路径。 */
+    service_gui_touch_log_faults();
 
     /*
      * lv_tick 只在上面推进，handler 运行期间时间不动，timer_ms 是按开头的冻结时间算的；

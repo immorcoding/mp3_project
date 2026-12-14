@@ -34,7 +34,7 @@
 
 - LVGL v8.3.11 的公开入口 `lvgl.h`；
 - `Components/resource_pack` 的公开头（仅 `font/` 用，取 `ResourcePack_LocateFontBin()` 的分段定位与位图上限）；
-- `Service/resource` 的 `Service_Resource_GetFont()`、`Service/log` 的 `Service_Log_Post()` 与 Cortex-M7 周期计数器 Adapter（仅 `font/` 用：查询字体载荷、记启动 INFO/WARN、只读测量解码耗时）；
+- `Service/resource` 的 `Service_Resource_GetFont()`、`Service/log` 的 `Service_Log_Post()` 与 Cortex-M7 周期计数器 Adapter（`font/` 用：查询字体载荷、记启动 INFO/WARN、只读测量解码耗时；`Service_Log_Post()` 另由 `gui_service.c` 记触摸故障）；
 - `Platform/lcd`、`Platform/touch` 的公开 Interface；
 - FreeRTOS 的任务通知和 Tick Interface。
 
@@ -68,8 +68,15 @@ LVGL Pointer read_cb
   -> Platform_Touch_IsAvailable()
   -> 可用：Platform_Touch_ReadRawPoint()
        -> FT6X36 Device / I2C Adapter
-  -> 不可用：向 LVGL 报告 RELEASED，不访问 I2C
+       -> 本帧失败：报告 RELEASED（Platform 已重置 I2C，下一帧照常读）
+  -> 不可用（初始化失败或连续失败已停用）：向 LVGL 报告 RELEASED，不访问 I2C
+
+Service_GUI_Process()
+  -> lv_timer_handler()（含上面的 read_cb）
+  -> Platform_Touch_TakeFaultReport()：有故障事件时经 Service_Log_Post() 记 TOUCH 行
 ```
+
+读点回调本身不记日志；触摸故障日志在 `lv_timer_handler()` 之后取走报告再投递，正常读点没有报告、不投递，每轮故障最多首次失败、恢复、停用三行（HWD-7、DIAG-3，详见 [Platform Touch](../../Platform/touch/README.md)）。
 
 触摸方向、镜像或校准属于 GUI 语义，只能在本 Module 的 `read_cb` 中处理，不能下沉到 Platform Touch。
 

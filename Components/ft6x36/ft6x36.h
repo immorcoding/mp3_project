@@ -88,5 +88,6 @@ FT6X36_StatusTypeDef FT6X36_ReadID(FT6X36_HandleTypeDef *hft6x36,
 FT6X36_StatusTypeDef FT6X36_ReadRawPoint(
     FT6X36_HandleTypeDef *hft6x36,
     FT6X36_RawPointTypeDef *point);
+FT6X36_StatusTypeDef FT6X36_ClearReadError(FT6X36_HandleTypeDef *hft6x36);
 
 #endif /* FT6X36_H */
