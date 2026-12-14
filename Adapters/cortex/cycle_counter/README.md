@@ -26,6 +26,7 @@ Platform SDRAM 诊断在开始写入或冷读测量前调用 `Start()`，随后�
 - DWT `CYCCNT` 是整个内核共享的 32 位硬件资源，`Start()` 会清零已有计数；
 - 仅限普通上下文串行使用，不能在 ISR 中与任务并发测量；
 - 调用者应在一个计数器回绕周期内完成测量；以无符号减法计算短区间可自然处理一次回绕；
+- `CORTEX_M7_CYCLE_COUNTER_WRAP_LIMIT_TICKS`（公开头，4000，1 kHz tick 下 4 s）是区间改用 tick 量的上限，传给 `CortexM7CycleCounter_ElapsedUs()` 的 `wrap_limit_ticks`；它是回绕周期的性质，使用者（曲库、Filesystem 的持锁统计）不各自再抄一份；
 - 频率结果是 CPU `SystemCoreClock`，不是任何外设或外部存储器的时钟。
 
 ## 禁止依赖

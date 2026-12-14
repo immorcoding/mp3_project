@@ -37,11 +37,7 @@ bool Platform_Touch_TakeFaultReport(Platform_Touch_FaultReportTypeDef *report)
 {
     if (report != NULL)
     {
-        report->Events = 0u;
-        report->FirstBusError = 0u;
-        report->RecoveredAfter = 0u;
-        report->DisabledAfter = 0u;
-        report->DisabledAfterMs = 0u;
+        *report = (Platform_Touch_FaultReportTypeDef){0};
     }
     return false;
 }

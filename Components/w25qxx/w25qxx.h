@@ -161,7 +161,7 @@ typedef struct
 
 /**
  * @brief 开机软复位与等待空闲的过程记录，供 Platform 留作板测证据。
- * @note  时间以总线毫秒时间源计，不含复位恢复延时本身；WaitMs 为零而 BusyPolls
+ * @note  时间以总线毫秒时间源计，不含复位恢复延时本身；WipWaitMs 为零而 BusyPolls
  *        非零表示 WIP 持续不足 1 ms。
  */
 typedef struct
