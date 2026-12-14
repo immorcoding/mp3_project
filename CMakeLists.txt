@@ -194,6 +194,17 @@ if(MP3_HOOK_PAGE_TURN AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
     message(FATAL_ERROR "测试钩子不能进发布构建：MP3_HOOK_PAGE_TURN 只能在 Debug 构建里打开（当前 ${CMAKE_BUILD_TYPE}）。")
 endif()
 
+# 触摸故障注入钩子（#224，Platform/touch）：打开后触摸读点按模式假装失败，走真实的丢帧、重置 I2C、计数与日志路径，
+# 用于板测 T1（1：每约 6 s 单次失败）与 T2（2：开始读点约 10 s 后连续失败，约 1 s 停用）；同样只允许 Debug。
+# configure 时 cmake --preset firmware-debug -DMP3_HOOK_TOUCH_FAULT=1（或 2），关掉要显式 -DMP3_HOOK_TOUCH_FAULT=0。
+set(MP3_HOOK_TOUCH_FAULT 0 CACHE STRING "触摸故障注入测试钩子（#224，Platform/touch）：1 单次失败，2 连续失败，0 关闭（默认）")
+if(NOT MP3_HOOK_TOUCH_FAULT MATCHES "^[012]$")
+    message(FATAL_ERROR "MP3_HOOK_TOUCH_FAULT 只能是 0、1 或 2（当前 \"${MP3_HOOK_TOUCH_FAULT}\"）。")
+endif()
+if(MP3_HOOK_TOUCH_FAULT AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+    message(FATAL_ERROR "测试钩子不能进发布构建：MP3_HOOK_TOUCH_FAULT 只能在 Debug 构建里打开（当前 ${CMAKE_BUILD_TYPE}）。")
+endif()
+
 # 添加工程级编译宏
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     FILESYSTEM_HOOK_SD_LATE_DMA=${MP3_HOOK_SD_LATE_DMA}
@@ -203,6 +214,7 @@ target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     BACKGROUND_HOOK_FLASH_PRESSURE_FILE_BYTES=${MP3_HOOK_FLASH_PRESSURE_FILE_BYTES}U
     AUDIO_READER_HOOK_LOCATOR_MISS=${MP3_HOOK_LOCATOR_MISS}
     MUSIC_HOOK_PAGE_TURN=${MP3_HOOK_PAGE_TURN}
+    PLATFORM_TOUCH_HOOK_FAULT=${MP3_HOOK_TOUCH_FAULT}u
     # 在此添加用户自定义的编译宏
 )
 

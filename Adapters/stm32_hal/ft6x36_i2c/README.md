@@ -6,6 +6,8 @@
 
 - `FT6X36_I2C_STM32HALAdapterTypeDef`：Platform 长期持有的 I2C Handle、RESET GPIO、有效电平、探测次数和超时 Context；
 - `FT6X36_I2C_STM32HALAdapter_Bind()`：把该 Context 与 FT6X36 Device Handle 成对绑定。
+- `FT6X36_I2C_STM32HALAdapter_GetBusError()`：返回最近一次 HAL I2C 传输的 `HAL_I2C_ERROR_*` 位；须在失败后、下一次传输或重置之前读。
+- `FT6X36_I2C_STM32HALAdapter_ResetBus()`：`HAL_I2C_DeInit()` 后用 Handle 中保留的 Init 字段 `HAL_I2C_Init()`，再写回重置前 CR1 里的模拟/数字滤波配置（`HAL_I2C_Init()` 会改写 CR1）。不复位触摸芯片、不延时；Platform Touch 在 GUI Task 中读点失败后调用（HWD-7）。DeInit/Init 经 CubeMX MSP 关闭再打开外设时钟并重配引脚。
 
 ## 编译期依赖
 
