@@ -4,11 +4,17 @@
 #   SOURCE_DIR  工程根目录（git 命令的工作目录）
 #   OUTPUT      生成头的路径
 #   BUILD_TYPE  构建类型（Debug / Release 等）
+#   HOOKS       编入的测试钩子清单（根 CMakeLists.txt 由 MP3_HOOK_* 缓存变量拼出，如
+#               "touch_fault:2,flash_pressure:1+floor=300+mib=16"）；缺省或为空视为 "none"
 #
 # 版本号取 `git describe --always --dirty`；无 git 或不在仓库内时为 "unknown"。
 # 生成内容与已有文件相同时不覆盖，使版本不变的增量构建不会触发重编。
 
 find_package(Git QUIET)
+
+if(NOT DEFINED HOOKS OR HOOKS STREQUAL "")
+    set(HOOKS "none")
+endif()
 
 set(FW_VERSION "unknown")
 if(GIT_FOUND)
@@ -32,6 +38,7 @@ set(CONTENT
 
 #define FW_VERSION_STRING \"${FW_VERSION}\"
 #define FW_BUILD_TYPE_STRING \"${BUILD_TYPE}\"
+#define FW_HOOKS_STRING \"${HOOKS}\"
 
 #endif /* FW_VERSION_H */
 ")

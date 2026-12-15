@@ -54,6 +54,40 @@ _Static_assert(APP_BOOT_TASK_STACK_WORDS >= 320U,
 #include "Middlewares/Third_Party/FreeRTOS/Source/include/FreeRTOS.h"
 #include "Middlewares/Third_Party/FreeRTOS/Source/include/task.h"
 
+/** Service_Log_Post() 的单条正文容量（log_service.c 的 text[128]，含结尾 '\0'）。 */
+#define BOOT_LOG_TEXT_CAPACITY 128U
+
+#define BOOT_FW_BASE "FW " FW_VERSION_STRING " " FW_BUILD_TYPE_STRING
+#define BOOT_FW_WITH_HOOKS BOOT_FW_BASE " hooks=" FW_HOOKS_STRING
+
+/**
+ * @brief  投递启动版本行 `BOOT: FW <版本> <构建类型> hooks=<清单>`。
+ * @note   清单（FW_HOOKS_STRING，由根 CMakeLists.txt 按 MP3_HOOK_* 缓存变量生成）列出编入的测试钩子及其值，
+ *         全关为 "none"；触摸钩子在调度器之前初始化、没有自己的启动行，同提交不同钩子的固件靠这一行区分。
+ *         整行最坏长度：版本串（git describe，约 30 字符含 -dirty）+ 构建类型（至多 14 字符）+ 清单（最坏 109 字符，见根
+ *         CMakeLists.txt）会超过 127 字符，此时拆成两行（`FW <版本> <构建类型>` 与 `hooks=<清单>`），信息不丢；
+ *         常见情形（0 至 3 个钩子）一行即可。长度比较是编译期常量。
+ *         版本只在启动时打印一次，是刚初始化的空消息池里的第一条，不会被其他任务的早期 INFO 挤掉；
+ *         失败时静默改投固定短行，板测时日志里出现 "FW unknown" 即说明版本串有问题，诊断行不得阻止播放器启动。
+ */
+static void log_boot_firmware(void)
+{
+    if (sizeof(BOOT_FW_WITH_HOOKS) <= BOOT_LOG_TEXT_CAPACITY)
+    {
+        if (Service_Log_Post(SERVICE_LOG_LEVEL_INFO, "BOOT", BOOT_FW_WITH_HOOKS) != SERVICE_OK)
+        {
+            (void)Service_Log_Post(SERVICE_LOG_LEVEL_INFO, "BOOT", "FW unknown");
+        }
+        return;
+    }
+
+    if (Service_Log_Post(SERVICE_LOG_LEVEL_INFO, "BOOT", BOOT_FW_BASE) != SERVICE_OK)
+    {
+        (void)Service_Log_Post(SERVICE_LOG_LEVEL_INFO, "BOOT", "FW unknown");
+    }
+    (void)Service_Log_Post(SERVICE_LOG_LEVEL_INFO, "BOOT", "hooks=" FW_HOOKS_STRING);
+}
+
 /**
  * @brief  把无符号十进制数追加到文本末尾（不用 snprintf：Boot 栈只有 192 word，装不下它的调用链）。
  * @param[in,out] buffer 文本缓冲，调用者保证容量足够（见 log_flash_boot_reset）。
@@ -170,14 +204,7 @@ static void create_task(void *handle)
         Error_Handler();
     }
 
-    /* 固件版本只在启动时打印一次；队列已就绪，Log Task 创建后消费。
-     * 这是刚初始化的空消息池里的第一条，不会被其他任务的早期 INFO 挤掉；此处失败只会是
-     * 版本串过长等构建缺陷。诊断行不得阻止播放器启动：失败时静默改投固定短行，
-     * 板测时日志里出现 "FW unknown" 即说明版本串有问题。 */
-    if (Service_Log_Post(SERVICE_LOG_LEVEL_INFO, "BOOT", "FW " FW_VERSION_STRING " " FW_BUILD_TYPE_STRING) != SERVICE_OK)
-    {
-        (void)Service_Log_Post(SERVICE_LOG_LEVEL_INFO, "BOOT", "FW unknown");
-    }
+    log_boot_firmware();
 
     log_flash_boot_reset();
 
