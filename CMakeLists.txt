@@ -111,22 +111,6 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${APP_SOURCES}
 )
 
-# 固件版本头：每次构建运行 cmake/fw_version.cmake（git describe --always --dirty），
-# 内容不变不覆盖，增量构建不因版本不变而重编。不在 configure 时生成，否则不重新 configure 就会过期。
-# 脚本构建与 IDE 构建共用这条路径。头文件以 "generated/fw_version.h" 包含。
-set(FW_VERSION_HEADER "${CMAKE_BINARY_DIR}/generated/fw_version.h")
-add_custom_target(fw_version
-    COMMAND ${CMAKE_COMMAND}
-            -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
-            -DOUTPUT=${FW_VERSION_HEADER}
-            -DBUILD_TYPE=${CMAKE_BUILD_TYPE}
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/fw_version.cmake
-    BYPRODUCTS ${FW_VERSION_HEADER}
-    COMMENT "正在生成固件版本头"
-    VERBATIM
-)
-add_dependencies(${CMAKE_PROJECT_NAME} fw_version)
-
 # 只把工程根目录加入头文件搜索路径。
 # 因此源码使用 "Components/axp2101/axp2101.h" 这类从工程根目录开始的
 # 明确完整路径，而不是把每个叶子目录都加入搜索路径后依赖可能重名的短文件名。
@@ -204,6 +188,56 @@ endif()
 if(MP3_HOOK_TOUCH_FAULT AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
     message(FATAL_ERROR "测试钩子不能进发布构建：MP3_HOOK_TOUCH_FAULT 只能在 Debug 构建里打开（当前 ${CMAKE_BUILD_TYPE}）。")
 endif()
+
+# 启动行里的“编入的测试钩子”清单（板测里同一提交、不同钩子的固件靠它区分）：由上面的缓存变量原样拼出，
+# 单一来源就是这些缓存值；全部关闭时为 "none"。格式 name:value，逗号分隔，顺序固定：
+#   sd_late_dma, fake_bounce, flash_pressure, locator_miss, page_turn, touch_fault
+# 压力钩子打开时在值后追加 +floor=<空闲块下限>+mib=<压力文件 MiB>。
+# 最坏长度（全开、floor 与 mib 取最长）：
+# "sd_late_dma:1,fake_bounce:1,flash_pressure:1+floor=4294967295+mib=16,locator_miss:1,page_turn:1,touch_fault:2" 共 109 字符；
+# 与 "FW <版本> <构建类型> hooks=" 合并超出 Service_Log_Post 的 127 字符上限时，app_tasks.c 拆成两行投递。
+set(MP3_HOOK_ENABLED_LIST "")
+foreach(MP3_HOOK_ENTRY
+        "sd_late_dma|MP3_HOOK_SD_LATE_DMA"
+        "fake_bounce|MP3_HOOK_FAKE_BOUNCE"
+        "flash_pressure|MP3_HOOK_FLASH_PRESSURE"
+        "locator_miss|MP3_HOOK_LOCATOR_MISS"
+        "page_turn|MP3_HOOK_PAGE_TURN"
+        "touch_fault|MP3_HOOK_TOUCH_FAULT")
+    string(REPLACE "|" ";" MP3_HOOK_PAIR "${MP3_HOOK_ENTRY}")
+    list(GET MP3_HOOK_PAIR 0 MP3_HOOK_NAME)
+    list(GET MP3_HOOK_PAIR 1 MP3_HOOK_VAR)
+    if(${MP3_HOOK_VAR})
+        set(MP3_HOOK_TEXT "${MP3_HOOK_NAME}:${${MP3_HOOK_VAR}}")
+        if(MP3_HOOK_VAR STREQUAL "MP3_HOOK_FLASH_PRESSURE")
+            string(APPEND MP3_HOOK_TEXT "+floor=${MP3_HOOK_FLASH_PRESSURE_FREE_FLOOR}+mib=${MP3_HOOK_FLASH_PRESSURE_FILE_MIB}")
+        endif()
+        list(APPEND MP3_HOOK_ENABLED_LIST "${MP3_HOOK_TEXT}")
+    endif()
+endforeach()
+if(MP3_HOOK_ENABLED_LIST)
+    list(JOIN MP3_HOOK_ENABLED_LIST "," MP3_HOOKS_STRING)
+else()
+    set(MP3_HOOKS_STRING "none")
+endif()
+
+# 固件版本头：每次构建运行 cmake/fw_version.cmake（git describe --always --dirty），
+# 内容不变不覆盖，增量构建不因版本不变而重编。不在 configure 时生成，否则不重新 configure 就会过期。
+# 钩子清单在 configure 时确定（缓存变量只有重新 configure 才会变），经 -DHOOKS 传入，写进同一个头（FW_HOOKS_STRING）。
+# 脚本构建与 IDE 构建共用这条路径。头文件以 "generated/fw_version.h" 包含。
+set(FW_VERSION_HEADER "${CMAKE_BINARY_DIR}/generated/fw_version.h")
+add_custom_target(fw_version
+    COMMAND ${CMAKE_COMMAND}
+            -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+            -DOUTPUT=${FW_VERSION_HEADER}
+            -DBUILD_TYPE=${CMAKE_BUILD_TYPE}
+            -DHOOKS=${MP3_HOOKS_STRING}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/fw_version.cmake
+    BYPRODUCTS ${FW_VERSION_HEADER}
+    COMMENT "正在生成固件版本头"
+    VERBATIM
+)
+add_dependencies(${CMAKE_PROJECT_NAME} fw_version)
 
 # 添加工程级编译宏
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE

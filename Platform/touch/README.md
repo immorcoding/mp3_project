@@ -51,7 +51,7 @@ Platform_Touch_ReadRawPoint()
 
 ### 故障注入钩子（板测 T1/T2）
 
-Debug 构建专用，默认关闭；configure 时 `cmake --preset firmware-debug -DMP3_HOOK_TOUCH_FAULT=<模式>` 打开，关掉要显式 `-DMP3_HOOK_TOUCH_FAULT=0`，发布构建打开会在 configure 时报错。注入的失败不访问 I2C，按总线错误 `INJECTED`（日志 `bus=INJECTED`，据此可认出钩子构建）走真实的丢帧、重置 I2C、计数与日志路径。开关写成 `if (宏 == 模式)`，默认构建也编译（DIAG-7）。DIAG-7 要求的启动行 `HOOK: … ON` 没有做：`Platform_Touch_Init()` 在调度器启动前，那时的 `LOG_Printf()` 行会被开机早期的 5 条核心队列挤掉（见 [Service Log](../../Service/log/README.md)“开机早期的丢行”），Platform 又不能调 `Service_Log`；改以 `bus=INJECTED` 自证。
+Debug 构建专用，默认关闭；configure 时 `cmake --preset firmware-debug -DMP3_HOOK_TOUCH_FAULT=<模式>` 打开，关掉要显式 `-DMP3_HOOK_TOUCH_FAULT=0`，发布构建打开会在 configure 时报错。注入的失败不访问 I2C，按总线错误 `INJECTED`（日志 `bus=INJECTED`；开机就能认出：启动行 `BOOT: FW … hooks=touch_fault:<模式>` 列出编入的钩子，触摸初始化早于调度器所以没有自己的 `HOOK: … ON` 行）走真实的丢帧、重置 I2C、计数与日志路径。开关写成 `if (宏 == 模式)`，默认构建也编译（DIAG-7）。DIAG-7 要求的启动行 `HOOK: … ON` 没有做：`Platform_Touch_Init()` 在调度器启动前，那时的 `LOG_Printf()` 行会被开机早期的 5 条核心队列挤掉（见 [Service Log](../../Service/log/README.md)“开机早期的丢行”），Platform 又不能调 `Service_Log`；改以 `bus=INJECTED` 自证。
 
 | 模式 | 行为 | 用于 |
 |---|---|---|
