@@ -29,6 +29,7 @@
 #include "APP/app_config.h"
 #include "APP/tasks/volume/sd/volume_sd.h"
 #include "APP/tasks/volume/volume_task.h"
+#include "Platform/sd/platform_sd.h"
 #include "Service/filesystem/filesystem_card.h"
 #include "Service/filesystem/filesystem_service.h"
 #include "Service/log/log_service.h"
@@ -83,6 +84,11 @@ typedef struct
     uint32_t benchmark_calls;
     uint32_t benchmark_saw_sequence;
     uint32_t benchmark_saw_mount_calls;
+
+    /* 假 Platform SD 的只读诊断（挂载失败日志读它们，#225） */
+    Platform_SD_StateTypeDef sd_state;
+    Platform_SD_DiagnosticsTypeDef sd_diagnostics;
+    Platform_StatusTypeDef sd_diagnostics_status;
 } Fake;
 
 static Fake fake;
@@ -132,6 +138,33 @@ static Service_Filesystem_CardStatusTypeDef card(bool present, bool ready, bool 
         value.BlockSize = 512U;
     }
     return value;
+}
+
+/* ------------------------------------------------------------------------- */
+/* 假 Platform SD：只有挂载失败日志读的两个只读入口                            */
+/* ------------------------------------------------------------------------- */
+
+/**
+ * @brief 假设备状态：返回脚本里的值。
+ * @return 脚本里的状态。
+ */
+Platform_SD_StateTypeDef Platform_SD_GetState(void)
+{
+    return fake.sd_state;
+}
+
+/**
+ * @brief 假诊断快照：状态为 OK 时填脚本里的两个字段。
+ * @param[out] diagnostics 诊断快照。
+ * @return 脚本里的状态。
+ */
+Platform_StatusTypeDef Platform_SD_GetDiagnostics(Platform_SD_DiagnosticsTypeDef *diagnostics)
+{
+    if ((diagnostics != NULL) && (fake.sd_diagnostics_status == PLATFORM_OK))
+    {
+        *diagnostics = fake.sd_diagnostics;
+    }
+    return fake.sd_diagnostics_status;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -693,7 +726,40 @@ static void test_mount_failure_never_publishes_ready_but_still_opens_the_gate(vo
     assert(strcmp(fake.calls, "PRIMO") == 0);
     assert(volume_status(VOLUME_ID_SD).Sequence == before);
     assert(fake.wakes == 0U);
-    assert(has_log("SD", "Filesystem mount failed."));
+    assert(has_log("SD", "Filesystem mount failed. status=1 sd=reset dev=0 port=0"));
+}
+
+/**
+ * @brief 开机挂载失败的日志带 Service 状态码与 Platform SD 的设备状态、最近错误（#225），字段与曲库扫描放弃行一致；
+ *        诊断读不到时 dev、port 记 0。驱动没就绪的行带状态码。
+ */
+static void test_mount_failure_log_carries_service_status_and_sd_diagnostics(void)
+{
+    begin_scenario(false);
+    fake.start_card = card(true, true, true);
+    fake.mount_status = SERVICE_TIMEOUT;
+    fake.sd_state = PLATFORM_SD_STATE_ERROR;
+    fake.sd_diagnostics.DeviceError = 3U;
+    fake.sd_diagnostics.PortStatus = 5U;
+    fake.sd_diagnostics_status = PLATFORM_OK;
+    assert(!volume_sd_start(subscriber));
+    assert(has_log("SD", "Filesystem mount failed. status=5 sd=err dev=3 port=5"));
+
+    begin_scenario(false);
+    fake.start_card = card(true, true, true);
+    fake.mount_status = SERVICE_BUSY;
+    fake.sd_state = PLATFORM_SD_STATE_READY;
+    fake.sd_diagnostics.DeviceError = 7U;
+    fake.sd_diagnostics.PortStatus = 9U;
+    fake.sd_diagnostics_status = PLATFORM_SD_ERROR;
+    assert(!volume_sd_start(subscriber));
+    assert(has_log("SD", "Filesystem mount failed. status=4 sd=ready dev=0 port=0"));
+
+    begin_scenario(false);
+    fake.start_card = card(true, true, true);
+    fake.init_status = SERVICE_NOT_READY;
+    assert(!volume_sd_start(subscriber));
+    assert(has_log("SD", "FatFs driver is not ready. status=3"));
 }
 
 /**
@@ -1136,6 +1202,7 @@ int main(void)
     test_unmounted_and_absent_does_nothing_but_open_the_gate();
     test_false_bounce_only_opens_the_gate();
     test_mount_failure_never_publishes_ready_but_still_opens_the_gate();
+    test_mount_failure_log_carries_service_status_and_sd_diagnostics();
     test_refresh_failure_unmounts_a_mounted_volume_and_never_mounts();
     test_unmount_error_still_publishes_gone();
     test_idle_step_does_not_touch_the_gate();

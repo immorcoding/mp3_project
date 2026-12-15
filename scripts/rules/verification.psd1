@@ -298,6 +298,10 @@
                 '^Service/filesystem/filesystem_(?:card|service|types)\.h$'
                 '^Service/service\.h$'
                 '^Service/log/log_service(?:_config)?\.h$'
+                # 挂载失败日志读 Platform SD 的状态与最近错误（#225）：volume_sd.c 包含 platform_sd.h，测试里用假实现。
+                '^Platform/platform\.h$'
+                '^Platform/sd/platform_sd\.h$'
+                '^Adapters/cortex/cache/cortex_m7_dcache_adapter_config\.h$'
                 '^Tests/stubs/freertos/'
                 '^Tests/stubs/lock_env/'
                 '^Tests/volume/'
