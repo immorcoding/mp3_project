@@ -196,27 +196,28 @@ endif()
 # 最坏长度（全开、floor 与 mib 取最长）：
 # "sd_late_dma:1,fake_bounce:1,flash_pressure:1+floor=4294967295+mib=16,locator_miss:1,page_turn:1,touch_fault:2" 共 109 字符；
 # 与 "FW <版本> <构建类型> hooks=" 合并超出 Service_Log_Post 的 127 字符上限时，app_tasks.c 拆成两行投递。
-set(MP3_HOOK_ENABLED_LIST "")
-foreach(MP3_HOOK_ENTRY
+# 循环局部变量用 FW_HOOK_ 前缀：MP3_HOOK_ 只留给钩子缓存变量，build-firmware.Tests.ps1 据此核对清单无遗漏。
+set(FW_HOOK_ENABLED_LIST "")
+foreach(FW_HOOK_ENTRY
         "sd_late_dma|MP3_HOOK_SD_LATE_DMA"
         "fake_bounce|MP3_HOOK_FAKE_BOUNCE"
         "flash_pressure|MP3_HOOK_FLASH_PRESSURE"
         "locator_miss|MP3_HOOK_LOCATOR_MISS"
         "page_turn|MP3_HOOK_PAGE_TURN"
         "touch_fault|MP3_HOOK_TOUCH_FAULT")
-    string(REPLACE "|" ";" MP3_HOOK_PAIR "${MP3_HOOK_ENTRY}")
-    list(GET MP3_HOOK_PAIR 0 MP3_HOOK_NAME)
-    list(GET MP3_HOOK_PAIR 1 MP3_HOOK_VAR)
-    if(${MP3_HOOK_VAR})
-        set(MP3_HOOK_TEXT "${MP3_HOOK_NAME}:${${MP3_HOOK_VAR}}")
-        if(MP3_HOOK_VAR STREQUAL "MP3_HOOK_FLASH_PRESSURE")
-            string(APPEND MP3_HOOK_TEXT "+floor=${MP3_HOOK_FLASH_PRESSURE_FREE_FLOOR}+mib=${MP3_HOOK_FLASH_PRESSURE_FILE_MIB}")
+    string(REPLACE "|" ";" FW_HOOK_PAIR "${FW_HOOK_ENTRY}")
+    list(GET FW_HOOK_PAIR 0 FW_HOOK_NAME)
+    list(GET FW_HOOK_PAIR 1 FW_HOOK_VAR)
+    if(${FW_HOOK_VAR})
+        set(FW_HOOK_TEXT "${FW_HOOK_NAME}:${${FW_HOOK_VAR}}")
+        if(FW_HOOK_VAR STREQUAL "MP3_HOOK_FLASH_PRESSURE")
+            string(APPEND FW_HOOK_TEXT "+floor=${MP3_HOOK_FLASH_PRESSURE_FREE_FLOOR}+mib=${MP3_HOOK_FLASH_PRESSURE_FILE_MIB}")
         endif()
-        list(APPEND MP3_HOOK_ENABLED_LIST "${MP3_HOOK_TEXT}")
+        list(APPEND FW_HOOK_ENABLED_LIST "${FW_HOOK_TEXT}")
     endif()
 endforeach()
-if(MP3_HOOK_ENABLED_LIST)
-    list(JOIN MP3_HOOK_ENABLED_LIST "," MP3_HOOKS_STRING)
+if(FW_HOOK_ENABLED_LIST)
+    list(JOIN FW_HOOK_ENABLED_LIST "," MP3_HOOKS_STRING)
 else()
     set(MP3_HOOKS_STRING "none")
 endif()
