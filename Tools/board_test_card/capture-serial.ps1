@@ -1,5 +1,6 @@
 # Board serial log capture: append each line with a timestamp until stopped.
 # The log file stays readable while written, so it can be tailed during capture.
+# ANSI colour codes from the firmware logger are always stripped before writing.
 param(
     [Parameter(Mandatory)][string]$Port,
     [Parameter(Mandatory)][string]$OutFile,
@@ -21,11 +22,14 @@ $serial.DtrEnable = $true
 $serial.ReadTimeout = 500
 $serial.NewLine = "`n"
 
+# ESC [ <params> <letter>: the logger's colour codes (e.g. ESC[32m, ESC[0m).
+$ansiPattern = [regex]'\x1b\[[0-9;?]*[A-Za-z]'
+
 # The CDC port disappears on reset or re-enumeration; retry opening every second.
 while ($true) {
     try {
         if (-not $serial.IsOpen) { $serial.Open() }
-        $line = $serial.ReadLine().TrimEnd("`r")
+        $line = $ansiPattern.Replace($serial.ReadLine().TrimEnd("`r"), '')
         $stamp = (Get-Date).ToString('HH:mm:ss.fff')
         $writer.WriteLine("$stamp $line")
     }
