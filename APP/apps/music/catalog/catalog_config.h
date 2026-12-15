@@ -21,12 +21,12 @@
 /* catalog.c：曲库短锁的持锁统计（DIAG-6；与 Filesystem 的持锁统计同一个开关：Debug 开、Release 关）。
  * 固件 Release 带 -DNDEBUG，整段编译掉，不占时间也不占字段。 */
 #ifndef NDEBUG
-#define CATALOG_LOCK_STATS_ENABLE        1U
+#define CATALOG_LOCK_STATS_ENABLE     1U
 #else
-#define CATALOG_LOCK_STATS_ENABLE        0U
+#define CATALOG_LOCK_STATS_ENABLE     0U
 #endif
-#define CATALOG_LOCK_STATS_PERIOD_MS     10000U  /* 汇总日志的节拍：放锁后发现距上次汇总已满此时长，就投一行（共 1 行）。 */
-#define CATALOG_LOCK_STATS_LINE_BYTES    48U     /* 汇总行容量（含结尾 NUL）；`n=<10 位> hold=<10 位>us` 最长 36 字符。 */
+#define CATALOG_LOCK_STATS_PERIOD_MS  10000U  /* 汇总日志的节拍：放锁后发现距上次汇总已满此时长，就投一行（共 1 行）。 */
+#define CATALOG_LOCK_STATS_LINE_BYTES 48U     /* 汇总行容量（含结尾 NUL）；`n=<10 位> hold=<10 位>us` 最长 36 字符。 */
 
 /* catalog_text.h */
 #define CATALOG_TEXT_BLOCK_BYTES 4096U  /* 曲目标签首块与每次后续读取的块大小，初值，由板测修正；也是调用者工作缓冲的最小容量。 */

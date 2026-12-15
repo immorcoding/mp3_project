@@ -24,9 +24,9 @@
 #include "Service/filesystem/filesystem_service.h"
 #include "Service/log/log_service.h"
 
-#if STORAGE_FLASH_BENCHMARK_ENABLE
-#include "APP/tasks/volume/benchmark/storage_flash_benchmark.h"
-#include "APP/tasks/volume/benchmark/storage_flash_benchmark_config.h"
+#if APP_FLASH_BENCHMARK_ENABLE
+#include "APP/tasks/volume/benchmark/flash_benchmark.h"
+#include "APP/tasks/volume/benchmark/flash_benchmark_config.h"
 #endif
 
 /** @brief Flash 子系统的人读日志标签。 */
@@ -103,16 +103,16 @@ bool volume_flash_boot(void)
         return false;
     }
 
-#if STORAGE_FLASH_BENCHMARK_ENABLE
-    storage_flash_benchmark_run();
+#if APP_FLASH_BENCHMARK_ENABLE
+    flash_benchmark_run();
 #endif
 
     status = Service_Filesystem_MountFlash();
     if (status == SERVICE_OK)
     {
         (void)Service_Log_Post(SERVICE_LOG_LEVEL_INFO, volume_flash_log_tag, "Filesystem mounted.");
-#if STORAGE_FLASH_BENCHMARK_ENABLE && STORAGE_FLASH_BENCHMARK_FILE_ENABLE
-        storage_flash_benchmark_run_file();
+#if APP_FLASH_BENCHMARK_ENABLE && APP_FLASH_BENCHMARK_FILE_ENABLE
+        flash_benchmark_run_file();
 #endif
         volume_flash_publish_ready("mount", start);
         return true;

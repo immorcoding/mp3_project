@@ -94,9 +94,11 @@ FatFs 按路径打开每次从文件夹第 0 个目录项起逐项比较长文�
 | 故障路径：Flash 写 | Flash | 写预算 120 s | 不算正常上界 |
 | 迟到 DMA 钩子的一次探测（仅钩子构建） | SD | 目标块读一次、受害读等 1 ms 再中止、目标块再读一次，约 10–15 ms（估计，未测），加在被探测的那次读上 | 钩子构建里持锁统计的 SD 最长持有会因此超过 R2.1 的 20 ms，**R2.1 必须用钩子关闭的构建量** |
 
+**Flash 上新建文件可能在表锁内等 NOR 擦除（#228，0.10.1 只记录原因，不改代码）。** Flash 压力钩子下实测表锁持有会超过 20 ms，代码阅读确认原因如下：表锁只包 `f_open`（`filesystem_file.c` 的 `Open`），而 Flash 卷的空闲块不超过 2 个时，写请求内部会做前台回收（擦除、校验、重新分配，`Components/flash_ftl/flash_ftl.c`），所以在 Flash 上新建文件的 `f_open` 可能在表锁内等 NOR 擦除；表锁又与 SD 的打开共用，同一时刻 SD 一侧的 `Open` 会因此等锁。目前固件运行时不写 Flash，只有板测压力钩子会写，所以产品路径上这一项不会出现。**首个运行时写 Flash 的功能（ADR-0015 的资源暂存）规划时必须重新评估表锁边界**：要么把 Flash 的新建移出表锁，要么在设计里接受并量化这段等待；#228 留到那时一起处理。
+
 ### 持锁统计
 
-编译开关 `FILESYSTEM_LOCK_STATS_ENABLE`（`filesystem_config.h`）：固件 Debug 开（没有 `NDEBUG`），Release 关（带 `-DNDEBUG`，整段编译掉，不占时间也不占字段）。每把锁（SD、Flash、表）只记开机以来的最长持有、最长等待、各自对应的操作和拿取次数，用周期计数器量（微秒；区间超过 4 s 或计数器未启动时改用 tick，毫秒精度），不记逐次日志。
+编译开关 `FILESYSTEM_LOCK_STATS_ENABLE`（`filesystem_config.h`）：固件 Debug 开（没有 `NDEBUG`），Release 关（带 `-DNDEBUG`，整段编译掉，不占时间也不占字段）。每把锁（SD、Flash、表）只记开机以来的最长持有、最长等待、各自对应的操作和拿取次数，用周期计数器量（微秒；区间达到 `CORTEX_M7_CYCLE_COUNTER_WRAP_LIMIT_TICKS`（周期计数器 Adapter 公开头，4 s）或计数器未启动时改用 tick，毫秒精度；换算在周期计数器 Adapter 的 `CortexM7CycleCounter_ElapsedUs()`），不记逐次日志。
 
 只出汇总日志，由放掉卷锁的那次公开调用顺带投：距上次汇总满 `FILESYSTEM_LOCK_STATS_PERIOD_MS`（10 s）就投一批，每把锁一行，共 3 行，**日志在锁放掉之后投，不在持锁时投递**；没有文件接口调用就没有汇总。格式（标签 `FSLOCK`，数值是开机以来的最大值，不清零）：
 

@@ -580,8 +580,8 @@ static W25Qxx_BusStatusTypeDef
  * @param context 指向 Platform 长期持有的 QSPI Adapter Context。
  * @param instruction 由 W25Qxx Device 指定的 8-bit NOR Flash 命令。
  * @retval W25Qxx 归一化后的总线状态。
- * @note  首版只供启动期发送 Write Enable（0x06）。它不轮询 Flash，也不改变
- *        W25Qxx 的状态机语义。
+ * @note  供 Write Enable（0x06）和开机软复位（0x66/0x99）使用。它不轮询 Flash，
+ *        也不改变 W25Qxx 的状态机语义。
  */
 static W25Qxx_BusStatusTypeDef w25qxx_qspi_stm32_hal_execute_command(
     void *context,
@@ -771,6 +771,19 @@ static uint32_t w25qxx_qspi_stm32_hal_get_tick_ms(void *context)
 }
 
 /**
+ * @brief 阻塞延时，供开机软复位后的恢复间隔使用。
+ * @param[in] context 未使用。
+ * @param[in] delay_ms 至少延时的毫秒数。
+ * @note  HAL_Delay 在 HAL Tick 之上等待并保证不短于 delay_ms（HAL 内部多加一个 Tick）；
+ *        HAL Tick 在 Platform 初始化前已可用。只在调度器启动前调用。
+ */
+static void w25qxx_qspi_stm32_hal_delay_ms(void *context, uint32_t delay_ms)
+{
+    (void)context;
+    HAL_Delay(delay_ms);
+}
+
+/**
  * @brief 停止 QSPI/MDMA 后完成接收 Cache 收尾，再清理在飞元数据。
  * @param[in,out] context 已绑定的 HAL QSPI Adapter Context。
  * @return W25QXX_BUS_OK 表示控制器和 DMA 已停止且缓冲安全；W25QXX_BUS_BUSY 表示中止或硬件静止尚未确认；
@@ -833,7 +846,8 @@ static const W25Qxx_BusOpsTypeDef w25qxx_qspi_stm32_hal_ops = {
     .ExecuteAddressedCommand = w25qxx_qspi_stm32_hal_execute_addressed_command,
     .WriteCommand = w25qxx_qspi_stm32_hal_write_command,
     .WriteAddressedCommand = w25qxx_qspi_stm32_hal_write_addressed_command,
-    .GetTickMs = w25qxx_qspi_stm32_hal_get_tick_ms};
+    .GetTickMs = w25qxx_qspi_stm32_hal_get_tick_ms,
+    .DelayMs = w25qxx_qspi_stm32_hal_delay_ms};
 
 /**
  * @brief  将 STM32 HAL QSPI Context 绑定到 W25Qxx Device。

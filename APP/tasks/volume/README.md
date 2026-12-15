@@ -134,7 +134,7 @@ APP 内部接口，按 #202 M 节授权（“卷状态函数”）；没有改 S
 
 `path` 取 `idle`、`gate_only`、`mount`、`unmount`、`remount`（含义见上表）。`card` 三位依次是 present、ready、reinit，成立写 `p`、`r`、`i`，不成立写 `-`（例：`pri` 是卡在、就绪、重新初始化过；`---` 是卡不在）。`seq=a->b` 是这次对账前后的卷序号，**`remount` 是 `a->a+2`**。`ref` 是 `RefreshSD` 花的时间（等在途调用退出，加可能的重新初始化约 186 ms）。**`end` 是从第一个边沿到闸重新打开的时间，即收尾时刻**（spike 参考 +34 至 35 ms：30 ms 静默加几毫秒）。`edges`、`ref`、`end` 超过 9999 都写 9999。`gate=kept` 表示这一轮没有开闸，之后会有下一条 `settle` 行。
 
-保留的人读日志（`SD` 标签）：`Card ready: … MB`、`Card inserted: … MB`、`Filesystem mounted.`、`No FAT filesystem found.`、`Filesystem mount failed.`、`Card removed.`、`No card inserted.`、`Hotplug refresh failed: device=…, port=…`。音频读取任务在读取被拔卡打断时记一行 `Audio: Audio read interrupted: volume unavailable, waiting for volume event.`——看到它说明拔卡落进了在途读取（R3.1）。
+保留的人读日志（`SD` 标签）：`Card ready: … MB`、`Card inserted: … MB`、`Filesystem mounted.`、`No FAT filesystem found.`、`Filesystem mount failed. status=<n> sd=<状态> dev=<n> port=<n>`、`Card removed.`、`No card inserted.`、`Hotplug refresh failed: device=…, port=…`。`Filesystem mount failed.` 行（挂载返回 `NO_FILESYSTEM` 之外的失败）带失败诊断（#225），字段与曲库扫描放弃行（[曲库 README](../../apps/music/catalog/README.md)）同名同序可对照：`status` 是 `MountSD` 返回的 Service 状态数值（1 ERROR、3 NOT_READY、4 BUSY、5 TIMEOUT、8 NO_MEDIA 等，见 `Service/service.h`），`sd` 是 Platform SD 此刻的设备状态（`reset`、`none`、`ready`、`busy`、`err`），`dev`、`port` 是 Platform 记的最近一次设备错误阶段与归一化底层结果（读不到记 0）。这几个只读 Platform 已有的状态，不拿锁、不改行为；`FatFs driver is not ready.` 行只带 `status=<n>`。例：`E (…) SD: Filesystem mount failed. status=1 sd=err dev=3 port=5`。音频读取任务在读取被拔卡打断时记一行 `Audio: Audio read interrupted: volume unavailable, waiting for volume event.`——看到它说明拔卡落进了在途读取（R3.1）。
 
 ### 怎么从日志判断 R3.1 至 R3.5
 
@@ -154,12 +154,12 @@ APP 内部接口，按 #202 M 节授权（“卷状态函数”）；没有改 S
 
 ## Boot 栈核算（SDRAM 自检搬到 Boot）
 
-Boot 任务的栈现在是 `APP_BOOT_TASK_STACK_WORDS = 192` word（768 B，#220 从 128 word 提上来；下面这一节核算的是 SDRAM 自检，用的是旧的 512 B）。SDRAM 自检（`STORAGE_SDRAM_BENCHMARK_ENABLE`，默认 0）现在在 Boot 任务里、创建其他任务之前运行（独占 SDRAM，HWD-2）。核算（`-fstack-usage`，`create_task` 与 `storage_sdram_benchmark_run` 用工程的真实编译命令，libc 函数从 Debug ELF 反汇编数 `push`/`sub sp`）：
+Boot 任务的栈现在是 `APP_BOOT_TASK_STACK_WORDS = 192` word（768 B，#220 从 128 word 提上来；下面这一节核算的是 SDRAM 自检，用的是旧的 512 B）。SDRAM 自检（`APP_SDRAM_BENCHMARK_ENABLE`，默认 0）现在在 Boot 任务里、创建其他任务之前运行（独占 SDRAM，HWD-2）。核算（`-fstack-usage`，`create_task` 与 `sdram_benchmark_run` 用工程的真实编译命令，libc 函数从 Debug ELF 反汇编数 `push`/`sub sp`）：
 
 | 调用链上的函数 | Debug（-O0） | Release（-Os） |
 |---|---|---|
 | `create_task` | 48 B | 32 B |
-| `storage_sdram_benchmark_run`（128 B 文本缓冲加诊断结构） | 200 B | 184 B |
+| `sdram_benchmark_run`（128 B 文本缓冲加诊断结构） | 200 B | 184 B |
 | `snprintf`（`sniprintf`，含 FILE 结构） | 136 B | 136 B |
 | `_svfiprintf_r` | 144 B | 144 B |
 | `_printf_i` → `_printf_common` → `__ssputs_r` → `memcpy` | 48 + 32 + 32 + 8 = 120 B | 120 B |
@@ -167,22 +167,29 @@ Boot 任务的栈现在是 `APP_BOOT_TASK_STACK_WORDS = 192` word（768 B，#220
 | 一次任务切换最坏要在任务栈上留的 | 约 204 B（硬件压栈 26 word 加软件保存 25 word，Cortex-M7 带 FPU） | 约 204 B |
 | **需要** | **约 852 B** | **约 820 B** |
 
-另一条链 `Platform_SDRAM_RunDiagnostic`（16 加 56 加 24 加 24，约 120 B）加 `storage_sdram_benchmark_run` 200 B，约 370 B，比 `snprintf` 链浅。**结论：512 B 不够，缺约 340 B；#220 提到 768 B 后仍不够（需要约 852 B，缺约 84 B），所以打开 SDRAM 自检时 Boot 栈放不下。** 默认构建自检关闭，所以不影响产品固件和本票的板测；我没有加大 Boot 栈（那是 `app_config.h` 里的决定，不在这张票的授权里），而是在 `app_tasks.c` 加了一个编译期断言：打开 `STORAGE_SDRAM_BENCHMARK_ENABLE` 且 `APP_BOOT_TASK_STACK_WORDS < 320` 时直接编译失败，提醒先决定怎么办（比如 Boot 栈加到 320 word 以上，或把自检放进别的有足够栈的地方）。320 word（1280 B）是按上表数字给的最小建议，不是已决定的值；断言仍然成立（192 < 320）。
+（2026-12-14 复核：`create_task` 帧实测 24 B，本表按 48 B 算，各列多算约 24 B；Debug 需要约 828 B，仍大于 768 B，结论不变。）
+
+另一条链 `Platform_SDRAM_RunDiagnostic`（16 加 56 加 24 加 24，约 120 B）加 `sdram_benchmark_run` 200 B，约 370 B，比 `snprintf` 链浅。**结论：512 B 不够，缺约 340 B；#220 提到 768 B 后仍不够（需要约 852 B，缺约 84 B），所以打开 SDRAM 自检时 Boot 栈放不下。** 默认构建自检关闭，所以不影响产品固件和本票的板测；我没有加大 Boot 栈（那是 `app_config.h` 里的决定，不在这张票的授权里），而是在 `app_tasks.c` 加了一个编译期断言：打开 `APP_SDRAM_BENCHMARK_ENABLE` 且 `APP_BOOT_TASK_STACK_WORDS < 320` 时直接编译失败，提醒先决定怎么办（比如 Boot 栈加到 320 word 以上，或把自检放进别的有足够栈的地方）。320 word（1280 B）是按上表数字给的最小建议，不是已决定的值；断言仍然成立（192 < 320）。
 
 ### 默认构建的 Boot 栈核算（#220，192 word = 768 B）
 
-#218 的静态核算说 128 word 的余量只剩约 76 B（Debug），用户 2026-11-06 决定提到 192 word（`APP/app_config.h`，多占 256 B；Boot 栈是动态创建的，开机时占堆、Boot 自删后还给堆）。这一票往 Boot 里改了三件事：删掉创建 Storage Task；`catalog_boot_init()` 多整块写入 `.apps_sdram` 里的扫描遍历状态（一次 `memset`，叶函数约 8 B，不是最深链）；创建后台任务不变。重新核算的方法：用工程的真实编译命令加 `-fstack-usage -fcallgraph-info=su` 重编 Boot 路径上的全部翻译单元（`app_tasks.c`、曲库、音频读取、`ui_cell`、注册表、FreeRTOS `tasks.c`/`queue.c`/`list.c`/`heap_4.c`/`port.c`、`log_service.c`），合并调用图，从 `create_task` 起取最深链；一次任务切换最坏要在任务栈上留约 204 B（见上，Cortex-M7 带 FPU）。**Boot 自删，Monitor 读不到它的栈，所以这是静态核算，不是实测。**
+#218 的静态核算说 128 word 的余量只剩约 76 B（Debug），用户 2026-11-06 决定提到 192 word（`APP/app_config.h`，多占 256 B；Boot 栈是动态创建的，开机时占堆、Boot 自删后还给堆）。这一票往 Boot 里改了三件事：删掉创建 Storage Task；`catalog_boot_init()` 多整块写入 `.apps_sdram` 里的扫描遍历状态（一次 `memset`，叶函数约 8 B，不是最深链）；创建后台任务不变。重新核算的方法：用工程的真实编译命令加 `-fstack-usage -fcallgraph-info=su` 重编 Boot 路径上的全部翻译单元（`app_tasks.c`、曲库、音频读取、`ui_cell`、注册表、FreeRTOS `tasks.c`/`queue.c`/`list.c`/`heap_4.c`/`port.c`、`log_service.c`），合并调用图，从 `create_task` 起取最深链；一次任务切换最坏要在任务栈上留约 204 B（见上，Cortex-M7 带 FPU）。**Boot 自删，Monitor 读不到它的栈，所以这是静态核算，不是运行时实测。**
 
-| 项 | Debug（-O0） | Release（-Os） |
+| 项 | Debug（-O0，2026-12-14 审阅实测） | Release（-Os，#220 旧估算，未重测） |
 |---|---|---|
-| ① 会走的最深链：`create_task` → `ui_cell_boot_init` → `ensure_lock` → `xQueueCreateMutexStatic` → `prvInitialiseMutex` → `xQueueGenericSend` → `prvCopyDataToQueue` → `xTaskPriorityDisinherit` | 48 + 8 + 8 + 40 + 16 + 48 + 32 + 32 = **232 B**（含 `uxListRemove` 24 B 是 256 B） | 约 120 B（40 + 8 + 24 + 48） |
-| ② `catalog_boot_init` 链（创建曲库锁，同样进队列发送路径；整块 `memset` 是叶函数） | 48 + 8 + 40 + 16 + 48 + 32 + 32 = **224 B** | 约 120 B |
-| ③ `audio_reader_boot_init` → `audio_reader_block_init` → `xQueueGenericSend`（32 次） | **168 B** | 约 136 B（40 + 8 + 40 + 48） |
-| ④ 动态创建任务：`create_task` → `xTaskCreate` → `prvCreateTask` → `pvPortMalloc` → `xTaskResumeAll` | 48 + 40 + 48 + 40 + 40 = **216 B** | 约 176 B（40 + 48 + 40 + 48，`prvCreateTask` 被内联） |
-| **静态调用图最深**（含从不执行的分支：`xTaskResumeAll` 里补记 tick 的 `xTaskIncrementTick`、`xQueueGenericSend` 的阻塞分支） | **260 B**（④ 加 `xTaskIncrementTick` 40 + `prvResetNextTaskUnblockTime` 4） | **232 B** |
-| 加一次任务切换 204 B：会走的最深链 | **436 B**（① 加 204） | 约 380 B（④ 加 204） |
-| 加一次任务切换 204 B：静态调用图最深 | **464 B** | **436 B** |
-| 栈 768 B 的余量 | 会走的最深链 **332 B**；静态调用图最深 **304 B** | 会走的最深链约 **388 B**；静态调用图最深 **332 B** |
+| `create_task` 自己的帧 | **24 B**（旧表写 48 B 是错的，下面带“旧”字的数字都按 48 B 算，实际各多算约 24 B，偏保守，未重算） | 32 B |
+| ① `create_task` → `ui_cell_boot_init` → `ensure_lock` → `xQueueCreateMutexStatic` → `prvInitialiseMutex` → `xQueueGenericSend` → `prvCopyDataToQueue` → `xTaskPriorityDisinherit` | 旧 232 B（含 `uxListRemove` 24 B 是 256 B） | 约 120 B（40 + 8 + 24 + 48） |
+| ② 注册表到 `catalog_boot_init` 链：`create_task` → `app_table_boot_init` → `app_table_boot_init_rows` → `music_boot_init` → `catalog_boot_init` → 创建曲库锁（队列发送路径；整块 `memset` 是叶函数）。**0.10.1（#229）起曲库锁经注册表在这里创建，Boot 不再直接调 `catalog_boot_init()`** | **264 B**（实测，**会走的最深链**） | 未重测 |
+| ②′ `music_cells` 链：`music_boot_init` → `music_cells_boot_init` → `ui_cell_init` 创建格子锁（**锁已建时不走**） | 静态 **296 B** | 未重测 |
+| ③ `audio_reader_boot_init` → `audio_reader_block_init` → `xQueueGenericSend`（32 次） | 旧 168 B | 约 136 B（40 + 8 + 40 + 48） |
+| ④ 动态创建任务：`create_task` → `xTaskCreate` → `prvCreateTask` → `pvPortMalloc` → `xTaskResumeAll` | **216 B**（会走）；静态 **260 B**（含从不执行的分支：`xTaskResumeAll` 里补记 tick 的 `xTaskIncrementTick`、`prvResetNextTaskUnblockTime`） | 约 176 B（`prvCreateTask` 被内联）；静态 232 B |
+| ⑤ #226 复位日志链：`create_task` → `log_flash_boot_reset`（96 B）→ `Service_Log_Post` | 实际约 **256 B**；静态最深 **296 B** | 未重测 |
+| 一次任务切换最坏要在任务栈上留的 | **204 B**（硬件压栈 26 word 加软件保存 25 word，Cortex-M7 带 FPU） | 约 204 B |
+| **会走的最深链加任务切换** | ② 264 + 204 = 约 **468 B** | 约 380 B（④ 加 204） |
+| **静态调用图最深加任务切换** | ②′ 或 ⑤ 的 296 + 204 = 约 **500 B** | 约 436 B |
+| 栈 768 B 的余量 | 会走的最深链约 **300 B**；静态最深约 **268 B** | 会走的最深链约 388 B；静态最深 332 B |
+
+数据来源：2026-12-14 审阅实测，Debug -O0，工程真实编译命令加 `-fstack-usage`（②、②′、④、⑤ 与 `create_task` 帧是这次重测的；带“旧”字或标“未重测”的是 #220 的数字）。仍是静态帧数，不是运行时水位：Boot 自删，Monitor 读不到它的栈。
 
 原来 128 word（512 B）的余量是会走的最深链 76 B（Debug）、静态调用图最深约 48 B；提到 192 word 后余量 300 B 以上，往 Boot 里再加几条初始化链也放得下。往 Boot 里加初始化调用时，核对“最深链 + 204 B”不超过 768 B；打开 SDRAM 自检仍装不下（`app_tasks.c` 的断言挡住）。核算脚本和各函数的帧在汇报与 inbox 里，不进仓库。
 

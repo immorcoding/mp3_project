@@ -11,6 +11,7 @@
 
 #include "Adapters/cortex/cycle_counter/cortex_m7_cycle_counter_adapter.h"
 #include "Service/filesystem/filesystem_directory.h"
+#include "Platform/sd/platform_sd.h"
 #include "Service/log/log_service.h"
 
 #include "freertos_stub.h"
@@ -74,6 +75,27 @@ Volume_StatusTypeDef volume_status(Volume_IdTypeDef volume)
 {
     assert(volume == VOLUME_ID_SD);
     return g_volume;
+}
+
+/**
+ * @brief 假 Platform SD 状态（扫描放弃与重试的诊断读它）。
+ * @return 测试设定的 SD 状态（release 测试里恒为 READY）。
+ */
+Platform_SD_StateTypeDef Platform_SD_GetState(void)
+{
+    return PLATFORM_SD_STATE_READY;
+}
+
+/**
+ * @brief 假 Platform SD 最近一次错误诊断。
+ * @param[out] diagnostics 诊断结果。
+ * @return 恒为 PLATFORM_OK。
+ */
+Platform_StatusTypeDef Platform_SD_GetDiagnostics(Platform_SD_DiagnosticsTypeDef *diagnostics)
+{
+    diagnostics->DeviceError = 0U;
+    diagnostics->PortStatus = 0U;
+    return PLATFORM_OK;
 }
 
 /**

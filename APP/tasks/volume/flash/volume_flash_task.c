@@ -80,7 +80,7 @@ static void volume_flash_boot_task(void *handle)
 TaskHandle_t volume_flash_task_create(void)
 {
     return xTaskCreateStatic(volume_flash_boot_task,
-                             "Flash Boot Task",
+                             APP_FLASH_BOOT_TASK_NAME,
                              APP_FLASH_BOOT_TASK_STACK_WORDS,
                              NULL,
                              APP_FLASH_BOOT_TASK_PRIORITY,

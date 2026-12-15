@@ -7,6 +7,7 @@
 - `FT6X36_Init()`：请求已绑定 Adapter 完成一次初始化，并确认指定 7-bit I2C 地址可应答；
 - `FT6X36_ReadID()`：读取寄存器 `0xA3` 的原始 Chip ID；
 - `FT6X36_ReadRawPoint()`：从 `TD_STATUS (0x02)` 连续读取状态和第一触点的 12 位原始 X/Y；无触摸不是错误。
+- `FT6X36_ClearReadError()`：寄存器读（Chip ID 或触点）失败后，调用者已自行恢复总线时把 Device 从 ERROR 放回 READY；不访问总线、不复位芯片。原本 READY 时直接成功；从未初始化，或错误来自绑定、初始化、探测时返回错误，仍须重新执行 `FT6X36_Init()`。判据是失败寄存器非 0（错误状态下再读被拒会把 `ErrorCode` 改成 `NOT_READY`，但不改失败寄存器）。
 - `FT6X36_PortOpsTypeDef`：由具体 Adapter 实现的初始化、I2C 探测与 8-bit 寄存器读取 Interface；
 - `FT6X36_HandleTypeDef`：由 Platform 长期持有的 Device 状态、7-bit 地址及已绑定 PortOps。
 
@@ -16,7 +17,7 @@
 
 ## 运行时请求与事件路径
 
-`FT6X36_Init()`、`FT6X36_ReadID()` 和 `FT6X36_ReadRawPoint()` 通过自身拥有的 PortOps 发起 I2C 访问；STM32 HAL Adapter 实现 Ops，Platform Touch 绑定 Context。只有 `FT6X36_Init()` 在启动阶段执行；触点读取由 GUI Task 的普通任务上下文轮询，没有异步事件路径。
+`FT6X36_Init()`、`FT6X36_ReadID()` 和 `FT6X36_ReadRawPoint()` 通过自身拥有的 PortOps 发起 I2C 访问；STM32 HAL Adapter 实现 Ops，Platform Touch 绑定 Context。只有 `FT6X36_Init()` 在启动阶段执行；触点读取由 GUI Task 的普通任务上下文轮询，没有异步事件路径。读失败后 Platform Touch 重置 I2C 外设并调用 `FT6X36_ClearReadError()`，下一帧继续读（HWD-7）。主机测试见 [`Tests/touch`](../../Tests/touch/README.md)。
 
 ## 禁止依赖与约束
 

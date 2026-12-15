@@ -5,7 +5,9 @@
  *
  * @details
  *          只通过 Filesystem Service 的公开入口访问 SD（`StartSD`、`RefreshSD`、`PauseSD`/`ResumeSD`、`InitSD`、
- *          `MountSD`、`UnmountSD`），不包含 `platform_sd.h`：Device 状态由 SD 卷锁保护，APP 不绕过。
+ *          `MountSD`、`UnmountSD`），不经 `platform_sd.h` 改 Device 状态：Device 状态由 SD 卷锁保护，APP 不绕过。
+ *          唯一的例外是挂载失败日志只读 `Platform_SD_GetState` 与 `Platform_SD_GetDiagnostics`（#225，与曲库扫描放弃行同口径，
+ *          不拿锁、不改状态）。
  *          判断（对账表、静默时间）在 `volume_reconcile.c`，卷事件在 `volume_event.c`；本文件把它们接到 Service 上。
  *
  *          卷路径日志（常开，标签 `VOLUME`，DIAG-6）。串口里每行的前缀是 `<时间> <I|W|E> (<tick>) <标签>: `，
@@ -20,6 +22,8 @@
  *          - `sd edge during settle, gate kept`：对账期间又来了一个边沿。
  *          - `sd boot path=<路径> card=<pri> mount=<ok|fail|-> seq=<前>-><后>`：开机时的启动结果。
  *          另外保留原有的 `SD` 标签的人读日志（Card ready、Card inserted、Card removed.、Filesystem mounted. 等）。
+ *          挂载失败的 ERROR 行带失败诊断：`Filesystem mount failed. status=<Service 状态数值> sd=<reset|none|ready|busy|err>
+ *          dev=<DeviceError> port=<PortStatus>`（字段与曲库扫描放弃行相同，#225）；`FatFs driver is not ready. status=<n>`。
  ******************************************************************************
  */
 
@@ -33,12 +37,13 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "Platform/sd/platform_sd.h"
 #include "Service/filesystem/filesystem_card.h"
 #include "Service/filesystem/filesystem_service.h"
 #include "Service/log/log_service.h"
 
-#if STORAGE_SD_BENCHMARK_ENABLE
-#include "APP/tasks/volume/benchmark/storage_sd_benchmark.h"
+#if APP_SD_BENCHMARK_ENABLE
+#include "APP/tasks/volume/benchmark/sd_benchmark.h"
 #endif
 
 /** @brief 人读日志沿用的标签。 */
@@ -162,6 +167,54 @@ void volume_sd_detect_callback(void *context)
 }
 
 /**
+ * @brief  Platform SD 设备状态的短名，写进挂载失败日志（#225）。
+ * @param[in] state Platform 的 SD 持续状态。
+ * @return 静态字符串：reset、none、ready、busy、err；越界值为 `?`。
+ * @note   与曲库扫描放弃行的 `catalog_scan_sd_state_name()` 同名同序，两行可对照；两处各持一份私有函数，不为此新增公开接口。
+ */
+static const char *volume_sd_state_name(Platform_SD_StateTypeDef state)
+{
+    switch (state)
+    {
+    case PLATFORM_SD_STATE_RESET:
+        return "reset";
+    case PLATFORM_SD_STATE_NOT_PRESENT:
+        return "none";
+    case PLATFORM_SD_STATE_READY:
+        return "ready";
+    case PLATFORM_SD_STATE_BUSY:
+        return "busy";
+    case PLATFORM_SD_STATE_ERROR:
+        return "err";
+    default:
+        return "?";
+    }
+}
+
+/**
+ * @brief  记一行挂载失败的 ERROR：`Filesystem mount failed. status=<n> sd=<状态> dev=<n> port=<n>`（最长约 75 字符，在 128 B 消息内）。
+ * @param[in] status 挂载返回的 Service 状态。
+ * @note   只读 Platform 已有的状态与记录，不拿锁，只在失败时调用；诊断读不到时 dev、port 记 0。
+ */
+static void volume_sd_log_mount_failed(Service_StatusTypeDef status)
+{
+    Platform_SD_DiagnosticsTypeDef diagnostics;
+    char text[96];
+
+    if (Platform_SD_GetDiagnostics(&diagnostics) != PLATFORM_OK)
+    {
+        diagnostics.DeviceError = 0U;
+        diagnostics.PortStatus = 0U;
+    }
+    (void)snprintf(text, sizeof(text), "Filesystem mount failed. status=%d sd=%s dev=%lu port=%lu",
+                   (int)status,
+                   volume_sd_state_name(Platform_SD_GetState()),
+                   (unsigned long)diagnostics.DeviceError,
+                   (unsigned long)diagnostics.PortStatus);
+    (void)Service_Log_Post(SERVICE_LOG_LEVEL_ERROR, volume_sd_log_tag, text);
+}
+
+/**
  * @brief  初始化文件系统驱动并挂载 SD 卷（卡已经由 Platform 初始化就绪）。
  * @return 挂载成功为真；驱动没就绪、卡上没有 FAT 或挂载出错为假（都已记日志）。
  * @note   `StartSD` 之后仍要先 `InitSD()` 再 `MountSD()`：前者建立完成信号量并订阅传输事件。
@@ -172,7 +225,10 @@ static bool volume_sd_mount(void)
 
     if (result != SERVICE_OK)
     {
-        (void)Service_Log_Post(SERVICE_LOG_LEVEL_ERROR, volume_sd_log_tag, "FatFs driver is not ready.");
+        char text[48];
+
+        (void)snprintf(text, sizeof(text), "FatFs driver is not ready. status=%d", (int)result);
+        (void)Service_Log_Post(SERVICE_LOG_LEVEL_ERROR, volume_sd_log_tag, text);
         return false;
     }
 
@@ -189,7 +245,7 @@ static bool volume_sd_mount(void)
     }
     else
     {
-        (void)Service_Log_Post(SERVICE_LOG_LEVEL_ERROR, volume_sd_log_tag, "Filesystem mount failed.");
+        volume_sd_log_mount_failed(result);
     }
     return false;
 }
@@ -290,8 +346,8 @@ bool volume_sd_start(TaskHandle_t task)
         return false;
     }
 
-#if STORAGE_SD_BENCHMARK_ENABLE /* SD 读写基准测试：在发卷就绪之前运行，别的任务还不会碰这个卷。 */
-    (void)storage_sd_benchmark_run();
+#if APP_SD_BENCHMARK_ENABLE /* SD 读写基准测试：在发卷就绪之前运行，别的任务还不会碰这个卷。 */
+    (void)sd_benchmark_run();
 #endif
 
     volume_sd_post_boot_line(VOLUME_PATH_MOUNT, &card, "ok", before, volume_publish_ready(VOLUME_ID_SD));

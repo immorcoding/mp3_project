@@ -78,7 +78,9 @@ typedef enum
     W25QXX_ERROR_PROGRAM_PAGE,                   /**< 页编程启动或提交失败。 */
     W25QXX_ERROR_PAGE_PROGRAM_TIMEOUT,           /**< 等待页编程完成超时。 */
     W25QXX_ERROR_ERASE_SECTOR,                   /**< 扇区擦除启动失败。 */
-    W25QXX_ERROR_SECTOR_ERASE_TIMEOUT            /**< 等待扇区擦除完成超时。 */
+    W25QXX_ERROR_SECTOR_ERASE_TIMEOUT,           /**< 等待扇区擦除完成超时。 */
+    W25QXX_ERROR_RESET,                          /**< 发送软复位命令（0x66/0x99）失败。 */
+    W25QXX_ERROR_IDLE_WAIT_TIMEOUT               /**< 软复位后等待 WIP 清零超时。 */
 } W25Qxx_ErrorTypeDef;
 
 /** @brief W25Qxx 间接事务一个阶段使用的数据线数量。 */
@@ -156,6 +158,19 @@ typedef struct
     bool IsWriteEnabled;
     bool IsQuadEnabled;
 } W25Qxx_StatusRegistersTypeDef;
+
+/**
+ * @brief 开机软复位与等待空闲的过程记录，供 Platform 留作板测证据。
+ * @note  时间以总线毫秒时间源计，不含复位恢复延时本身；WipWaitMs 为零而 BusyPolls
+ *        非零表示 WIP 持续不足 1 ms。
+ */
+typedef struct
+{
+    bool WipObserved;     /**< 复位前后任一次轮询读到过 WIP=1。 */
+    uint32_t WipWaitMs;   /**< 复位前、后两段等待 WIP 清零的累计毫秒数。 */
+    uint32_t BusyPolls;   /**< 读到 WIP=1 的轮询次数。 */
+    bool PreResetTimedOut;/**< 复位前等待 WIP 超过上限，已不等直接复位。 */
+} W25Qxx_ResetReportTypeDef;
 
 /**
  * @brief 以单字节命令读取 W25Qxx 返回数据的总线函数类型。
@@ -289,6 +304,13 @@ typedef W25Qxx_BusStatusTypeDef (*W25Qxx_BusWriteAddressedCommandFunc)(
  */
 typedef uint32_t (*W25Qxx_BusGetTickMsFunc)(void *context);
 
+/**
+ * @brief 阻塞延时若干毫秒的总线函数类型。
+ * @note  仅用于启动期软复位后的恢复间隔（tRST，约 30 us）；Adapter 保证至少延时
+ *        所给毫秒数。只允许在调度器启动前的 Platform 初始化路径调用。
+ */
+typedef void (*W25Qxx_BusDelayMsFunc)(void *context, uint32_t delay_ms);
+
 /** @brief W25Qxx Device 所拥有的最小串行总线操作表。 */
 typedef struct
 {
@@ -306,6 +328,8 @@ typedef struct
     W25Qxx_BusGetTickMsFunc GetTickMs;
     /* 停止控制器和 DMA；不取消 NOR 内部擦写。 */
     W25Qxx_BusStatusTypeDef (*Quiesce)(void *context);
+    /* 仅 W25Qxx_ResetAndWaitIdle 使用；未提供则该函数返回 BUS_NOT_BOUND。 */
+    W25Qxx_BusDelayMsFunc DelayMs;
 } W25Qxx_BusOpsTypeDef;
 
 /** @brief W25Qxx Device 实例句柄。 */
@@ -322,6 +346,9 @@ typedef struct
     volatile uint32_t ActiveOperationStartTickMs;
 } W25Qxx_HandleTypeDef;
 
+W25Qxx_StatusTypeDef W25Qxx_ResetAndWaitIdle(
+    W25Qxx_HandleTypeDef *hflash,
+    W25Qxx_ResetReportTypeDef *report);
 W25Qxx_StatusTypeDef W25Qxx_Init(W25Qxx_HandleTypeDef *hflash);
 W25Qxx_StatusTypeDef W25Qxx_GetJedecID(
     W25Qxx_HandleTypeDef *hflash,

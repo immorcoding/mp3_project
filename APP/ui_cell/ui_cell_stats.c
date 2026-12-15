@@ -32,18 +32,6 @@ static UiCell_StatsTypeDef ui_cell_stats_reported;
 static uint32_t ui_cell_stats_last_report_ms;
 
 /**
- * @brief 把周期数换成微秒。
- * @param[in] cycles 周期数。
- * @return 微秒；计数器没启动（频率不足 1 MHz）时为 0。
- */
-static uint32_t ui_cell_stats_cycles_to_us(uint32_t cycles)
-{
-    const uint32_t cycles_per_us = CortexM7CycleCounter_GetFrequencyHz() / 1000000U;
-
-    return (cycles_per_us == 0U) ? 0U : (cycles / cycles_per_us);
-}
-
-/**
  * @brief 拿到锁之后调：把拿取次数加一，返回起点周期数。
  * @return 起点周期数，交给 `ui_cell_stats_hold_end()`。
  * @note  调用者已持锁，所以拿取次数的读-改-写不会和别的任务重叠。
@@ -61,7 +49,7 @@ uint32_t ui_cell_stats_hold_begin(void)
  */
 void ui_cell_stats_hold_end(uint32_t start_cycles)
 {
-    const uint32_t hold_us = ui_cell_stats_cycles_to_us(CortexM7CycleCounter_Read() - start_cycles);
+    const uint32_t hold_us = CortexM7CycleCounter_CyclesToUs(CortexM7CycleCounter_Read() - start_cycles);
 
     if (hold_us > ui_cell_stats_totals.HoldMaxUs)
     {

@@ -19,26 +19,34 @@
 #define APP_CONFIG_H
 
 /* app_config.h */
-#ifndef STORAGE_SD_BENCHMARK_ENABLE
-#define STORAGE_SD_BENCHMARK_ENABLE     0      /* 产品默认关闭 SD 文件读写基准；独立验证构建（含 Tests/volume 的顺序用例）可 -D 打开。 */
+#ifndef APP_SD_BENCHMARK_ENABLE
+#define APP_SD_BENCHMARK_ENABLE         0      /* 产品默认关闭 SD 文件读写基准；独立验证构建（含 Tests/volume 的顺序用例）可 -D 打开。 */
 #endif
-#ifndef STORAGE_FLASH_BENCHMARK_ENABLE
-#define STORAGE_FLASH_BENCHMARK_ENABLE  0      /* 产品默认关闭 Flash 基准；独立验证构建可 -D 打开。 */
+#ifndef APP_FLASH_BENCHMARK_ENABLE
+#define APP_FLASH_BENCHMARK_ENABLE      0      /* 产品默认关闭 Flash 基准；独立验证构建可 -D 打开。 */
 #endif
-#define STORAGE_SDRAM_BENCHMARK_ENABLE  0      /* 产品默认关闭 SDRAM 破坏性自检。 */
+#define APP_SDRAM_BENCHMARK_ENABLE      0      /* 产品默认关闭 SDRAM 破坏性自检。 */
 
 /* app_tasks.h */
-#define APP_BOOT_TASK_STACK_WORDS       192U   /* Boot Task 栈深度，单位为 word（768 B）。#220 从 128 word 提到 192 word（用户 2026-11-06 的决定，多占 256 B）：#218 静态核算余量只剩约 76 B；最深调用链和余量的核算见 APP/tasks/volume/README.md“默认构建的 Boot 栈核算”。打开可选的 SDRAM 自检（STORAGE_SDRAM_BENCHMARK_ENABLE）仍装不下，app_tasks.c 有编译期断言。 */
+#define APP_BOOT_TASK_NAME              "Create Task" /* Boot 任务的名字：创建（app_tasks.c）和 Monitor 的登记表（monitor_task.c）都引用它，下面各任务名同理，只在这里定义一次。名字最长 15 个字符（configMAX_TASK_NAME_LEN 为 16），超长会被截断而对不上登记表。 */
+#define APP_BOOT_TASK_STACK_WORDS       192U   /* Boot Task 栈深度，单位为 word（768 B）。#220 从 128 word 提到 192 word（用户 2026-11-06 的决定，多占 256 B）：#218 静态核算余量只剩约 76 B；最深调用链和余量的核算见 APP/tasks/volume/README.md“默认构建的 Boot 栈核算”。打开可选的 SDRAM 自检（APP_SDRAM_BENCHMARK_ENABLE）仍装不下，app_tasks.c 有编译期断言。 */
+#define APP_LOG_TASK_NAME               "Log Task"    /* Log 任务的名字。 */
 #define APP_LOG_TASK_STACK_WORDS        512U   /* Log Task 栈深度，单位为 word。 */
 #define APP_AUDIO_READER_TASK_NAME      "Audio Read Task" /* 音频读取任务的名字，只在这里定义一次：创建（audio_reader_task.c）和 Monitor 的登记表（monitor_task.c）都引用它。最长 15 个字符（configMAX_TASK_NAME_LEN 为 16），“Audio Reader Task”有 17 个，会被截断成登记不上的名字；audio_reader_task.c 有编译期断言。 */
 #define APP_AUDIO_READER_TASK_STACK_WORDS 1024U /* Audio Read Task 栈深度，单位为 word（4 KiB）；静态创建，栈位于 AXI SRAM 新段 .app_axi_ram（与卷 4 KiB、Flash 启动 4 KiB、后台 6 KiB、前台 6 KiB 共 24 KiB）。读取任务只读文件、填块池，不解码；第 4 次上板最低剩余 2048 至 2688 B（R4.11）。初值，由板级验收修正。 */
 #define APP_FOREGROUND_TASK_NAME        "Foreground Task" /* 前台任务的名字，只在这里定义一次：创建（foreground_task.c）和 Monitor 的登记表（monitor_task.c）都引用它。正好 15 个字符（configMAX_TASK_NAME_LEN 为 16）；foreground_task.c 有编译期断言。CPU 占比行的短键是 `fore`。 */
 #define APP_FOREGROUND_TASK_STACK_WORDS 1536U  /* Foreground Task 栈深度，单位为 word（6 KiB）；静态创建，栈位于 AXI SRAM 新段 .app_axi_ram。所有应用的前台 step 共用它，step 里不放大局部变量。初值，由板级验收修正（R5.7）。 */
+#define APP_VOLUME_TASK_NAME            "Volume Task" /* Volume 任务的名字。 */
 #define APP_VOLUME_TASK_STACK_WORDS     1024U  /* Volume Task 栈深度，单位为 word（4 KiB）；静态创建，栈位于 AXI SRAM 新段 .app_axi_ram。初值，由板级验收修正。 */
+#define APP_FLASH_BOOT_TASK_NAME        "Flash Boot Task" /* Flash 启动任务的名字。 */
 #define APP_FLASH_BOOT_TASK_STACK_WORDS 1024U  /* Flash 启动任务栈深度，单位为 word（约 4 KiB）；一次性，静态创建，栈位于 AXI SRAM 新段 .app_axi_ram。初值，由板级验收修正。 */
+#define APP_BACKGROUND_TASK_NAME        "Background Task" /* 后台任务的名字。 */
 #define APP_BACKGROUND_TASK_STACK_WORDS 1536U  /* Background Task 栈深度，单位为 word（6 KiB）；静态创建，栈位于 AXI SRAM 新段 .app_axi_ram。初值，由板级验收修正。 */
+#define APP_MONITOR_TASK_NAME           "Monitor Task" /* Monitor 任务的名字。 */
 #define APP_MONITOR_TASK_STACK_WORDS    256U   /* Monitor Task 栈深度，单位为 word。 */
+#define APP_GUI_TASK_NAME               "GUI Task"    /* GUI 任务的名字。 */
 #define APP_GUI_TASK_STACK_WORDS        2048U  /* GUI Task 栈深度，单位为 word。768 word 会在 Default 解锁 Fade 时溢出。 */
+#define APP_PLAYBACK_TASK_NAME          "Playback Task" /* 播放任务的名字。 */
 #define APP_PLAYBACK_TASK_STACK_WORDS   5120U  /* Playback Task 栈深度，单位为 word（20480 B）；静态创建，栈与 TCB 位于 DTCM .bss。 */
 
 #define APP_BOOT_TASK_PRIORITY          0U     /* Boot Task 优先级。 */

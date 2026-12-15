@@ -1,13 +1,13 @@
 /**
- * @file storage_flash_file_benchmark.c
+ * @file flash_file_benchmark.c
  * @brief Flash 文件端到端测速与校验；APP 只消费 Service 文件能力。
  */
 #include "APP/app_config.h"
-#include "APP/tasks/volume/benchmark/storage_flash_benchmark_config.h"
+#include "APP/tasks/volume/benchmark/flash_benchmark_config.h"
 
-#if STORAGE_FLASH_BENCHMARK_ENABLE && STORAGE_FLASH_BENCHMARK_FILE_ENABLE
+#if APP_FLASH_BENCHMARK_ENABLE && APP_FLASH_BENCHMARK_FILE_ENABLE
 
-#include "APP/tasks/volume/benchmark/storage_flash_benchmark.h"
+#include "APP/tasks/volume/benchmark/flash_benchmark.h"
 #include "Service/filesystem/filesystem_file.h"
 #include "Service/log/log_service.h"
 #include "Middlewares/Third_Party/FreeRTOS/Source/include/FreeRTOS.h"
@@ -16,20 +16,20 @@
 #include <stdio.h>
 
 /* 基准的一次读写（默认 4 KiB）不超过文件接口单次读写的上限。 */
-_Static_assert(STORAGE_FLASH_BENCHMARK_FILE_CHUNK_BYTES <= SERVICE_FILESYSTEM_IO_MAX_BYTES,
+_Static_assert(APP_FLASH_BENCHMARK_FILE_CHUNK_BYTES <= SERVICE_FILESYSTEM_IO_MAX_BYTES,
                "Flash file benchmark chunk must fit one Filesystem transfer");
 
-/** @brief 应用层缓冲不直接用于 DMA；静态持有，避免占用 Flash 启动任务 栈。 */
-static uint8_t storage_flash_file_buffer[STORAGE_FLASH_BENCHMARK_FILE_CHUNK_BYTES];
+/** @brief 应用层缓冲不直接用于 DMA；静态持有，避免占用 Flash 启动任务栈。 */
+static uint8_t flash_file_buffer[APP_FLASH_BENCHMARK_FILE_CHUNK_BYTES];
 /** @brief 一次启动只尝试一次，包括失败，防止反复写入造成磨损。 */
-static bool storage_flash_file_attempted;
+static bool flash_file_attempted;
 
 /**
  * @brief 按文件绝对偏移生成确定性测试图样，检测错位和重复块。
  * @param[in] offset 文件内字节偏移。
  * @return 该位置期望字节值。
  */
-static uint8_t storage_flash_file_pattern(uint32_t offset)
+static uint8_t flash_file_pattern(uint32_t offset)
 {
     return (uint8_t)((offset * 37U) ^ (offset >> 8U) ^ (offset >> 16U) ^ 0xA5U);
 }
@@ -40,11 +40,11 @@ static uint8_t storage_flash_file_pattern(uint32_t offset)
  * @param[in] elapsed 测试阶段累计 RTOS tick 数。
  * @note 日志时间不计入测试；tick 精度不足一个 tick 时显示零速率而不伪造时间。
  */
-static void storage_flash_file_log_speed(const char *phase, TickType_t elapsed)
+static void flash_file_log_speed(const char *phase, TickType_t elapsed)
 {
     uint64_t ms = (uint64_t)elapsed * 1000ULL / configTICK_RATE_HZ;
     uint64_t speed = elapsed
-                         ? (uint64_t)STORAGE_FLASH_BENCHMARK_FILE_TOTAL_BYTES * configTICK_RATE_HZ *
+                         ? (uint64_t)APP_FLASH_BENCHMARK_FILE_TOTAL_BYTES * configTICK_RATE_HZ *
                                100ULL / ((uint64_t)elapsed * 1024ULL * 1024ULL)
                          : 0U;
     char text[144];
@@ -52,7 +52,7 @@ static void storage_flash_file_log_speed(const char *phase, TickType_t elapsed)
                    sizeof(text),
                    "Bench FTL file %s: %lu KiB, %llu ms, %llu.%02llu MiB/s.",
                    phase,
-                   (unsigned long)(STORAGE_FLASH_BENCHMARK_FILE_TOTAL_BYTES / 1024U),
+                   (unsigned long)(APP_FLASH_BENCHMARK_FILE_TOTAL_BYTES / 1024U),
                    (unsigned long long)ms,
                    (unsigned long long)(speed / 100U),
                    (unsigned long long)(speed % 100U));
@@ -66,21 +66,21 @@ static void storage_flash_file_log_speed(const char *phase, TickType_t elapsed)
  * @return OK 为全部写入并同步成功；短写返回 ERROR，其余保留 Service 错误。
  * @note 不负责关闭或删除，所有失败统一由入口清理；长阶段采用 RTOS tick 避免 DWT 短周期回绕。
  */
-static Service_StatusTypeDef storage_flash_file_write(Service_Filesystem_FileHandleTypeDef file,
+static Service_StatusTypeDef flash_file_write(Service_Filesystem_FileHandleTypeDef file,
                                                       TickType_t *elapsed)
 {
     TickType_t start = xTaskGetTickCount();
-    for (uint32_t offset = 0U; offset < STORAGE_FLASH_BENCHMARK_FILE_TOTAL_BYTES;
-         offset += sizeof(storage_flash_file_buffer))
+    for (uint32_t offset = 0U; offset < APP_FLASH_BENCHMARK_FILE_TOTAL_BYTES;
+         offset += sizeof(flash_file_buffer))
     {
-        for (uint32_t i = 0U; i < sizeof(storage_flash_file_buffer); i++)
+        for (uint32_t i = 0U; i < sizeof(flash_file_buffer); i++)
         {
-            storage_flash_file_buffer[i] = storage_flash_file_pattern(offset + i);
+            flash_file_buffer[i] = flash_file_pattern(offset + i);
         }
         uint32_t transferred;
         Service_StatusTypeDef status = Service_Filesystem_WriteFile(
-            file, storage_flash_file_buffer, sizeof(storage_flash_file_buffer), &transferred);
-        if (status != SERVICE_OK || transferred != sizeof(storage_flash_file_buffer))
+            file, flash_file_buffer, sizeof(flash_file_buffer), &transferred);
+        if (status != SERVICE_OK || transferred != sizeof(flash_file_buffer))
         {
             return status == SERVICE_OK ? SERVICE_ERROR : status;
         }
@@ -98,26 +98,26 @@ static Service_StatusTypeDef storage_flash_file_write(Service_Filesystem_FileHan
  * @return OK 为长度及可选内容符合期望；短读、额外数据或内容不符返回 ERROR。
  * @note 测速与校验各自重新打开文件；不依赖读取阶段残留的 APP 缓冲。
  */
-static Service_StatusTypeDef storage_flash_file_read(Service_Filesystem_FileHandleTypeDef file,
+static Service_StatusTypeDef flash_file_read(Service_Filesystem_FileHandleTypeDef file,
                                                      bool verify,
                                                      TickType_t *elapsed)
 {
     TickType_t start = xTaskGetTickCount();
-    for (uint32_t offset = 0U; offset < STORAGE_FLASH_BENCHMARK_FILE_TOTAL_BYTES;
-         offset += sizeof(storage_flash_file_buffer))
+    for (uint32_t offset = 0U; offset < APP_FLASH_BENCHMARK_FILE_TOTAL_BYTES;
+         offset += sizeof(flash_file_buffer))
     {
         uint32_t transferred;
         Service_StatusTypeDef status = Service_Filesystem_ReadFile(
-            file, storage_flash_file_buffer, sizeof(storage_flash_file_buffer), &transferred);
-        if (status != SERVICE_OK || transferred != sizeof(storage_flash_file_buffer))
+            file, flash_file_buffer, sizeof(flash_file_buffer), &transferred);
+        if (status != SERVICE_OK || transferred != sizeof(flash_file_buffer))
         {
             return status == SERVICE_OK ? SERVICE_ERROR : status;
         }
         if (verify)
         {
-            for (uint32_t i = 0U; i < sizeof(storage_flash_file_buffer); i++)
+            for (uint32_t i = 0U; i < sizeof(flash_file_buffer); i++)
             {
-                if (storage_flash_file_buffer[i] != storage_flash_file_pattern(offset + i))
+                if (flash_file_buffer[i] != flash_file_pattern(offset + i))
                 {
                     return SERVICE_ERROR;
                 }
@@ -126,24 +126,24 @@ static Service_StatusTypeDef storage_flash_file_read(Service_Filesystem_FileHand
     }
     uint32_t transferred;
     Service_StatusTypeDef status =
-        Service_Filesystem_ReadFile(file, storage_flash_file_buffer, 1U, &transferred);
+        Service_Filesystem_ReadFile(file, flash_file_buffer, 1U, &transferred);
     *elapsed = xTaskGetTickCount() - start;
     return status == SERVICE_OK && transferred ? SERVICE_ERROR : status;
 }
 
 /**
  * @brief 在 Flash 挂载后执行一次文件写入、读取测速、独立校验及删除。
- * @note 仅 Flash 启动任务 调用；不直接包含或调用 FatFs/Platform/FTL，不自动格式化。
+ * @note 仅 Flash 启动任务调用；不直接包含或调用 FatFs/Platform/FTL，不自动格式化。
  *       CREATE_NEW 失败时不删除同名文件；只有本轮成功创建才拥有删除权。
  *       所有失败均进入关闭/删除清理；介质或文件锁故障时明确报告残留，不假报已删除。
  */
-void storage_flash_benchmark_run_file(void)
+void flash_benchmark_run_file(void)
 {
-    if (storage_flash_file_attempted)
+    if (flash_file_attempted)
     {
         return;
     }
-    storage_flash_file_attempted = true;
+    flash_file_attempted = true;
 
     Service_Filesystem_FileHandleTypeDef file = {0};
     Service_StatusTypeDef status;
@@ -153,7 +153,7 @@ void storage_flash_benchmark_run_file(void)
     bool removed = false;
 
     status = Service_Filesystem_OpenFile(SERVICE_FILESYSTEM_VOLUME_FLASH,
-                                         STORAGE_FLASH_BENCHMARK_FILE_NAME,
+                                         APP_FLASH_BENCHMARK_FILE_NAME,
                                          SERVICE_FILESYSTEM_FILE_MODE_CREATE_NEW,
                                          &file);
     if (status != SERVICE_OK)
@@ -162,7 +162,7 @@ void storage_flash_benchmark_run_file(void)
     }
     created = true;
     stage = "write/sync";
-    status = storage_flash_file_write(file, &elapsed);
+    status = flash_file_write(file, &elapsed);
     if (status != SERVICE_OK)
     {
         goto cleanup;
@@ -174,13 +174,13 @@ void storage_flash_benchmark_run_file(void)
         goto cleanup;
     }
     file.Token = 0U;
-    storage_flash_file_log_speed("write+sync", elapsed);
+    flash_file_log_speed("write+sync", elapsed);
 
     for (uint32_t pass = 0U; pass < 2U; pass++)
     {
         stage = pass ? "open verify" : "open reader";
         status = Service_Filesystem_OpenFile(SERVICE_FILESYSTEM_VOLUME_FLASH,
-                                             STORAGE_FLASH_BENCHMARK_FILE_NAME,
+                                             APP_FLASH_BENCHMARK_FILE_NAME,
                                              SERVICE_FILESYSTEM_FILE_MODE_READ,
                                              &file);
         if (status != SERVICE_OK)
@@ -188,7 +188,7 @@ void storage_flash_benchmark_run_file(void)
             goto cleanup;
         }
         stage = pass ? "verify" : "read";
-        status = storage_flash_file_read(file, pass != 0U, &elapsed);
+        status = flash_file_read(file, pass != 0U, &elapsed);
         if (status != SERVICE_OK)
         {
             goto cleanup;
@@ -202,7 +202,7 @@ void storage_flash_benchmark_run_file(void)
         file.Token = 0U;
         if (!pass)
         {
-            storage_flash_file_log_speed("read", elapsed);
+            flash_file_log_speed("read", elapsed);
         }
     }
 
@@ -222,7 +222,7 @@ cleanup:
     {
         Service_StatusTypeDef remove_status =
             Service_Filesystem_RemoveFile(SERVICE_FILESYSTEM_VOLUME_FLASH,
-                                          STORAGE_FLASH_BENCHMARK_FILE_NAME);
+                                          APP_FLASH_BENCHMARK_FILE_NAME);
         removed = remove_status == SERVICE_OK;
         if (!removed)
         {
@@ -256,5 +256,5 @@ cleanup:
 }
 #else
 /** @brief 禁用文件测速时保持翻译单元非空，不产生运行时代码。 */
-typedef int storage_flash_file_benchmark_disabled_t;
+typedef int flash_file_benchmark_disabled_t;
 #endif

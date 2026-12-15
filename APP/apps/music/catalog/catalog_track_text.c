@@ -23,11 +23,11 @@ static uint8_t catalog_track_text_block[CATALOG_TEXT_BLOCK_BYTES];
 /** @brief 最近一次读取的结果；下一次读取前有效。 */
 static CatalogTrackText_ResultTypeDef catalog_track_text_result;
 
-/** @brief 最近一次读取是因为打开时得到卷不可用（`NO_MEDIA`、`NOT_READY`、`INVALID_HANDLE`）而返回空结果。 */
+/** @brief 最近一次读取是因为打开、取长度或读文件时得到卷不可用（`NO_MEDIA`、`NOT_READY`、`INVALID_HANDLE`）而返回空结果。 */
 static bool catalog_track_text_unavailable;
 
 /**
- * @brief 最近一次 `catalog_track_text_read()` 返回空结果，是不是因为打开时卷不可用（拔卡的正常竞态）。
+ * @brief 最近一次 `catalog_track_text_read()` 返回空结果，是不是因为打开、取长度或读文件时卷不可用（拔卡的正常竞态）。
  * @return true 是：不是文件错误，也不是防御分支，调用者不必记 WARN；曲库代次随后会变成 0，前台流程以空窗收尾。
  * @note  每次 `catalog_track_text_read()` 开头清零；只由前台任务调用。
  */
@@ -36,6 +36,9 @@ bool catalog_track_text_last_read_unavailable(void)
     return catalog_track_text_unavailable;
 }
 
+/** @brief 本次读取中，读回调的 seek 或读得到了卷不可用；纯函数只能看到“读失败”，卷不可用靠它带回。 */
+static bool catalog_track_text_read_at_unavailable;
+
 /**
  * @brief 曲目文本纯函数的读回调：seek 到偏移后读至多 bytes 字节。
  * @param[in] context 指向已打开的文件句柄。
@@ -43,7 +46,7 @@ bool catalog_track_text_last_read_unavailable(void)
  * @param[out] buffer 输出缓冲。
  * @param[in] bytes 请求字节数。
  * @param[out] read_bytes 实际读到的字节数；短读表示文件尾。
- * @return true 读取成功；false seek 或读取报错。
+ * @return true 读取成功；false seek 或读取报错，其中卷不可用另记入 `catalog_track_text_read_at_unavailable`。
  */
 static bool catalog_track_text_read_at(void *context,
                                        uint32_t offset,
@@ -52,13 +55,19 @@ static bool catalog_track_text_read_at(void *context,
                                        uint32_t *read_bytes)
 {
     const Service_Filesystem_FileHandleTypeDef *file = (const Service_Filesystem_FileHandleTypeDef *)context;
+    Service_StatusTypeDef status;
 
     *read_bytes = 0U;
-    if (Service_Filesystem_SeekFile(*file, (uint64_t)offset) != SERVICE_OK)
+    status = Service_Filesystem_SeekFile(*file, (uint64_t)offset);
+    if (status == SERVICE_OK)
     {
-        return false;
+        status = Service_Filesystem_ReadFile(*file, buffer, bytes, read_bytes);
     }
-    return Service_Filesystem_ReadFile(*file, buffer, bytes, read_bytes) == SERVICE_OK;
+    if (Service_Filesystem_StatusIsVolumeUnavailable(status))
+    {
+        catalog_track_text_read_at_unavailable = true;
+    }
+    return status == SERVICE_OK;
 }
 
 /**
@@ -97,12 +106,13 @@ static const CatalogTrackText_ResultTypeDef *catalog_track_text_fallback(Catalog
  * @param[in] position 播放列表位置，只用于核对不符时的日志。
  * @param[in] track `catalog_read_track()` 一次读全的结果，须是有效位置（路径、定位符属于同一曲库代次）。
  * @return 本 Module 持有的结果，下一次调用前有效；NULL 表示文件主名提取失败（STOR-15 的防御分支），
- *         或打开时得到 `NO_MEDIA`、`NOT_READY`、`INVALID_HANDLE`（卷不可用，
- *         不是文件错误，不回退、不计数）。
+ *         或打开、取长度或读文件时得到 `NO_MEDIA`、`NOT_READY`、`INVALID_HANDLE`
+ *         （卷不可用，不是文件错误，不回退、不计数）。
  * @note  只由前台任务调用。先按曲库里的文件定位符打开，核对不符退回按路径打开（STOR-17、ARC-19）；
  *        打开失败按“打开失败”回退文件主名；取文件长度失败按“读取错误”回退；
  *        其余标签侧结果由 catalog_track_text() 判定。标签读取 FIL 用完即关，与音频流 FIL 合计
- *        不超过 FatFs `_FS_LOCK`（2）。一次调用最坏为 f_open + 取长度 + CATALOG_TEXT_MAX_READS 次读取 + f_close。
+ *        不超过 FatFs `_FS_LOCK`（2）。取文件长度或读文件时得到卷不可用同样返回 `NULL`（关文件后，
+ *        不回退、不计数、`catalog_track_text_last_read_unavailable()` 为真）。一次调用最坏为 f_open + 取长度 + CATALOG_TEXT_MAX_READS 次读取 + f_close。
  */
 const CatalogTrackText_ResultTypeDef *catalog_track_text_read(uint16_t position, const Catalog_TrackTypeDef *track)
 {
@@ -110,6 +120,7 @@ const CatalogTrackText_ResultTypeDef *catalog_track_text_read(uint16_t position,
     Catalog_TextRequestTypeDef request;
     Service_Filesystem_FileHandleTypeDef file = {0};
     Service_StatusTypeDef open_status;
+    Service_StatusTypeDef size_status;
     uint64_t size64 = 0U;
     const char *path;
     uint32_t path_bytes;
@@ -122,7 +133,7 @@ const CatalogTrackText_ResultTypeDef *catalog_track_text_read(uint16_t position,
     }
     path = track->Path;
     path_bytes = (uint32_t)strlen(path);
-    catalog_track_text_unavailable = false;
+    catalog_track_text_read_at_unavailable = false;
     result->OpenFailed = false;
     result->OpenBusy = false;
     result->OpenUs = 0U;
@@ -141,9 +152,15 @@ const CatalogTrackText_ResultTypeDef *catalog_track_text_read(uint16_t position,
         return catalog_track_text_fallback(result, path, path_bytes, CATALOG_TEXT_NO_ID3V2);
     }
 
-    if (Service_Filesystem_GetFileSize(file, &size64) != SERVICE_OK)
+    size_status = Service_Filesystem_GetFileSize(file, &size64);
+    if (size_status != SERVICE_OK)
     {
         (void)Service_Filesystem_CloseFile(file);
+        if (Service_Filesystem_StatusIsVolumeUnavailable(size_status))
+        {
+            catalog_track_text_unavailable = true; /* 同打开：卷没了不是文件错误，不回退。 */
+            return NULL;
+        }
         return catalog_track_text_fallback(result, path, path_bytes, CATALOG_TEXT_READ_ERROR);
     }
 
@@ -158,5 +175,10 @@ const CatalogTrackText_ResultTypeDef *catalog_track_text_read(uint16_t position,
 
     extracted = catalog_track_text(&request, &result->Text);
     (void)Service_Filesystem_CloseFile(file);
+    if (catalog_track_text_read_at_unavailable)
+    {
+        catalog_track_text_unavailable = true; /* 读到一半卷没了：丢弃解析出的“读取错误”回退。 */
+        return NULL;
+    }
     return extracted ? result : NULL;
 }

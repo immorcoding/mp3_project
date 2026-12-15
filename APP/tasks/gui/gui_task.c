@@ -11,6 +11,7 @@
   */
 
 #include "gui_task.h"
+#include "APP/app_config.h"
 #include "APP/apps/app_table.h"
 
 #include "Adapters/cortex/cycle_counter/cortex_m7_cycle_counter_adapter.h"
@@ -97,4 +98,26 @@ void gui_task(void *handle)
          */
         vTaskDelay(pdMS_TO_TICKS(wait_ms));
     }
+}
+
+/**
+ * @brief  创建GUI任务（动态栈）。
+ * @return 任务句柄；创建失败（内核堆不足）为 NULL。
+ * @note   由 Boot 任务（`app_tasks.c`）调用。GUI 任务不调文件接口，创建后由调用者登记进 Filesystem 的调用者拒绝名单。
+ */
+TaskHandle_t gui_task_create(void)
+{
+    TaskHandle_t task = NULL;
+
+    if (xTaskCreate(gui_task,
+                    APP_GUI_TASK_NAME,
+                    APP_GUI_TASK_STACK_WORDS,
+                    NULL,
+                    APP_GUI_TASK_PRIORITY,
+                    &task) != pdPASS)
+    {
+        return NULL;
+    }
+
+    return task;
 }

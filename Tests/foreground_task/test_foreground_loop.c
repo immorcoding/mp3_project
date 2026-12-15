@@ -281,7 +281,7 @@ static void test_wake_before_bind_is_a_noop(void)
     assert(freertos_stub_notification_pending(task, (UBaseType_t)FOREGROUND_NOTIFY_EVENT));
 }
 
-/** @brief 每个应用记下自己 step 的最长耗时（微秒）；最长值只升不降。 */
+/** @brief 每个应用记下自己 step 的最长耗时（微秒）；最长值只升不降（经汇总行观察）。 */
 static void test_each_app_keeps_its_own_longest_step_time(void)
 {
     const AppTable_EntryTypeDef table[] = {
@@ -293,17 +293,16 @@ static void test_each_app_keeps_its_own_longest_step_time(void)
     apps_state[0].cost_us = 1200U;
     apps_state[1].cost_us = 300U;
     (void)foreground_loop_run_steps(table, 2U);
-    assert(foreground_loop_step_max_us(0U) == 1200U);
-    assert(foreground_loop_step_max_us(1U) == 300U);
+    foreground_loop_report(10000U);
+    assert(lock_env_log_count() == 1U);
+    assert(strcmp(lock_env_log_text(0U), "Foreground step max a=1200us b=300us") == 0);
 
     apps_state[0].cost_us = 800U; /* 更短：最长值不降。 */
     apps_state[1].cost_us = 450U;
     (void)foreground_loop_run_steps(table, 2U);
-    assert(foreground_loop_step_max_us(0U) == 1200U);
-    assert(foreground_loop_step_max_us(1U) == 450U);
-
-    assert(foreground_loop_step_max_us(7U) == 0U);  /* 没有这个应用。 */
-    assert(foreground_loop_step_max_us(99U) == 0U); /* 越界。 */
+    foreground_loop_report(20000U);
+    assert(lock_env_log_count() == 2U);
+    assert(strcmp(lock_env_log_text(1U), "Foreground step max a=1200us b=450us") == 0);
 }
 
 /** @brief 超过 50 ms 且刷新了最长值才记 WARN；没刷新（更短或相等）不记；再刷新再记；整个过程不停机（返回值照常）。 */
@@ -421,7 +420,7 @@ static void test_unavailable_cycle_counter_records_zero_without_warning(void)
     lock_env_set_counter_unavailable(true);
     apps_state[0].cost_us = 90000U;
     (void)foreground_loop_run_steps(table, 1U);
-    assert(foreground_loop_step_max_us(0U) == 0U);
+    foreground_loop_report(10000U); /* 没有样本：汇总行也不记。 */
     assert(lock_env_log_count() == 0U);
 }
 
@@ -434,7 +433,9 @@ static void test_cycle_counter_wrap_does_not_inflate_a_step_time(void)
     lock_env_advance_us(8947000U); /* 480 MHz 下约 4.29e9 周期：让计数器贴近 32 位上限。 */
     apps_state[0].cost_us = 3000U;
     (void)foreground_loop_run_steps(table, 1U);
-    assert(foreground_loop_step_max_us(0U) == 3000U);
+    foreground_loop_report(10000U);
+    assert(lock_env_log_count() == 1U);
+    assert(strcmp(lock_env_log_text(0U), "Foreground step max music=3000us") == 0);
 }
 
 /** @brief 注册表的 boot_init 按表的顺序逐行调用，空字段跳过，每行只调一次。 */

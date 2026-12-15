@@ -20,6 +20,7 @@
         'playback_service'
         'playback_task'
         'monitor_warn'
+        'touch'
         'board_test_card'
     )
 
@@ -85,6 +86,19 @@
                 '^Service/log/log_service(?:_config)?\.h$'
                 '^APP/app_config\.h$'
                 '^Tests/filesystem_locator/'
+            )
+        }
+        @{
+            Name = 'touch'
+            PathPatterns = @(
+                # 触摸读点失败计数与停用判定（HWD-7、#224）与 FT6X36 Device 的清除读错误。
+                '^Platform/touch/platform_touch_fault\.[ch]$'
+                '^Platform/touch/platform_touch\.h$'
+                '^Components/ft6x36/'
+                # 测试编译到的 Platform 聚合头与它包含的配置头（由 check-test-paths.ps1 发现）。
+                '^Platform/platform\.h$'
+                '^Adapters/cortex/cache/cortex_m7_dcache_adapter_config\.h$'
+                '^Tests/touch/'
             )
         }
         @{
@@ -200,6 +214,10 @@
                 '^Adapters/cortex/cycle_counter/cortex_m7_cycle_counter_adapter\.h$'
                 '^Service/service\.h$'
                 '^Service/filesystem/filesystem_types\.h$'
+                # 扫描放弃与重试的失败诊断读 Platform SD 的状态与最近错误（#225）：catalog.c 包含 platform_sd.h，测试里用假实现。
+                '^Platform/platform\.h$'
+                '^Platform/sd/platform_sd\.h$'
+                '^Adapters/cortex/cache/cortex_m7_dcache_adapter_config\.h$'
                 # 曲库读卷状态（volume_status 在测试里用假实现）并用静态互斥量做短锁（共用 FreeRTOS 桩）。
                 '^APP/tasks/volume/volume_event\.h$'
                 '^Tests/stubs/freertos/'
@@ -232,6 +250,7 @@
             Name = 'foreground_task'
             PathPatterns = @(
                 '^APP/tasks/foreground/'
+                '^APP/tasks/app_task_loop\.h$'
                 '^APP/apps/app_table(?:_boot)?\.[ch]$'
                 '^Service/gui/gui_service\.h$'
                 '^Platform/platform\.h$'
@@ -279,6 +298,10 @@
                 '^Service/filesystem/filesystem_(?:card|service|types)\.h$'
                 '^Service/service\.h$'
                 '^Service/log/log_service(?:_config)?\.h$'
+                # 挂载失败日志读 Platform SD 的状态与最近错误（#225）：volume_sd.c 包含 platform_sd.h，测试里用假实现。
+                '^Platform/platform\.h$'
+                '^Platform/sd/platform_sd\.h$'
+                '^Adapters/cortex/cache/cortex_m7_dcache_adapter_config\.h$'
                 '^Tests/stubs/freertos/'
                 '^Tests/stubs/lock_env/'
                 '^Tests/volume/'
@@ -291,6 +314,7 @@
             Name = 'background_task'
             PathPatterns = @(
                 '^APP/tasks/background/'
+                '^APP/tasks/app_task_loop\.h$'
                 # 作业表从注册表的 `background_step` 拼起（#220）：background_jobs.h 包含注册表头，它再包含 Service/gui 的聚合头（输入类型）。
                 '^APP/apps/app_table\.h$'
                 '^Service/gui/gui_service\.h$'

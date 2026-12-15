@@ -7,6 +7,7 @@
  */
 
 #include "APP/tasks/playback/playback_task.h"
+#include "APP/app_config.h"
 
 #include <stddef.h>
 #include <string.h>
@@ -461,4 +462,26 @@ void playback_task(void *handle)
         command_count = playback_task_drain_commands(commands);
         playback_machine_step(&playback_task_machine, commands, command_count, playback_task_now_ms());
     }
+}
+
+/** @brief 播放任务的 TCB 与栈静态持有，位于 DTCM `.bss`，不占内核堆。 */
+static StaticTask_t playback_task_tcb;
+static StackType_t playback_task_stack[APP_PLAYBACK_TASK_STACK_WORDS];
+
+/**
+ * @brief  静态创建播放任务。
+ * @return 任务句柄；创建失败为 NULL（静态创建只在参数为空时失败，实际不会发生）。
+ * @note   由 Boot 任务（`app_tasks.c`）调用，晚于音频读取任务、早于 GUI 任务：优先级 4 高于 Boot，创建后立即运行到首次阻塞，
+ *         完成命令 FIFO、状态信箱与回调注册，早于 GUI 任务发出第一条命令。句柄只用于登记 Filesystem 的拒绝名单
+ *         （任务经自身句柄接收通知）。
+ */
+TaskHandle_t playback_task_create(void)
+{
+    return xTaskCreateStatic(playback_task,
+                             APP_PLAYBACK_TASK_NAME,
+                             APP_PLAYBACK_TASK_STACK_WORDS,
+                             NULL,
+                             APP_PLAYBACK_TASK_PRIORITY,
+                             playback_task_stack,
+                             &playback_task_tcb);
 }

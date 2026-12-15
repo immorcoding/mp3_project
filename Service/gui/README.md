@@ -4,6 +4,8 @@
 
 它不实现 ST7789 命令、SPI DMA、FT6X36 寄存器协议、FMC/SDRAM 初始化，也不创建 FreeRTOS Task；这些职责分别属于 Platform、下层 Component/Adapter 和 APP。
 
+**内容页按应用分区（ARC-23、ADR-0023，目标）：** Service/gui 的内容页（`main/` 下的 Screen 内容与 `view/` 的手写 view）按应用分区，每个应用一块，不算共用层；共用的是 `canvas/`、`font/`、`theme/`、`boot/` 与输入、休眠。现状是还没有搬动：音乐的 LVGL 部分仍在 `main/` 的按控件分的子目录（`background`、`pager`、`queue`、`title`、`transport`、`vinyl`）里，没有 `main/<app>/` 目录；加第二个应用时再按应用分区，APP 一侧的分区见 [应用接入约定](../../APP/apps/README.md)。
+
 ## 公开 Interface
 
 - `Service_GUI_Init(notify_index)`：仅由 GUI Task 调用一次。`notify_index` 是本任务 `GUI_NotifyIndexTypeDef` 给出的 LCD DMA 完成槽。初始化 LVGL，注册 v8 显示驱动与 Pointer 输入驱动，绑定 LCD DMA 最终回调；以 STARTUP 外观初始化共享颜色 style，由 `view/` 创建全部 Screen 并加载 Boot，再应用 Screen 外观、准备 Main 与 Boot。
@@ -32,7 +34,7 @@
 
 - LVGL v8.3.11 的公开入口 `lvgl.h`；
 - `Components/resource_pack` 的公开头（仅 `font/` 用，取 `ResourcePack_LocateFontBin()` 的分段定位与位图上限）；
-- `Service/resource` 的 `Service_Resource_GetFont()`、`Service/log` 的 `Service_Log_Post()` 与 Cortex-M7 周期计数器 Adapter（仅 `font/` 用：查询字体载荷、记启动 INFO/WARN、只读测量解码耗时）；
+- `Service/resource` 的 `Service_Resource_GetFont()`、`Service/log` 的 `Service_Log_Post()` 与 Cortex-M7 周期计数器 Adapter（`font/` 用：查询字体载荷、记启动 INFO/WARN、只读测量解码耗时；`Service_Log_Post()` 另由 `gui_service.c` 记触摸故障）；
 - `Platform/lcd`、`Platform/touch` 的公开 Interface；
 - FreeRTOS 的任务通知和 Tick Interface。
 
@@ -66,8 +68,15 @@ LVGL Pointer read_cb
   -> Platform_Touch_IsAvailable()
   -> 可用：Platform_Touch_ReadRawPoint()
        -> FT6X36 Device / I2C Adapter
-  -> 不可用：向 LVGL 报告 RELEASED，不访问 I2C
+       -> 本帧失败：报告 RELEASED（Platform 已重置 I2C，下一帧照常读）
+  -> 不可用（初始化失败或连续失败已停用）：向 LVGL 报告 RELEASED，不访问 I2C
+
+Service_GUI_Process()
+  -> lv_timer_handler()（含上面的 read_cb）
+  -> Platform_Touch_TakeFaultReport()：有故障事件时经 Service_Log_Post() 记 TOUCH 行
 ```
+
+读点回调本身不记日志；触摸故障日志在 `lv_timer_handler()` 之后取走报告再投递，正常读点没有报告、不投递，每轮故障最多首次失败、恢复、停用三行（HWD-7、DIAG-3，详见 [Platform Touch](../../Platform/touch/README.md)）。
 
 触摸方向、镜像或校准属于 GUI 语义，只能在本 Module 的 `read_cb` 中处理，不能下沉到 Platform Touch。
 

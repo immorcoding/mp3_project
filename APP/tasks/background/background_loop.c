@@ -10,6 +10,7 @@
  */
 
 #include "APP/tasks/background/background_loop.h"
+#include "APP/tasks/app_task_loop.h"
 #include "APP/tasks/background/background_task.h"
 #include "APP/tasks/background/background_task_config.h"
 
@@ -23,7 +24,7 @@ static volatile TaskHandle_t background_loop_task;
  * @return 最小返回值；没有任何作业被调用时为 `BACKGROUND_WAIT_FOREVER`。
  * @note   不因为某个作业返回 0 就跳过后面的作业：每圈每个作业恰好一次，顺序就是表的顺序。
  */
-uint32_t background_loop_run_jobs(const background_job_step_t *jobs, size_t count)
+uint32_t background_loop_run_jobs(const Background_JobStepCallback_t *jobs, size_t count)
 {
     uint32_t smallest = BACKGROUND_WAIT_FOREVER;
 
@@ -54,20 +55,7 @@ uint32_t background_loop_run_jobs(const background_job_step_t *jobs, size_t coun
  */
 TickType_t background_loop_wait_ticks(uint32_t wait_ms)
 {
-    uint64_t ticks;
-
-    if (wait_ms == BACKGROUND_WAIT_FOREVER)
-    {
-        return portMAX_DELAY;
-    }
-
-    ticks = (((uint64_t)wait_ms * (uint64_t)configTICK_RATE_HZ) + 999ULL) / 1000ULL;
-    if (ticks >= (uint64_t)portMAX_DELAY)
-    {
-        return (TickType_t)(portMAX_DELAY - 1U);
-    }
-
-    return (TickType_t)ticks;
+    return app_task_loop_wait_ticks(wait_ms, BACKGROUND_WAIT_FOREVER);
 }
 
 /**
@@ -77,7 +65,7 @@ TickType_t background_loop_wait_ticks(uint32_t wait_ms)
  * @retval true 被通知叫醒（含作业运行期间已到的通知）。
  * @retval false 等满了超时。
  */
-bool background_loop_step(const background_job_step_t *jobs, size_t count)
+bool background_loop_step(const Background_JobStepCallback_t *jobs, size_t count)
 {
     const TickType_t wait_ticks = background_loop_wait_ticks(background_loop_run_jobs(jobs, count));
     uint32_t flags = 0U;
@@ -104,13 +92,5 @@ void background_loop_bind(TaskHandle_t task)
  */
 void background_task_wake(void)
 {
-    const TaskHandle_t task = background_loop_task;
-
-    if (task != NULL)
-    {
-        (void)xTaskNotifyIndexed(task,
-                                 (UBaseType_t)BACKGROUND_NOTIFY_EVENT,
-                                 BACKGROUND_NOTIFY_FLAG_WAKE,
-                                 eSetBits);
-    }
+    app_task_loop_wake(background_loop_task, (UBaseType_t)BACKGROUND_NOTIFY_EVENT, BACKGROUND_NOTIFY_FLAG_WAKE);
 }

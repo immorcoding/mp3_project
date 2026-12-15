@@ -33,9 +33,6 @@ TickType_t foreground_loop_wait_ticks(uint32_t wait_ms);
  * 被通知叫醒（含调 step 期间已到的通知）返回真，等满超时返回假。 */
 bool foreground_loop_step(const AppTable_EntryTypeDef *rows, size_t count, void (*after_round)(void));
 
-/* 第 app_index 个应用从启动起 step 的最长耗时（微秒）；没有这个应用或没有样本为 0。 */
-uint32_t foreground_loop_step_max_us(size_t app_index);
-
 /* 把还没记出的最长值汇总成一行 INFO：now_ms 是当前毫秒时刻；距上一行不满一个周期、或没有新刷新时什么都不做。 */
 void foreground_loop_report(uint32_t now_ms);
 

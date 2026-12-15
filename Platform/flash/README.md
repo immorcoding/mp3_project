@@ -4,7 +4,8 @@
 
 ## 预期公开 Interface
 
-- `Platform_Flash_Init()`：绑定 QSPI Adapter，同步校验 JEDEC ID、SFDP 签名和 `0xEC` Quad I/O 读取通路；若 QE 为 0，则在启动期安全置位并回读核验；
+- `Platform_Flash_Init()`：绑定 QSPI Adapter，先经 `W25Qxx_ResetAndWaitIdle()` 软复位并等 WIP 清零（#226：上一次 MCU 复位若撞上 NOR 内部擦写，芯片仍忙，后面的 SFDP、QE、`0xEC` 读取会失败；复位后在 2000 ms 内仍忙按初始化失败处理，沿用现有 Flash 初始化失败路径），再同步校验 JEDEC ID、SFDP 签名和 `0xEC` Quad I/O 读取通路；若 QE 为 0，则在启动期安全置位并回读核验；
+- `Platform_Flash_GetBootResetInfo()`（#226）：只读，取得 `Platform_Flash_Init()` 开机软复位与等空闲的结果（是否观察到 WIP、忙轮询次数、等待毫秒数、复位前是否超时）。`Init` 在调度器启动前运行、日志还不能用，所以结果缓存在这里，由 `create_task` 在 `BOOT: FW` 之后补投一行 `FLASH: boot reset wip_wait=<毫秒>ms polls=<读到 WIP=1 的次数>[ pre_timeout]`（`pre_timeout` 时为 WARN）；`wip_wait` 或 `polls` 非 0 表示开机时撞上了 NOR 内部擦写。
 - `Platform_Flash_GetJedecID()`：取得初始化阶段缓存的三字节 ID，不重新访问 QSPI。
 - `Platform_Flash_ReadStatusRegisters()`：实时读取 SR1、SR2 与 WIP/WEL/QE；不返回缓存。
 - `Platform_Flash_ReadArray()`：以 W25Q256 固定 `0xEC` 事务读取物理数组；仅供当前启动验证与 APP 基准，首地址必须 4-byte 对齐。
@@ -41,7 +42,7 @@ Platform 当前长期持有 W25Qxx Handle、`EF / 19` 的期望标识、QSPI Ada
 
 **FTL 失败诊断（#220，只读）**：`Platform_Flash_GetVolumeDiagnostics()` 除块计数外还给出 Platform 记下的最近一次 FTL 失败：`LastFailure`（FTL 非 OK 结果的归一化分类）、`LastFailureOperation`（打开、格式化、读、写、同步、回收）、`LastFailureRawStatus`（失败时 FTL 最近一次原始访问的结果：0 成功、1 忙、2 错误、3 超时）、`LastFailureDeviceError` 与 `LastFailurePortStatus`（失败时芯片后端快照）、`FailureCount`、`LastRejection`（最近一次被 FTL 在受理时就拒绝的请求），以及 QSPI 失败快照 `LastFailureQspiError`、`LastFailureQspiState`、`LastFailureQspiStatus`（失败时的 `hqspi.ErrorCode`、`hqspi.State`、`QUADSPI->SR`；每次 FTL 推进之后检查，W25Qxx Device 或 HAL 句柄一报告失败就立刻取，赶在 FTL 静默之前，静默会清掉 SR 里的 TEF/TCF/SMF/TOF；三个值始终取得到）。原因：Filesystem Service 把 FTL 的任何非 OK 结果压成 `SERVICE_ERROR`，而 FTL 自己的“最近结果”每次请求都会被覆盖，失败后卷又不就绪，事后读不到。记录发生在 `ProcessOperation()` 得到最终结果和 `start_volume` 被 FTL 拒绝的那一刻，唯一执行上下文，不参与任何状态判断，不改变产品行为；之后的请求不冲掉它。当前只有后台任务的回收失败行和 Flash 压力钩子的停下行读它，格式见 [后台任务](../../APP/tasks/background/README.md)“Flash 失败诊断”。
 
-**QSPI 软件时限（#220）**：单次阻塞式 HAL QSPI 调用的软件时限 `PLATFORM_FLASH_QSPI_TIMEOUT_MS` 是 **3000 ms**（原来 100 ms）：JEDEC ID、状态寄存器、SFDP、同步读、写使能与擦除命令，以及页编程的 `HAL_QSPI_Command` + `HAL_QSPI_Transmit`（256 B）都用它。HAL 在内部忙等标志位并用墙钟判超时（先读标志、后读墙钟，起点在调用入口取一次），调用者是优先级 1 的后台任务时发送中途可能被更高优先级任务抢占很久，回来 HAL 就判超时、把 `hqspi.State` 置 ERROR，而 `HAL_QSPI_Abort` 对 ERROR 态不起作用，之后所有命令失败直到重启（第 6 次上板：`hw=18/1`）。代价是芯片或总线真的挂死时，同步调用要 3 s 才报错：启动期（调度器启动前）`Platform_Flash_Init` 依次做 JEDEC、SFDP、QE、探测读，第一个失败就返回，最坏一次多等 3 s，没有看门狗；正常时序不受影响。Service 的单次请求预算要大于它：回收 `FILESYSTEM_FLASH_RECLAIM_TIMEOUT_MS` 和恢复 `FILESYSTEM_FLASH_RECOVERY_TIMEOUT_MS` 因此都从 2000 改成 5000，其余（读 30 s、写与打开 120 s、格式化 3600 s）本来就更大；基准的单块超时（`STORAGE_FLASH_BENCHMARK_*`）是异步完成的软件超时，不包含这类阻塞调用，不受影响。
+**QSPI 软件时限（#220）**：单次阻塞式 HAL QSPI 调用的软件时限 `PLATFORM_FLASH_QSPI_TIMEOUT_MS` 是 **3000 ms**（原来 100 ms）：JEDEC ID、状态寄存器、SFDP、同步读、写使能与擦除命令，以及页编程的 `HAL_QSPI_Command` + `HAL_QSPI_Transmit`（256 B）都用它。HAL 在内部忙等标志位并用墙钟判超时（先读标志、后读墙钟，起点在调用入口取一次），调用者是优先级 1 的后台任务时发送中途可能被更高优先级任务抢占很久，回来 HAL 就判超时、把 `hqspi.State` 置 ERROR，而 `HAL_QSPI_Abort` 对 ERROR 态不起作用，之后所有命令失败直到重启（第 6 次上板：`hw=18/1`）。代价是芯片或总线真的挂死时，同步调用要 3 s 才报错：启动期（调度器启动前）`Platform_Flash_Init` 依次做 JEDEC、SFDP、QE、探测读，第一个失败就返回，最坏一次多等 3 s，没有看门狗；正常时序不受影响。Service 的单次请求预算要大于它：回收 `FILESYSTEM_FLASH_RECLAIM_TIMEOUT_MS` 和恢复 `FILESYSTEM_FLASH_RECOVERY_TIMEOUT_MS` 因此都从 2000 改成 5000，其余（读 30 s、写与打开 120 s、格式化 3600 s）本来就更大；基准的单块超时（`APP_FLASH_BENCHMARK_*`）是异步完成的软件超时，不包含这类阻塞调用，不受影响。
 
 **QSPI 失败快照（`LastFailureQspiError`、`LastFailureQspiState`、`LastFailureQspiStatus`）怎么读**（日志里写成 `qspi=<ErrorCode>/<State>/<SR>`，十六进制；APP 与板测清单只原样打印，位含义和判读只在这里）：
 - `ErrorCode` 是 `hqspi.ErrorCode`（`HAL_QSPI_ERROR_*`）：`1` 超时、`2` 传输错误、`4` DMA 错误、`8` 参数错误；0 表示 HAL 没记错误。

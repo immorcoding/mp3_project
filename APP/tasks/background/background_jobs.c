@@ -16,7 +16,7 @@
  * 内置作业：回收永远在；压力钩子关闭时这一行是 NULL，函数符号也不被引用，链接器（--gc-sections）把钩子的代码和静态数据丢掉，
  * 默认构建不为它付出代码和 RAM。写成条件表达式而不是 #if，让钩子的源文件在默认构建里照常编译。
  */
-static const background_job_step_t background_builtin_jobs[] = {
+static const Background_JobStepCallback_t background_builtin_jobs[] = {
     background_reclaim_step,
     (BACKGROUND_HOOK_FLASH_PRESSURE != 0U) ? background_flash_pressure_step : NULL,
 };
@@ -31,7 +31,7 @@ static const background_job_step_t background_builtin_jobs[] = {
  */
 size_t background_jobs_build(const AppTable_EntryTypeDef *rows,
                              size_t row_count,
-                             background_job_step_t *jobs,
+                             Background_JobStepCallback_t *jobs,
                              size_t capacity)
 {
     size_t count = 0U;

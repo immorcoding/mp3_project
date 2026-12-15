@@ -27,7 +27,7 @@ APP 下面有三个私有分区，各有自己的 README；改哪个先读哪个
 - **前台任务**（`APP/tasks/foreground/`，优先级 2，栈 1536 word 在 AXI 新段）每圈把注册表里各应用的 `foreground_step` 各调一次，音乐的前台流程（`APP/apps/music/foreground/`）在这里读曲名与 Queue 窗口各一行标签并发布；一步最多一次文件调用加约 1 ms CPU，不碰 Flash 卷（ARC-26）。详见 [前台任务](tasks/foreground/README.md)。
 - **后台任务**（`APP/tasks/background/`，优先级 1，栈 1536 word 在 AXI 新段）每圈把后台作业各调一次：Flash 回收（内置，100 ms 周期、一次一块）和音乐的曲库扫描（注册表 `background_step`，一步一次目录调用、一步读一条）；订阅卷事件。Storage Task 已删除（#220）。详见 [后台任务](tasks/background/README.md)。
 - **优先级**：播放 4 > 音频读取、卷 3 > 前台、GUI、Log、Monitor 2 > 后台、Flash 启动 1 > Boot 0。#218 把 GUI、Log、Monitor 由 1 升到 2；#220 把 Flash 启动任务由 2 降到 1（与后台同级，开机前不再抢走曲库扫描的 CPU）；交错分析见[前台任务](tasks/foreground/README.md)“优先级与交错”和[后台任务](tasks/background/README.md)，由第 5、6 次板级验收取证。
-- **Boot 任务的内存准备**：`catalog_boot_init()`、`audio_reader_boot_init()`、`ui_cell_boot_init()`、注册表各应用的 `boot_init`（`app_table_boot_init()`）都在创建用到它们的任务之前完成；Boot 栈 192 word（#220 从 128 提上来），往里加初始化调用前先核算最深链（[卷任务](tasks/volume/README.md)“默认构建的 Boot 栈核算”）。
+- **Boot 任务的内存准备**：`audio_reader_boot_init()`、`ui_cell_boot_init()`、注册表各应用的 `boot_init`（`app_table_boot_init()`；音乐的 `music_boot_init()` 里含 `catalog_boot_init()`，ARC-23）都在创建用到它们的任务之前完成；Boot 栈 192 word（#220 从 128 提上来），往里加初始化调用前先核算最深链（[卷任务](tasks/volume/README.md)“默认构建的 Boot 栈核算”）。
 - **内存段**：`.app_axi_ram`（任务栈与 GUI/前台共享的格子与副本，NOLOAD）、`.apps_sdram`（应用的大缓冲与前台流程状态，NOLOAD，卡在 8 MiB），链接脚本不改；分配与总量见前台任务 README“栈、内存与段”。
 
 ## 编译期依赖
