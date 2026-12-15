@@ -38,6 +38,7 @@ function Invoke-FastWorkingTreeCheck {
         'capture-verification.Tests.ps1'
         'capture-verification.MergedStderr.Tests.ps1'
         'build_helpers.Tests.ps1'
+        'build-firmware.Tests.ps1'
         'merge-into-integration.Tests.ps1'
         'gh-retry.Tests.ps1'
         'check-ps1-encoding.Tests.ps1'
