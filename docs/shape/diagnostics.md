@@ -54,3 +54,4 @@ Next id: DIAG-8
 
 - 2026-12-14 · cite · DIAG-7 · 新增 Debug 专用钩子 `MP3_HOOK_TOUCH_FAULT`（0 关、1 约 6 s 一次单次读失败、2 读点约 10 s 后连续失败；发布构建 configure 报错），宏 `PLATFORM_TOUCH_HOOK_FAULT` 在 `platform_touch_config.h`（#224）。
 - 2026-12-14 · friction · DIAG-7 · 触摸故障钩子没有 `HOOK: … ON` 启动行：触摸初始化早于调度器，那时投的行会被开机早期核心队列挤掉，Platform 又不能调 Service_Log；改由故障行里的 `bus=INJECTED` 自证（看到就是开着，整段板测没有就是没开）。2026-12-15 板测照此判定无误。建议 DIAG-7 写明：初始化早于调度器的模块，用首条结果行里的注入标记代替启动行。
+- 2026-12-15 · cite · DIAG-7 · 启动行改为 `BOOT: FW <版本> <构建类型> hooks=<清单>`，列出编入的全部 `MP3_HOOK_*` 钩子及其值（全关与发布构建为 `hooks=none`），清单在 configure 时由缓存变量生成、与版本串同一生成头（`FW_HOOKS_STRING`），超 127 字符时 `hooks=…` 拆成第二行。同提交不同钩子的固件（如 `TOUCH_FAULT=1`/`=2`）由此可分，上一条 friction 的“无启动行”有了统一出口。起因：0.10.1 板测两版启动日志相同，误留错固件 10 次复位。
