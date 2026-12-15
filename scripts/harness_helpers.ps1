@@ -75,6 +75,38 @@ function Get-HarnessSlowTestModuleName {
             ForEach-Object { [string]$_.Name })
 }
 
+function Set-HarnessLowPriority {
+    <#
+    .SYNOPSIS
+        尽力把进程（默认当前进程）降到 BelowNormal，返回是否已处于 BelowNormal 或更低。
+    .DESCRIPTION
+        Windows 上不带显式优先级标志创建的子进程继承父进程的优先级类，所以入口脚本调用一次，
+        其后的 cmake/ninja/gcc/ctest/模拟器都以低优先级运行，编译不再饿死编辑器界面。
+        已是 BelowNormal 或 Idle 时不改动（不把更低的调回来）；失败静默返回 $false，不影响验证结果。
+    #>
+    [CmdletBinding()]
+    param(
+        [System.Diagnostics.Process]$Process
+    )
+
+    try {
+        if ($null -eq $Process) {
+            $Process = Get-Process -Id $PID
+        }
+        $Process.Refresh()
+        $current = $Process.PriorityClass
+        if (($current -eq [System.Diagnostics.ProcessPriorityClass]::Idle) -or
+            ($current -eq [System.Diagnostics.ProcessPriorityClass]::BelowNormal)) {
+            return $true
+        }
+        $Process.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::BelowNormal
+        return $true
+    }
+    catch {
+        return $false
+    }
+}
+
 function Invoke-HarnessQuietStep {
     <#
     .SYNOPSIS

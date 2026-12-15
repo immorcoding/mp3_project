@@ -10,6 +10,9 @@ $ErrorActionPreference = 'Stop'
 
 . (Join-Path -Path $PSScriptRoot -ChildPath 'harness_helpers.ps1')
 
+# FULL 同样大量编译；降到 BelowNormal 以免卡住编辑器界面（子进程继承），空闲时不影响速度。
+[void](Set-HarnessLowPriority)
+
 Complete-Utf8EntryScript -Action {
     try {
         [void](Get-RepositoryRoot -EntryScriptPath $PSCommandPath)

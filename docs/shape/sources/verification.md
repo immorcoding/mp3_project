@@ -1,4 +1,4 @@
-# 验证入口与结果
+﻿# 验证入口与结果
 
 规则见 [Harness](../harness.md)，路径选择以 [verification.psd1](../../../scripts/rules/verification.psd1) 为准；本页只提供命令和结果释义。
 
@@ -26,6 +26,8 @@
 **长路径工作树。** `verify.ps1`（FULL；`capture-verification.ps1 -Mode FULL` 经它运行）先看仓库根长度：超过 56 个字符时自动 `subst` 到 E–Z 中的空闲盘符，在盘符路径下运行 FULL，结束（含失败）卸载；证据目录与 `metadata.json` 仍按真实路径写，`stderr.log` 记一行“路径过长……已 subst X: -> 真实路径”。盘符由根路径哈希决定，同一工作树每次相同（CMake 缓存记着源目录的绝对路径，换盘符会使它失效）；被占用则顺延，E–Z 全占用时报错。路径正常时行为不变。进程被强杀可能残留映射：`subst` 查看，`subst X: /D` 卸载。机制在 [short_root.ps1](../../../scripts/short_root.ps1)，自测 `short_root.Tests.ps1`（FAST）。不再需要手动 `subst`。
 
 **样本卡 Python 测试。** `Tools/board_test_card/test_*.py` 登记为主机模块 `board_test_card`（`verification.psd1`，`Kind = 'Python'`，由 `test-host.ps1` 用 `python -m unittest` 运行，需要 `python`）：FULL 全跑；改 `Tools/board_test_card/` 或 Xing 精度夹具时 CHANGED 选中，带 `-SkipSlow` 跳过整文件确定性的慢用例（`MP3_SKIP_SLOW_TESTS=1`）。依赖 `lameenc` 的用例缺包时 skip，输出写明，不算失败。详见 [样本卡 README](../../../Tools/board_test_card/README.md#测试)。
+
+**低优先级。** `verify_changed.ps1`（含 pre-push）与 `verify_full.ps1` 入口先调 `Set-HarnessLowPriority` 把自身降到 BelowNormal；Windows 子进程继承父进程优先级类，其后的 cmake/ninja/gcc/ctest/模拟器同为低优先级，推送时从零编译不再吃满 CPU、卡住编辑器界面（尽力而为，失败不影响验证；自测在 `harness_helpers.Tests.ps1`）。
 
 Hook 成功时只打印汇总与 `HARNESS_STATUS`，失败时输出完整细节（`Invoke-HarnessQuietStep` 缓冲子进程输出）。以 `2>&1` 合并 stderr 调用与重定向到文件等价，由 `capture-verification.MergedStderr.Tests.ps1`（FAST）覆盖，无需 `cmd /c` 变通；构建入口经 `Invoke-ExternalCommand` 调用原生命令，只以退出码判定成败，同一行为由 `build_helpers.Tests.ps1`（FAST）覆盖。
 

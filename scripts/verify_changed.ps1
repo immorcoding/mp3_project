@@ -166,6 +166,8 @@ function Invoke-PushedCommitValidation {
     }
 }
 
+# 推送/变更验证会从零编译多个主机测试模块，降到 BelowNormal 以免吃满 CPU 卡住编辑器界面（子进程继承）。
+[void](Set-HarnessLowPriority)
 $changedPathSpecified = $PSBoundParameters.ContainsKey('ChangedPath')
 
 Complete-Utf8EntryScript -Action {

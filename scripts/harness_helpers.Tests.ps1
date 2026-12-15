@@ -626,6 +626,49 @@ finally {
     Remove-Item -LiteralPath $quietRoot -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# 低优先级：helper 把目标进程降到 BelowNormal；子进程继承；不把 Idle 调回；失败不抛错；入口确实调用。
+$priorityChild = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', 'ping -n 6 127.0.0.1 >nul') -WindowStyle Hidden -PassThru
+try {
+    Assert-HarnessEqual -Expected $true -Actual (Set-HarnessLowPriority -Process $priorityChild) -Message '降优先级应成功'
+    $priorityChild.Refresh()
+    Assert-HarnessEqual -Expected 'BelowNormal' -Actual $priorityChild.PriorityClass -Message '目标进程应为 BelowNormal'
+    Assert-HarnessEqual -Expected $true -Actual (Set-HarnessLowPriority -Process $priorityChild) -Message '已是 BelowNormal 时重复调用应成功'
+
+    $priorityChild.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::Idle
+    [void](Set-HarnessLowPriority -Process $priorityChild)
+    $priorityChild.Refresh()
+    Assert-HarnessEqual -Expected 'Idle' -Actual $priorityChild.PriorityClass -Message '已是 Idle 时不应被调回 BelowNormal'
+}
+finally {
+    if (-not $priorityChild.HasExited) { $priorityChild.Kill() }
+    $priorityChild.WaitForExit()
+}
+Assert-HarnessEqual -Expected $false -Actual (Set-HarnessLowPriority -Process $priorityChild) -Message '进程已退出时应静默返回 $false 而不是抛错'
+
+$inheritParent = [System.Diagnostics.Process]::GetCurrentProcess()
+$originalPriority = $inheritParent.PriorityClass
+try {
+    [void](Set-HarnessLowPriority)
+    $inheritParent.Refresh()
+    Assert-HarnessEqual -Expected $true -Actual ($inheritParent.PriorityClass -in @('BelowNormal', 'Idle')) -Message '默认应降低当前进程优先级'
+    $inheritChild = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', 'ping -n 6 127.0.0.1 >nul') -WindowStyle Hidden -PassThru
+    try {
+        Assert-HarnessEqual -Expected $inheritParent.PriorityClass -Actual $inheritChild.PriorityClass -Message '子进程应继承降低后的优先级'
+    }
+    finally {
+        if (-not $inheritChild.HasExited) { $inheritChild.Kill() }
+        $inheritChild.WaitForExit()
+    }
+}
+finally {
+    $inheritParent.PriorityClass = $originalPriority
+}
+
+foreach ($entryName in @('verify_changed.ps1', 'verify_full.ps1')) {
+    $entryText = [System.IO.File]::ReadAllText((Join-Path -Path $PSScriptRoot -ChildPath $entryName), [System.Text.Encoding]::UTF8)
+    Assert-HarnessEqual -Expected $true -Actual ($entryText -match '(?m)^\[void\]\(Set-HarnessLowPriority\)') -Message "$entryName 入口应调用 Set-HarnessLowPriority"
+}
+
 Restore-InheritedGitEnvironment -Saved $inheritedGitEnvironment
 
 Write-Output 'harness_helpers 路由测试通过。'
