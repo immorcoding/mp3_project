@@ -51,7 +51,64 @@ python Tools/board_test_card/make_card.py <输出目录> --copy-to I:\Music --se
 - `--set first-bad`（坏文件在首位）、`--set all-unsupported`（整库不可播，期望 ALL_BAD）复制子集，相对顺序不变；每个子集放进卡上自己的文件夹，不必格式化卡（摆法见下文“三文件夹”）；`first-bad` 要求 `bad-zero.mp3` 是该文件夹里最先创建的文件。
 - 每个和弦 1 s、起止采样为 0，循环拼接，曲内没有人为咔哒声；同一 `lameenc` 版本下输出逐字节一致，上表字节数以 `lameenc` 1.9.0 为准。
 
-- 串口日志：`capture-serial.ps1 -Port <COM口> -OutFile <路径>` 采集板子 USB CDC 日志（时间戳、自动重连），用法见[板级验收清单](../../docs/agents/board-test-checklist.md#烧录与日志)。日志文件允许边写边读。
+- 串口日志：`capture-serial.ps1 -Port <COM口> -OutFile <路径>` 采集板子 USB CDC 日志（时间戳、自动重连，写入前去掉 ANSI 颜色码），用法见[板级验收清单](../../docs/agents/board-test-checklist.md#烧录与日志)。日志文件允许边写边读。汇总见下节“串口日志汇总”。
+
+### 串口日志汇总
+
+[summarize_serial.py](summarize_serial.py)（只用标准库）把 `capture-serial.ps1` 的日志按开机分段并打印一页汇总，用来回答“这段日志够不够”，不必再手写 grep/sed 管道。也能读未去颜色码的旧日志。
+
+```powershell
+python -I Tools/board_test_card/summarize_serial.py <日志> [--since HH:MM[:SS]] [--until HH:MM[:SS]] [--verbose] [--max-ew N]
+```
+
+- 每个 `BOOT: FW` 行开一段；连续且 FW 文本相同的开机合成一组（FW 文本以后带 ` hooks=<列表>` 时一并显示）。第一个 `BOOT: FW` 之前有日志行时另列 `(pre-boot)` 组。
+- 每组：开机次数与时间范围；`FLASH: boot reset` 的 `wip_wait/polls` 分布；`VOLUME: sd boot` 的 `path/mount` 结果；`Catalog: Scan done` 的 `res/n` 计数与 `Scan retry` 次数；`SD: Card removed/inserted` 次数；`TOUCH` 的 Read failed / Recovered / Disabled 次数；`HOOK`、`FLASHHOOK` 的首末行；`gui_music: Queue APPLY` 中 `idx=0` 的次数与非 `idx=0` 的行；全部 E/W 行按文本去重计数（去掉括号里的 tick，默认列前 8 种，`--max-ew` 调整）。
+- `--since`/`--until` 按时分秒取时间窗，只比较一天内的钟点（不识别跨天；`--since` 晚于 `--until` 时当作跨零点）。`--verbose` 每组再列各次开机的明细。
+- 测试：`python Tools/board_test_card/test_summarize_serial.py`，夹具 [fixtures/serial_excerpt.log](fixtures/serial_excerpt.log) 是一次板测日志的节选（保留颜色码）。
+
+夹具的汇总输出：
+
+```text
+serial_excerpt.log: 69 lines (69 log lines in window), 07:19:31 - 08:13:14
+Boots: 7, firmware groups: 3
+
+== (pre-boot)  lines=2  07:19:31 - 07:19:31
+
+== v0.8.3-135-gbd3bafc Debug  boots=1  07:19:31 - 07:19:31
+  FLASH boot reset: -
+  VOLUME sd boot: path=idle mount=- x1
+  Scan done: -
+  SD card: removed x0, inserted x0
+  E/W: none
+
+== v0.8.3-165-g2d1410a Debug  boots=4  07:22:09 - 07:25:56
+  FLASH boot reset: wip_wait=0ms polls=0 x4
+  VOLUME sd boot: path=idle mount=- x2, path=mount mount=fail x1, path=mount mount=ok x1
+  Scan done: res=ok n=24 x1
+  SD card: removed x1, inserted x0
+  Queue APPLY: idx=0 x1
+  E/W (2 kinds, 3 lines):
+       2 x W Catalog: Locator miss pos=19
+       1 x E SD: Filesystem mount failed.
+
+== v0.8.3-166-g94b522e Debug  boots=2  07:58:43 - 08:13:14
+  FLASH boot reset: wip_wait=0ms polls=0 x2
+  VOLUME sd boot: path=mount mount=ok x2
+  Scan done: res=ok n=12000 x2
+  SD card: removed x0, inserted x0
+  TOUCH: Read failed x12, Recovered x11, Disabled x1
+  HOOK first: 07:58:43 HOOK: flash_pressure ON chunk=32768 file=4194304 pace=100ms floor=0 reclaim=0 log=10000ms
+  HOOK last:  07:59:57 HOOK: flash_pressure ON chunk=32768 file=4194304 pace=100ms floor=0 reclaim=0 log=10000ms
+  FLASHHOOK first: 07:58:55 FLASHHOOK: start free=468 erases=0 wr_kib=0 files=0 wmax=0ms rmax=0ms dmax=0ms
+  FLASHHOOK last:  08:08:32 FLASHHOOK: flash full after 374784 B, closing file
+  Queue APPLY: idx=0 x2
+  E/W (5 kinds, 17 lines):
+      12 x W TOUCH: Read failed: bus=INJECTED, frame dropped, I2C reset.
+       2 x W HOOK: flash_pressure ON chunk=32768 file=4194304 pace=100ms floor=0 reclaim=0 log=10000ms
+       1 x E TOUCH: Disabled after 64 consecutive failed reads in 1008 ms; touch stays released.
+       1 x W FLASHHOOK: flash full after 374784 B, closing file
+       1 x W FLASHHOOK: flash full after 899072 B, closing file
+```
 
 ### ID3 标签样本（`--set tags`）
 
