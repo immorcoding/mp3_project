@@ -57,11 +57,16 @@ SDRAM 初始化后内容、诊断与运行数据的所有权。
 ### Rules
 
 - **HWD-3** · settled · 触摸初始化在 LCD 供电稳定后、调度器启动前完成；Platform 发布原始坐标，方向变换只在 GUI 输入接缝完成。_Why:_ 模组共享 ALDO2，启动复位阻塞。_Source:_ [Platform Touch](../../Platform/touch/README.md)、[ADR-0016](../adr/0016-hand-written-gui-view-and-shared-theme-styles.md) _Check:_ code-review 规范轴核对启动顺序与坐标归属，真机检查输入。
-- **HWD-7** · provisional · 触摸读点失败只丢这一帧并重置 I2C 外设，不在运行期复位触摸芯片；连续失败达上限（约 1 s）才停用，停用后不再重试；失败与停用期间 GUI 报告释放。_Why:_ 插卡干扰等偶发总线错误不应让触摸永久失灵（#224）；芯片复位阻塞约 0.2 s，反复重试会卡住采样。_Source:_ [spec #230](https://github.com/immorcoding/mp3_project/issues/230)
+- **HWD-7** · provisional · 触摸读点失败只丢这一帧并重置 I2C 外设，不在运行期复位触摸芯片；连续失败持续满约 1 s 才停用（按时间，从第一次失败计起，任何一次读成功清零重新计时），停用后不再重试；失败与停用期间 GUI 报告释放。_Why:_ 插卡干扰等偶发总线错误不应让触摸永久失灵（#224）；芯片复位阻塞约 0.2 s，反复重试会卡住采样；按次数折算时 I2C 超时类失败每次另阻塞 100 ms，要约 7 s 才停用（用户 2026-12-14 定按时间）。_Source:_ [spec #230](https://github.com/immorcoding/mp3_project/issues/230)、[#224](https://github.com/immorcoding/mp3_project/issues/224)
 
 ### References
 
 - [Platform Touch](../../Platform/touch/README.md)：采样可用性；[FT6X36](../../Components/ft6x36/README.md)：原始触点协议；[硬件依据表](sources/hardware-facts.md)：模组识别边界。
+
+### Signals
+
+- 2026-12-14 · cite · HWD-7 · #224 落地：读失败时 `Platform_Touch_ReadRawPoint()` 报告释放，经 Adapter `FT6X36_I2C_STM32HALAdapter_ResetBus()`（`HAL_I2C_DeInit` + `HAL_I2C_Init`，写回原滤波配置）重置 I2C2，再经 `FT6X36_ClearReadError()` 回到 READY，不复位芯片；计数与判定在 HAL 无关的 `Platform/touch/platform_touch_fault.c`（`PLATFORM_TOUCH_FAULT_DISABLE_MS` = 1000），主机测试 `Tests/touch`。
+- 2026-12-15 · cite · HWD-7 · 0.10.1 板测（PR #231）：单次注入 11 次都在 10–30 ms 内恢复；连续失败 64 次 / 1008 ms 停用、报告释放、界面照常；边滑边拔插卡 21 次零失败。
 
 ## temperature
 

@@ -1,1 +1,0 @@
-- 2026-12-14 · diagnostics · friction · DIAG-3 · #225 给扫描放弃路径加诊断：放弃诊断并入原有 `Scan done res=aborted` 行（行尾 `at=<read|close|reopen> status=<n> sd=<状态> dev=<n> port=<n>`），第一次静默重试另记一行 INFO `Scan retry …`，但与节流 WARN 共用“结束前第一行”的名额，所以“一轮扫描最多 3 行”的上界与消息池核算不变；代价是名额被重试行占用后，同一轮的 WARN 改计入 `skipped=`。如要重试行与 WARN 各占一行，上界要改成 4 行并重算 `MONITOR_POOL_OTHER_WORST_LINES`（18 → 19，43 ≤ 45）。
