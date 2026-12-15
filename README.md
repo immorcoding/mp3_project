@@ -43,7 +43,7 @@ FATFS/        CubeMX FatFs 逻辑卷与 DiskIO Glue；项目 Override Seam 由 S
 ./scripts/build-firmware.ps1 -Configuration Release
 ```
 
-使用 CMake Preset `firmware-debug` / `firmware-release`，产物分别在 `build/firmware-debug/` 和 `build/firmware-release/`。分层验证、Hook 与结果状态见 [docs/shape/sources/verification.md](docs/shape/sources/verification.md)；兼容入口 `./scripts/verify.ps1` 固定执行 FULL。
+使用 CMake Preset `firmware-debug` / `firmware-release`，产物分别在 `build/firmware-debug/` 和 `build/firmware-release/`。板测要开测试钩子时加 `-Hook`（如 `-Hook touch_fault=2,flash_pressure`，没点名的钩子一律显式写默认值，每个组合一个目录 `build/firmware-debug-<钩子>/`，末行 `HEX:` 给出 hex 路径；详见 `./scripts/build-firmware.ps1` 的头注释，`-DryRun` 只看参数）。分层验证、Hook 与结果状态见 [docs/shape/sources/verification.md](docs/shape/sources/verification.md)；兼容入口 `./scripts/verify.ps1` 固定执行 FULL。
 
 ### IDE 构建（日常调试）
 

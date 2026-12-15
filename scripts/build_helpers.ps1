@@ -256,3 +256,114 @@ function Restore-InheritedGitEnvironment {
         [Environment]::SetEnvironmentVariable($name, $Saved[$name], 'Process')
     }
 }
+
+# 测试钩子（DIAG-7）：钩子清单以根 CMakeLists.txt 里的 set(MP3_HOOK_* <默认值> CACHE ...) 为唯一来源，
+# 这里不另存一份表；新增或改默认值只改 CMakeLists.txt，构建脚本与自测自动跟上。
+function Get-FirmwareHookDefinition {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$CMakeListsPath
+    )
+
+    $text = [System.IO.File]::ReadAllText($CMakeListsPath)
+    $definitions = @()
+    foreach ($match in [regex]::Matches($text, '(?m)^\s*set\(\s*(MP3_HOOK_[A-Z0-9_]+)\s+(\S+)\s+CACHE\b')) {
+        $cacheVariable = $match.Groups[1].Value
+        $definitions += [pscustomobject]@{
+            Name          = $cacheVariable.Substring('MP3_HOOK_'.Length).ToLowerInvariant()
+            CacheVariable = $cacheVariable
+            Default       = $match.Groups[2].Value
+        }
+    }
+
+    if ($definitions.Count -eq 0) {
+        throw "在 '$CMakeListsPath' 里没找到 set(MP3_HOOK_* ... CACHE ...) 形式的测试钩子。"
+    }
+
+    return $definitions
+}
+
+function Resolve-FirmwareHookArgument {
+    # -Hook 的每项写成 名字=值，只写名字等于 名字=1；名字不分大小写，可带 MP3_HOOK_ 前缀；
+    # 一项里也可以用逗号连写多个（"a=1,b=2"）。没点名的钩子一律按默认值显式写进 -D 列表，
+    # 缓存里残留的旧值因此不会漏进这一版。
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [object[]]$Definition,
+
+        [string[]]$Hook = @()
+    )
+
+    $requested = @{}
+    foreach ($item in @($Hook)) {
+        foreach ($entry in ([string]$item -split ',')) {
+            $entry = $entry.Trim()
+            if ($entry.Length -eq 0) {
+                continue
+            }
+
+            $name = $entry
+            $value = '1'
+            $separator = $entry.IndexOf('=')
+            if ($separator -ge 0) {
+                $name = $entry.Substring(0, $separator).Trim()
+                $value = $entry.Substring($separator + 1).Trim()
+            }
+
+            $key = $name.ToLowerInvariant()
+            if ($key.StartsWith('mp3_hook_')) {
+                $key = $key.Substring('mp3_hook_'.Length)
+            }
+
+            if (-not (@($Definition | Where-Object { $_.Name -eq $key }))) {
+                $valid = ($Definition | ForEach-Object { $_.Name }) -join ', '
+                throw "未知的测试钩子 '$name'。可用名字：$valid。"
+            }
+
+            if ($value -notmatch '^[0-9]+$') {
+                throw "测试钩子 '$name' 的值 '$value' 不是非负整数。"
+            }
+
+            if ($requested.ContainsKey($key)) {
+                throw "测试钩子 '$name' 重复指定。"
+            }
+
+            $requested[$key] = $value
+        }
+    }
+
+    $cacheArguments = @()
+    $nonDefault = @()
+    foreach ($definitionItem in $Definition) {
+        $value = $definitionItem.Default
+        if ($requested.ContainsKey($definitionItem.Name)) {
+            $value = $requested[$definitionItem.Name]
+        }
+
+        $cacheArguments += "-D$($definitionItem.CacheVariable)=$value"
+        if ($value -ne $definitionItem.Default) {
+            $nonDefault += "$($definitionItem.Name)$value"
+        }
+    }
+
+    return [pscustomobject]@{
+        CacheArguments = $cacheArguments
+        NonDefault     = $nonDefault
+    }
+}
+
+function Get-FirmwareVariantName {
+    # 变体名决定构建目录 build/firmware-<变体>：没开任何钩子就是 debug / release（沿用原目录），
+    # 否则 debug-touch_fault2 这样接上点名且值非默认的钩子，不同组合并排存在、互不覆盖。
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Configuration,
+
+        [string[]]$NonDefault = @()
+    )
+
+    return ((@($Configuration.ToLowerInvariant()) + @($NonDefault)) -join '-')
+}
