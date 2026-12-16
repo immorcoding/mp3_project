@@ -1,6 +1,9 @@
 build
 mx.scratch
 !.settings
+# IDE 每次打开都会改写的包缓存，不进仓库（用户 2026-12-16 决定）
+.settings/bundles.store.json
+.settings/bundles-lock.store.json
 .scratch/
 .claude/worktrees/
 .claude/settings.local.json
