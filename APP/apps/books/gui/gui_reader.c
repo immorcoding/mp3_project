@@ -8,7 +8,8 @@
 
 #include <string.h>
 
-_Static_assert((BOOKS_LINE_GLYPHS + 1U) * 4U <= BOOKS_BLOCK_BYTES, "incomplete line exceeds carry space");
+_Static_assert((BOOKS_LINE_GLYPHS + 1U) * 4U + BOOKS_ENCODING_PROBE_BYTES <= BOOKS_BLOCK_BYTES,
+               "incomplete line and encoding probe exceed carry space");
 
 typedef struct
 {
@@ -29,6 +30,7 @@ typedef struct
     uint32_t Length;
     uint64_t Size;
     uint64_t First;
+    Books_EncodingTypeDef Encoding;
     uint64_t Stride;
     GuiReader_RangeTypeDef Current;
     GuiReader_RangeTypeDef Recent[BOOKS_RECENT_PAGES];
@@ -119,7 +121,7 @@ static void notice(Service_GUI_ReaderStateTypeDef state)
 }
 
 /**
- * @brief 仅用与最新需求匹配的回复扩充窗口。书首处理 BOM，后续块保留全部原文。
+ * @brief 仅用与最新需求匹配的回复扩充窗口。由书首结果保留零偏移处的 BOM 判定。
  */
 static void receive_block(void)
 {
@@ -143,9 +145,13 @@ static void receive_block(void)
         session.Stride = result->Size / BOOKS_CHECKPOINTS + 1U;
         session.Offset = result->Offset;
         session.First = result->Offset;
-        if ((result->Offset == 0U) && (result->Length >= 3U) && (memcmp(result->Bytes, "\xef\xbb\xbf", 3U) == 0))
+        if (result->Utf8Bom)
         {
-            session.First = 3U;
+            session.Encoding = BOOKS_ENCODING_UTF8;
+            if (result->Offset == 0U)
+            {
+                session.First = 3U;
+            }
         }
         if (session.First == session.Size)
         {
@@ -217,8 +223,20 @@ static void layout_step(void)
 {
     Books_PageTypeDef *page = &session.Page;
     uint32_t used = (uint32_t)(page->End - session.Offset);
-    bool eof = session.Offset + session.Length == session.Size;
-    if (!books_page_feed(page, &session.Metrics, session.Window + used, session.Length - used, eof))
+    const uint8_t *src = session.Window + used;
+    uint32_t length = session.Length - used;
+    bool eof = page->End + length == session.Size;
+    if (session.Encoding == BOOKS_ENCODING_UNKNOWN)
+    {
+        uint32_t shared;
+        session.Encoding = books_probe_encoding(src, length, eof, &shared);
+        if (session.Encoding == BOOKS_ENCODING_UNKNOWN)
+        {
+            length = shared;
+        }
+    }
+    page->Encoding = session.Encoding;
+    if (!books_page_feed(page, &session.Metrics, src, length, eof))
     {
         /* 窗尾一块含未完成的行、跨块 CR 或半个字符，也允许立即逆翻而不再寻址。 */
         if (session.Length > BOOKS_BLOCK_BYTES)
