@@ -8,9 +8,11 @@
 #ifndef RESOURCE_SERVICE_CONFIG_H
 #define RESOURCE_SERVICE_CONFIG_H
 
+#include "Platform/flash/platform_flash.h"
+
 /* resource_service.c */
-#define SERVICE_RESOURCE_FLASH_OFFSET            0x00401000UL  /* 资源包在外部 Flash 中的起始物理偏移。 */
-#define SERVICE_RESOURCE_MAXIMUM_SIZE            0x003FE000UL  /* 允许打开的资源包最大字节数。 */
+#define SERVICE_RESOURCE_FLASH_OFFSET            PLATFORM_FLASH_RESOURCE_OFFSET     /* 资源包在外部 Flash 中的起始物理偏移。 */
+#define SERVICE_RESOURCE_MAXIMUM_SIZE            PLATFORM_FLASH_RESOURCE_SIZE_BYTES /* 允许打开的资源包最大字节数。 */
 #define SERVICE_RESOURCE_VENDOR_ID               1UL           /* 当前产品接受的资源包厂商 ID。 */
 #define SERVICE_RESOURCE_PRODUCT_ID              1UL           /* 当前产品接受的资源包产品 ID。 */
 

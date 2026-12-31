@@ -16,6 +16,12 @@ HEADER_PREFIX_SIZE = 0x40
 ENTRY_SIZE = 0x28
 ERASED_BYTE = 0xFF
 
+# ADR-0025，只有带 deployment 的板端镜像启用。独立的协议样本不带部署地址。
+NOR_PACK_OFFSET = 0x00401000
+NOR_FTL_OFFSET = 0x00BFF000
+NOR_MAPPED_BASE = 0x90000000
+MIN_DEPLOYED_PACK_SIZE = 0x00400000
+
 RESOURCE_TYPES = {
     "BINARY": 1,
     "FONT": 2,
@@ -478,6 +484,20 @@ def build_manifest(
         "deployment.mapped_base",
     )
 
+    placement = {
+        "nor_chip_offset": f"0x{nor_chip_offset:08X}",
+        "mapped_base": f"0x{mapped_base:08X}",
+        "mapped_address": f"0x{mapped_base + nor_chip_offset:08X}",
+    }
+    if "deployment" in configuration:
+        if (nor_chip_offset, mapped_base) != (NOR_PACK_OFFSET, NOR_MAPPED_BASE):
+            raise ValueError("资源包部署地址与 ADR-0025 不符")
+        placement.update(
+            mapped_end_inclusive=f"0x{mapped_base + nor_chip_offset + pack_size - 1:08X}",
+            ftl_mapped_address=f"0x{mapped_base + NOR_FTL_OFFSET:08X}",
+            resource_free_bytes=NOR_FTL_OFFSET - nor_chip_offset - pack_size,
+        )
+
     return {
         "magic": MAGIC.decode("ascii"),
         "format_version": CURRENT_FORMAT_VERSION,
@@ -487,11 +507,7 @@ def build_manifest(
         "pack_size": pack_size,
         "pack_size_hex": f"0x{pack_size:X}",
         "header_crc32": f"0x{header_crc32:08X}",
-        "deployment": {
-            "nor_chip_offset": f"0x{nor_chip_offset:08X}",
-            "mapped_base": f"0x{mapped_base:08X}",
-            "mapped_address": f"0x{mapped_base + nor_chip_offset:08X}",
-        },
+        "deployment": placement,
         "resources": [
             {
                 "id": resource.resource_id,
@@ -583,6 +599,12 @@ def build_package(
         configuration.get("maximum_pack_size", 0xFFFFFFFF),
         "maximum_pack_size",
     )
+
+    if "deployment" in configuration:
+        # 尾部 FF 纳入 PackSize 和头 CRC。旧固件只能打开至 0x003FE000，
+        # 因而在创建任何卷任务之前拒绝新包。最小包覆盖两个旧卷头扇区。
+        pack_size = max(pack_size, MIN_DEPLOYED_PACK_SIZE)
+        maximum_pack_size = min(maximum_pack_size, NOR_FTL_OFFSET - NOR_PACK_OFFSET)
 
     if pack_size > maximum_pack_size:
         raise ValueError(

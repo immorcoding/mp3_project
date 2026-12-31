@@ -35,7 +35,7 @@
 #define BACKGROUND_HOOK_FLASH_PRESSURE_CHUNK_BYTES 32768U  /* 每步写的字节数，等于单次写上限 32 KiB（`SERVICE_FILESYSTEM_IO_MAX_BYTES`）；调小只会让每步更短。 */
 #endif
 #ifndef BACKGROUND_HOOK_FLASH_PRESSURE_FILE_BYTES
-#define BACKGROUND_HOOK_FLASH_PRESSURE_FILE_BYTES (4U * 1024U * 1024U) /* 一个压力文件写满多少字节就关闭并删除；4 MiB 的删除约 0.55 s；CMake 缓存变量 MP3_HOOK_FLASH_PRESSURE_FILE_MIB（1 至 16，默认 4）把它传进来，16 MiB 满额删除不用改源码。 */
+#define BACKGROUND_HOOK_FLASH_PRESSURE_FILE_BYTES (4U * 1024U * 1024U) /* 一个压力文件写满多少字节就关闭并删除；4 MiB 的删除约 0.55 s；CMake 缓存变量 MP3_HOOK_FLASH_PRESSURE_FILE_MIB（1 至 16，默认 4）把它传进来，16 MiB 目标可压满新卷。 */
 #endif
 #ifndef BACKGROUND_HOOK_FLASH_PRESSURE_PACE_MS
 #define BACKGROUND_HOOK_FLASH_PRESSURE_PACE_MS 100U  /* 每写一块、回收一次之后让出的时间，单位为毫秒；也是回收的节拍（与产品回收 100 ms 一次一致）。 */

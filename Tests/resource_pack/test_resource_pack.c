@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "Components/resource_pack/resource_pack.h"
+#include "Platform/flash/platform_flash.h"
 
 #define TEST_HEADER_SIZE  0x1000U
 #define TEST_PACKAGE_SIZE 0x3000U
@@ -722,11 +723,40 @@ static void test_locates_committed_font_bin_sections(void)
 }
 
 /**
+ * @brief 同一旧包可继续读取，新布局从最小部署包到顶格都须被旧窗口拒绝，越界一字节双侧拒绝。
+ */
+static void test_layout_prevents_booting_old_firmware_with_deployed_package(void)
+{
+    static uint8_t image[0x007FE001U];
+    const uint32_t sizes[] = {TEST_PACKAGE_SIZE, 0x00400000U, 0x007FE000U, 0x007FE001U};
+    const uint32_t legacy_limit = 0x003FE000U;
+    ResourcePack_HandleTypeDef handle = {0};
+
+    test_build_valid_package();
+    memset(image, 0xFF, sizeof(image));
+    memcpy(image, test_package, sizeof(test_package));
+    /* 头未写完时即便 PackSize 看似旧包，CRC 也不能通过。 */
+    memset(image + TEST_HEADER_SIZE - 4U, 0xFF, 4U);
+    assert(ResourcePack_Open(image, legacy_limit, &handle) != RESOURCE_PACK_OK);
+    assert(ResourcePack_Open(image, PLATFORM_FLASH_RESOURCE_SIZE_BYTES, &handle) != RESOURCE_PACK_OK);
+    for (uint32_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); ++i)
+    {
+        test_write_u32(image + 12U, sizes[i]);
+        test_write_u32(image + TEST_HEADER_SIZE - 4U, test_crc32(image, TEST_HEADER_SIZE - 4U));
+        assert(ResourcePack_Open(image, PLATFORM_FLASH_RESOURCE_SIZE_BYTES, &handle) ==
+               (i == 3U ? RESOURCE_PACK_FORMAT_ERROR : RESOURCE_PACK_OK));
+        assert(ResourcePack_Open(image, legacy_limit, &handle) ==
+               (i == 0U ? RESOURCE_PACK_OK : RESOURCE_PACK_FORMAT_ERROR));
+    }
+}
+
+/**
  * @brief 运行全部 RPKC1 主机行为测试。
  * @return 成功时返回 0。
  */
 int main(void)
 {
+    test_layout_prevents_booting_old_firmware_with_deployed_package();
     test_open_find_and_decode_binary();
     test_open_and_decode_image();
     test_open_and_decode_font();

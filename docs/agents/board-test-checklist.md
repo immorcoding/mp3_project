@@ -5,6 +5,7 @@
 ## 烧录与日志
 
 - 产物：固件 `./scripts/build-firmware.ps1`（要开测试钩子加 `-Hook 名字[=值],…`，见 [清单 3](board-test/arch-0.10.0.md) 各次上板的“构建”；未点名的钩子脚本一律显式写默认值），得 `build/firmware-<变体>/mp3_project.hex`，路径在输出末行 `HEX:`（没开钩子是 `firmware-debug`，开了钩子是 `firmware-debug-touch_fault2` 这样，各变体并排、互不覆盖；`-DryRun` 只看会传给 cmake 的参数）；资源包 `python Tools/package_maker/main.py`，得 `build/external-resources/resource_pack.bin`（包长与 PackageVersion 见同目录 `resource_pack_manifest.json`）；样本卡 `python Tools/board_test_card/make_card.py <输出目录> --copy-to <盘符>:\Music --set <子集>`。在集成分支末端的独立 worktree 里构建。
+- 涉及 ADR-0025 时先读[布局切换与回滚](../../Tools/external_loader/README.md#布局切换与回滚)。首次写新包会覆盖旧卷头，须先保全数据或确认该板已获清空授权，先校验内部新固件。只有首次显式初始化才写机内盘，禁止回写旧小包。
 - 固件：DFU 只写内部 Flash，不动 NOR。
 - 资源包：STM32CubeProgrammer 用 ST-LINK 连接，**External loaders** 勾选 `W25Q256_STM32H743ZG`（已安装，无需辅助固件）；地址 `0x90401000`，勾 **Verify programming**，不用 **Full chip erase**、不用 **Run after programming**；写后读 `0x90401028`（8 B）核对 PackageVersion。参数与排查见 [External Loader](../../Tools/external_loader/README.md)。
 - 串口日志：板子 USB CDC 口（本机常为 COM3），`./Tools/board_test_card/capture-serial.ps1 -Port COM3 -OutFile <日志路径>` 逐行加时间戳写文件，复位或重新枚举后自动重连；日志放会话临时目录，不进仓库。日志文件允许边写边读（如 `tail -F`）。

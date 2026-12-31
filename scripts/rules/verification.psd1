@@ -185,6 +185,10 @@
                 '^Components/resource_pack/'
                 '^Resources/fonts/'
                 '^Tests/resource_pack/'
+                # 新旧固件打开同一包，窗口大小来自板端布局。
+                '^Platform/flash/platform_flash\.h$'
+                '^Platform/platform\.h$'
+                '^Adapters/cortex/cache/cortex_m7_dcache_adapter_config\.h$'
             )
         }
         @{
