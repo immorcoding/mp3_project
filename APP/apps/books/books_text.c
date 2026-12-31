@@ -114,16 +114,15 @@ Books_CharTypeDef books_decode(Books_EncodingTypeDef encoding, const uint8_t *sr
 }
 
 /**
- * @brief 统计定长样本在一种编码下可确认的坏字节，排除样本边上的未完字符。
+ * @brief 确认定长样本有无坏字节，忽略样本边上的未完字符。
  * @param[in] encoding 待比较的编码。
  * @param[in] src 首个有歧义字节。
  * @param[in] length 样本长度。
  * @param[in] eof 样本是否到达真正的文件结尾。
- * @return 必须逐字节替换的非 ASCII 字节数。
+ * @return 能用该编码解码返回真，遇到非法的非 ASCII 字节返回假。
  */
-static uint32_t probe_errors(Books_EncodingTypeDef encoding, const uint8_t *src, uint32_t length, bool eof)
+static bool probe_valid(Books_EncodingTypeDef encoding, const uint8_t *src, uint32_t length, bool eof)
 {
-    uint32_t errors = 0U;
     for (uint32_t pos = 0U; pos < length;)
     {
         Books_CharTypeDef ch = books_decode(encoding, src + pos, length - pos, eof);
@@ -131,10 +130,13 @@ static uint32_t probe_errors(Books_EncodingTypeDef encoding, const uint8_t *src,
         {
             break;
         }
-        errors += (ch.Bytes == 1U) && (src[pos] >= 0x80U);
+        if ((ch.Bytes == 1U) && (src[pos] >= 0x80U))
+        {
+            return false;
+        }
         pos += ch.Bytes;
     }
-    return errors;
+    return true;
 }
 
 /**
@@ -159,10 +161,6 @@ Books_EncodingTypeDef books_probe_encoding(const uint8_t *src, uint32_t length, 
             {
                 return BOOKS_ENCODING_UNKNOWN;
             }
-            if (utf8.Bytes >= 3U)
-            {
-                return BOOKS_ENCODING_UTF8;
-            }
             Books_CharTypeDef gbk = decode_gbk(start, left, eof);
             if (gbk.Bytes == 0U)
             {
@@ -174,17 +172,21 @@ Books_EncodingTypeDef books_probe_encoding(const uint8_t *src, uint32_t length, 
                 {
                     return BOOKS_ENCODING_GBK;
                 }
-                /* 同一对字节可同时编码成两个不同字符，按有限样本的坏字节数择优。 */
+                /* UTF-8 字形有效时，开头两个字节也可能是一个合法的 GBK 字。 */
                 if ((left < BOOKS_ENCODING_PROBE_BYTES) && !eof)
                 {
                     return BOOKS_ENCODING_UNKNOWN;
                 }
                 uint32_t sample = left < BOOKS_ENCODING_PROBE_BYTES ? left : BOOKS_ENCODING_PROBE_BYTES;
                 bool last = eof && (sample == left);
-                return probe_errors(BOOKS_ENCODING_GBK, start, sample, last) <
-                       probe_errors(BOOKS_ENCODING_UTF8, start, sample, last) ? BOOKS_ENCODING_GBK : BOOKS_ENCODING_UTF8;
+                if (!probe_valid(BOOKS_ENCODING_UTF8, start, sample, last) &&
+                    probe_valid(BOOKS_ENCODING_GBK, start, sample, last))
+                {
+                    return BOOKS_ENCODING_GBK;
+                }
+                return BOOKS_ENCODING_UTF8;
             }
-            if (utf8.Bytes == 2U)
+            if (utf8.Bytes > 1U)
             {
                 return BOOKS_ENCODING_UTF8;
             }

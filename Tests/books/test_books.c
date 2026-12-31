@@ -495,6 +495,45 @@ static void test_ambiguous_book(void)
     assert(books_foreground_step() == UINT32_MAX && !opened);
 }
 
+/** @brief GBK 正文开头形似 UTF-8，第三个字节跨块时仍按有界样本识别。 */
+static void test_gbk_utf8_prefix(void)
+{
+    const char opening[] =
+        "\xe7\xb3\xba\xec\xb5\xc4\xcc\xec\xbf\xd5\xcf\xc2\xa3\xac"
+        "\xb0\xd7\xb4\xac\xca\xbb\xcf\xf2\xb8\xdb\xbf\xda\xa1\xa3";
+    const Service_GUI_InputTypeDef back = {SERVICE_GUI_INPUT_BOOK_BACK, 0};
+    content = opening;
+    file_size = sizeof(opening) - 1U;
+    show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
+    assert(strcmp(text, "绯红的天空下，白\n船驶向港口。") == 0);
+    gui_books_step(&back);
+    assert(books_foreground_step() == UINT32_MAX && !opened);
+
+    const uint32_t prefix = BOOKS_BLOCK_BYTES * 2U - 2U;
+    char book[BOOKS_BLOCK_BYTES * 2U + sizeof(opening)];
+    memset(book, 'a', prefix);
+    memcpy(book + prefix, opening, sizeof(opening));
+    content = book;
+    file_size = prefix + sizeof(opening) - 1U;
+    bytes_read = 0;
+
+    show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
+    assert(strcmp(text, "aaaaaaaaaaaaaaaa\naaaaaaaaaaaaaaaa") == 0 && bytes_read == BOOKS_BLOCK_BYTES);
+    for (unsigned page = 1; page < prefix / 32U; ++page)
+    {
+        show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+        assert(strcmp(text, "aaaaaaaaaaaaaaaa\naaaaaaaaaaaaaaaa") == 0);
+    }
+    show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+    assert(strcmp(text, "aaaaaaaaaaaaaaaa\naaaaaaaaaaaaaa绯") == 0);
+    show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+    assert(strcmp(text, "红的天空下，白船\n驶向港口。") == 0 && bytes_read == file_size);
+    show_page(SERVICE_GUI_INPUT_BOOK_PREVIOUS);
+    assert(strcmp(text, "aaaaaaaaaaaaaaaa\naaaaaaaaaaaaaa绯") == 0);
+    gui_books_step(&back);
+    assert(books_foreground_step() == UINT32_MAX && !opened);
+}
+
 /** @brief 畸形 GBK 逐字节推进，书首裁空行后仍用 BOM 指定的 UTF-8。 */
 static void test_decode_failures(void)
 {
@@ -802,6 +841,7 @@ int main(void)
     test_restore_character_boundaries();
     test_equivalent_reader_books();
     test_ambiguous_book();
+    test_gbk_utf8_prefix();
     test_decode_failures();
     test_checkpoint_replay();
     test_trailing_blank_lines();
