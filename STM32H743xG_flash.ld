@@ -471,6 +471,36 @@ SECTIONS
   ASSERT((__apps_sdram_end__ - __apps_sdram_start__) <= 0x800000,
         "Apps SDRAM section exceeds 8 MiB")
 
+  /* 阅读字体：启动时 Resource 按档复制并 Clean；GUI 任务只解码当前一档，CPU 独占。 */
+  .sdram_reader_resource (NOLOAD) :
+  {
+    . = ALIGN(32);
+    __external_resource_reader_14_start__ = .;
+    . += 0xC8000;
+    __external_resource_reader_14_end__ = .;
+    __external_resource_reader_16_start__ = .;
+    . += 0xF8000;
+    __external_resource_reader_16_end__ = .;
+    __external_resource_reader_18_start__ = .;
+    . += 0x130000;
+    __external_resource_reader_18_end__ = .;
+    __external_resource_reader_20_start__ = .;
+    . += 0x170000;
+    __external_resource_reader_20_end__ = .;
+  } >SDRAM
+
+  .sdram_gui_reader (NOLOAD) :
+  {
+    . = ALIGN(32);
+    __gui_reader_decode_start__ = .;
+    . += 0x180000;
+    __gui_reader_decode_end__ = .;
+  } >SDRAM
+  ASSERT((__external_resource_reader_20_end__ - __external_resource_reader_14_start__) == 0x460000,
+        "Reader font resource area size mismatch")
+  ASSERT((__gui_reader_decode_end__ - __gui_reader_decode_start__) >= 1516944,
+        "Reader font decode area too small")
+
   /* User_heap_stack section, used to check that there is enough RAM left */
   ._user_heap_stack (NOLOAD) :
   {

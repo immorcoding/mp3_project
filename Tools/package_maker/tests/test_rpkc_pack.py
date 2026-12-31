@@ -492,11 +492,18 @@ class ExtractProjectResourcesTests(unittest.TestCase):
                 )
             )
 
-            # 末项对齐后为 0x110000，部署包尾填充越过旧布局的双卷头。
-            self.assertEqual(len(package), 0x400000)
+            self.assertEqual(len(package), 0x54A000)
             self.assertEqual(package[:4], b"RPKC")
-            self.assertEqual(struct.unpack_from("<H", package, 0x14)[0], 5)
-            self.assertEqual(manifest["package_version"], 5)
+            self.assertEqual(struct.unpack_from("<H", package, 0x14)[0], 9)
+            self.assertEqual(manifest["package_version"], 6)
+            for resource_id, px in enumerate((14, 16, 18, 20), start=6):
+                entry = struct.unpack_from("<IHHQIIIIII", package, 0x40 + (resource_id - 1) * 40)
+                self.assertEqual((entry[0], entry[1], entry[3]), (resource_id, 2, 1))
+                payload = package[entry[4]:entry[4] + entry[5]]
+                self.assertEqual(payload, (FONT_DIRECTORY / f"noto_sans_cjk_sc_{px}_4bpp.bin").read_bytes())
+                self.assertEqual(payload[0x25], 4)
+                self.assertEqual(struct.unpack_from("<II", package, entry[7] + 16), (7620, px))
+                self.assertEqual(binascii.crc32(payload), entry[6])
 
             first_entry = struct.unpack_from("<IHHQIIIIII", package, 0x40)
             second_entry = struct.unpack_from("<IHHQIIIIII", package, 0x68)
@@ -534,7 +541,7 @@ class ExtractProjectResourcesTests(unittest.TestCase):
             self.assertEqual(manifest["deployment"]["mapped_address"], "0x90401000")
             self.assertEqual(
                 [resource["id"] for resource in manifest["resources"]],
-                [1, 2, 3, 4, 5],
+                [1, 2, 3, 4, 5, 6, 7, 8, 9],
             )
             self.assertEqual(
                 [resource["name"] for resource in manifest["resources"]],
@@ -544,11 +551,12 @@ class ExtractProjectResourcesTests(unittest.TestCase):
                     "ui_img_wallpaper_indigo_mist_soft_dark_png",
                     "vinyl_original_144px",
                     "noto_sans_cjk_sc_12_4bpp",
+                    *(f"noto_sans_cjk_sc_{px}_4bpp" for px in (14, 16, 18, 20)),
                 ],
             )
             self.assertEqual(
                 [resource["version"] for resource in manifest["resources"]],
-                [1, 1, 1, 1, 2],
+                [1, 1, 1, 1, 2, 1, 1, 1, 1],
             )
 
     def test_project_package_is_deterministic_and_fits_the_resource_area(self) -> None:

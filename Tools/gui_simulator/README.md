@@ -34,7 +34,7 @@ cmake --build build/gui_simulator
 | `--out-dir DIR` | 截图目录，默认当前目录 |
 | `--hidden` | 不显示窗口 |
 | `--realtime` | 脚本模式下仍按墙钟运行 |
-| `--font-unavailable` | 启动时不安装字体资源：`Service_Resource_GetFont()` 报告不可用（同板上仍是资源包 v2），GUI 记 WARN，唱盘页曲名与 Queue 曲名、歌手回退 Montserrat 12 |
+| `--font-unavailable` | 启动时不安装字体资源：`Service_Resource_GetFont()` 报告不可用（同板上仍是资源包 v2），正文四档同时不可用，选书时显示 No font，GUI 记 WARN，唱盘页曲名与 Queue 曲名、歌手回退 Montserrat 12 |
 
 示例（解锁、播放、切到 Queue 并截图）：
 
@@ -84,7 +84,7 @@ LVGL 在动画链表为空时暂停动画定时器、新动画开始时恢复，
 | `Platform/lcd`：`SetTransferCallback` / `StartWrite` | `fakes/platform_lcd_sim.c`：同步拷入 SDL 帧缓冲，随即发布 `TRANSFER_COMPLETE` |
 | `Platform/touch`：`IsAvailable` / `ReadRawPoint` | `fakes/platform_touch_sim.c`：鼠标左键或脚本触点 |
 | FreeRTOS `FreeRTOS.h` / `task.h` | `shim/` 同路径头 + `fakes/freertos_sim.c`：Tick 取模拟器时钟（`sim_clock.c`，交互时为 `SDL_GetTicks()`，脚本时为虚拟时钟），通知为计数器 |
-| 链接脚本资源区 `__external_resource_vinyl_*`、`__external_resource_font_*`、GUI 字体解码区 `__gui_font_decode_*` 与壁纸像素区；`Service/resource` 的 `Service_Resource_GetFont()` | `fakes/resource_sim.c`：asm 定义与固件同名、同大小的符号（FONT 区与解码区放 `.bss`），定义 `service_gui_view_wallpaper_pixels`，启动时拷入 `Resources/imgs/` 的唱盘与壁纸打包源，以及 `Resources/fonts/noto_sans_cjk_sc_12_4bpp.bin` 的同一份字节（构建期由 `cmake/embed_bin.cmake` 生成字节数组，不入库）；按生产头实现字体查询，`--font-unavailable` 时报告不可用。真实的 `Service/gui/font` 解码器与字体子模块照常运行；固件专用的 `gui_service_view_wallpaper_region.c` 不编译 |
+| 链接脚本资源区 `__external_resource_vinyl_*`、`__external_resource_font_*`、GUI 字体解码区 `__gui_font_decode_*` 与壁纸像素区；`Service/resource` 的 `Service_Resource_GetFont()` | `fakes/resource_sim.c`：asm 定义与固件同名、同大小的符号（FONT 区与解码区放 `.bss`），定义 `service_gui_view_wallpaper_pixels`，启动时拷入 `Resources/imgs/` 的唱盘与壁纸打包源，以及 `Resources/fonts/` 的曲名 12 px 字体，四档正文直接用同源的只读常驻字节（构建期由 `cmake/embed_bin.cmake` 生成字节数组，不入库）；按生产头实现字体查询，`--font-unavailable` 时报告不可用。真实的 `Service/gui/font` 解码器与字体子模块照常运行；固件专用的 `gui_service_view_wallpaper_region.c` 不编译 |
 | Cortex-M7 周期计数器 Adapter | `fakes/cycle_counter_sim.c`：SDL 高精度计数器，只用于字体解码耗时日志（不参与帧哈希，PC 耗时不代表板上） |
 | `lv_conf.h` | `config/sim_lv_conf.h`：包装产品配置，只关 DMA2D、`.lvgl_large_ram_array` 段与 FPS/内存浮层 |
 | 音乐前台流程：`music_foreground_step()`、`music_foreground_boot_init()`，以及前台任务的叫醒函数 `foreground_task_wake()`、读音频块池就绪数的 `audio_reader_block_*` | `fakes/music_sim.c`（#218，取代 `fakes/storage_sim.c`）：16 首固定曲目——原 10 首英文曲目（第 0–9 首，没有目录与扩展名）、5 个中文与文件名规则样本（第 10–14 首：`Music/a.b.MP3`、`Music/繁體 龍 喆 镕.mp3`、中文长名、`Music/Jay Chou 周杰伦 - 晴天.mp3`、`Music/晴天.mp3`）、最后一首超长英文名（第 15 首，需要滚动；开播后按上一首先绕到它，再依次到第 14、13…首）；超过一窗 12 条，Queue 滚到末尾时按窗口协议换窗。`E` 键切换空库；窗口行与曲名都按生产给出 {曲目显示名 `Title`, 歌手 `Artist`}（窗口行不含路径）：`music_sim_tags` 中的第 5 首（`Experience`）给出假 TIT2 `Experience (Einaudi Live)` 与 TPE1 `Ludovico Einaudi`，位置 6（`Merry Christmas Mr. Lawrence`）给出同名 TIT2 与多值 TPE1 连写的 `Ryuichi Sakamoto / David Sylvian`，第 7 首（`Kiss the Rain`）给出假 TIT2 `Kiss the Rain (Live)`、无 TPE1，位置 8 给出中文 TIT2 `晴天（2003 年演唱会现场版）` 与 TPE1 `周杰伦`，位置 9 给出 `Beyoncé® – Halo™` 与宽于 Queue 一行的西文 TPE1（不读标签字节，替代生产 `catalog_track_text_read()` 的“取到”结果），其余曲目经真实的 `catalog_display_name()` 回退文件主名、歌手为空。**经真实的 `ui_cell` 格子发布**：读 GUI 写的两个需求格，把结果写进两个结果格，结果带回所答的需求序号。**保持“一次答一个”的节奏**（窗口和曲名各一个应答者）：手上有需求时不看新需求，等够延迟后回答手上这个；答完隔一圈才取最新值；最新值和上次答过的相同就不答；启动和重新挂载时必答；每圈顺序是 假前台 → 假播放 → GUI step，所以应答落在和旧假 Storage 相同的圈上，42 个场景的帧哈希不变。窗口一次填完，不模拟生产的逐步读一行、行缓存与 `SERVICE_BUSY` 重试（GUI 侧只见整窗，二者不可区分）；不模拟打开失败、读取错误等标签侧回退与读取耗时；名称同生产：代次不符、越界或未挂载应答代次 0；脚本开关 `--name-fail`、`--name-delay`、`--window-delay`；另给假播放后端提供当前代次与曲目数 |

@@ -22,6 +22,11 @@
 #define SERVICE_RESOURCE_ID_VINYL_DISC           4UL           /* Now Playing 唱盘底图资源 ID。 */
 #define SERVICE_RESOURCE_ID_FONT                 5UL           /* 曲名 CJK 字体资源 ID；可选资源。 */
 
+#define SERVICE_RESOURCE_ID_READER_14            6UL           /* 14 px 正文字体资源 ID。 */
+#define SERVICE_RESOURCE_ID_READER_16            7UL           /* 16 px 正文字体资源 ID。 */
+#define SERVICE_RESOURCE_ID_READER_18            8UL           /* 18 px 正文字体资源 ID。 */
+#define SERVICE_RESOURCE_ID_READER_20            9UL           /* 20 px 正文字体资源 ID。 */
+
 #define SERVICE_RESOURCE_CP936_TABLE_BYTES       0x00015484UL  /* CP936 转码表载荷字节数。 */
 #define SERVICE_RESOURCE_CP936_ELEMENT_COUNT     43586UL       /* CP936 转码表元素个数。 */
 #define SERVICE_RESOURCE_WALLPAPER_BYTES         0x00038400UL  /* 默认壁纸载荷字节数。 */

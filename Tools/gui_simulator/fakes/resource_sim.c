@@ -7,7 +7,7 @@
   *          固件中 vinyl 区、壁纸区、FONT 区与 GUI 字体解码区由链接脚本在 SDRAM 预留，启动时
   *          Service/resource 从资源包拷入。模拟器用 asm 定义与固件同名的起止符号、定义壁纸像素
   *          数组，再把 Resources/imgs 的打包源数组与 Resources/fonts 的同一份字体 bin（构建期生成
-  *          的字节数组）拷入，效果等同安装完成。Service_Resource_GetFont() 按生产头返回 FONT 区
+  *          的字节数组）拷入，四档正文直接使用只读数组。Service_Resource_GetFont() 返回 FONT 区
   *          的起点与长度；“字体不可用”开关让它像资源包 v2（无 FONT 条目）一样报告不可用。
   ******************************************************************************
   */
@@ -56,6 +56,12 @@ __asm__(
     ".space 0xB8000\n"
     ".globl __gui_font_decode_end__\n"
     "__gui_font_decode_end__:\n"
+    ".balign 32\n"
+    ".globl __gui_reader_decode_start__\n"
+    "__gui_reader_decode_start__:\n"
+    ".space 0x180000\n"
+    ".globl __gui_reader_decode_end__\n"
+    "__gui_reader_decode_end__:\n"
     ".text\n");
 
 extern uint8_t __external_resource_vinyl_start__[];
@@ -64,8 +70,10 @@ extern uint8_t __external_resource_font_start__[];
 extern uint8_t __external_resource_font_end__[];
 
 /** @brief 构建期由 cmake/embed_bin.cmake 从 Resources/fonts 的字体 bin 生成。 */
-extern const uint8_t sim_font_bin[];
-extern const uint32_t sim_font_bin_size;
+extern const uint8_t sim_font_12[];
+extern const uint32_t sim_font_12_size;
+extern const uint8_t sim_font_14[], sim_font_16[], sim_font_18[], sim_font_20[];
+extern const uint32_t sim_font_14_size, sim_font_16_size, sim_font_18_size, sim_font_20_size;
 
 /** @brief 壁纸像素区；固件中对应 gui_service_view_wallpaper_region.c。 */
 uint8_t service_gui_view_wallpaper_pixels[SERVICE_GUI_VIEW_WALLPAPER_BYTES];
@@ -89,7 +97,7 @@ bool sim_resource_install(bool font_available)
 
     if ((region != SIM_RESOURCE_VINYL_SIZE) ||
         (font_region != SIM_RESOURCE_FONT_SIZE) ||
-        (sim_font_bin_size > font_region) ||
+        (sim_font_12_size > font_region) ||
         (vinyl_original_144px.data_size != region) ||
         (ui_img_wallpaper_indigo_mist_soft_dark_png.data_size != SERVICE_GUI_VIEW_WALLPAPER_BYTES))
     {
@@ -103,8 +111,8 @@ bool sim_resource_install(bool font_available)
 
     if (font_available)
     {
-        memcpy(__external_resource_font_start__, sim_font_bin, sim_font_bin_size);
-        sim_resource_font_length = sim_font_bin_size;
+        memcpy(__external_resource_font_start__, sim_font_12, sim_font_12_size);
+        sim_resource_font_length = sim_font_12_size;
     }
 
     return true;
@@ -126,5 +134,34 @@ Service_StatusTypeDef Service_Resource_GetFont(Service_ResourceFontTypeDef *font
     font->IsAvailable = (sim_resource_font_length != 0U);
     font->Data = font->IsAvailable ? __external_resource_font_start__ : NULL;
     font->Length = sim_resource_font_length;
+    return SERVICE_OK;
+}
+
+/**
+ * @brief 以与固件同源的只读常驻字节数组模拟已校验的四档 SDRAM 载荷。
+ * @param[in] pixels 阅读字号。
+ * @param[out] font 返回给 GUI 任务的载荷，未安装时为空。
+ * @return 无效参数返回 SERVICE_INVALID_PARAM，否则返回 SERVICE_OK。
+ */
+Service_StatusTypeDef Service_Resource_GetReaderFont(uint8_t pixels, Service_ResourceFontTypeDef *font)
+{
+    if (font == NULL)
+    {
+        return SERVICE_INVALID_PARAM;
+    }
+    const uint8_t *const data[] = {sim_font_14, sim_font_16, sim_font_18, sim_font_20};
+    const uint32_t lengths[] = {sim_font_14_size, sim_font_16_size, sim_font_18_size, sim_font_20_size};
+    *font = (Service_ResourceFontTypeDef){0};
+    if ((pixels < 14U) || (pixels > 20U) || ((pixels % 2U) != 0U))
+    {
+        return SERVICE_INVALID_PARAM;
+    }
+    if (sim_resource_font_length != 0U)
+    {
+        const unsigned index = (pixels - 14U) / 2U;
+        font->IsAvailable = true;
+        font->Data = data[index];
+        font->Length = lengths[index];
+    }
     return SERVICE_OK;
 }

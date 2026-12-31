@@ -2,7 +2,7 @@
 
 - 状态：已接受，已实施
 - 日期：2027-01-01
-- 相关决定：[ADR-0009](0009-w25q256-firmware-slots-and-diagnostic-reservation.md)、[ADR-0015](0015-volume-roles-and-resource-install.md)、ADR-0026
+- 相关决定：[ADR-0009](0009-w25q256-firmware-slots-and-diagnostic-reservation.md)、[ADR-0015](0015-volume-roles-and-resource-install.md)、[ADR-0026](0026-reader-font-lifetime.md)
 
 ## 取舍
 

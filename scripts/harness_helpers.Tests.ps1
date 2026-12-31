@@ -41,6 +41,10 @@ $resourceImpact = Get-HarnessImpact -ChangedPath @('Components/resource_pack/res
 Assert-HarnessSequence -Expected @('gui_font', 'resource_pack') -Actual $resourceImpact.HostModules `
     -Message '资源包变化选择资源包主机测试与编译它的字体解码主机测试'
 
+$resourceServiceImpact = Get-HarnessImpact -ChangedPath @('Service/resource/resource_service.c')
+Assert-HarnessSequence -Expected @('gui_font') -Actual $resourceServiceImpact.HostModules `
+    -Message '实际资源加载与四档 GUI 字体联测必须命中资源启动路径'
+
 $fontDecoderImpact = Get-HarnessImpact -ChangedPath @('Service/gui/font/gui_service_font_decoder.c')
 Assert-HarnessSequence -Expected @('gui_font') -Actual $fontDecoderImpact.HostModules `
     -Message '字体解码器变化必须选择 GUI 字体主机测试'
@@ -226,7 +230,7 @@ Assert-HarnessSequence -Expected @('music_catalog') -Actual $id3ReaderImpact.Hos
     -Message 'id3_reader Component 变化必须选择音乐曲库主机测试（它只经曲目文本函数被测）'
 
 $cc936Impact = Get-HarnessImpact -ChangedPath @('Middlewares/Third_Party/FatFs/src/option/cc936.c')
-Assert-HarnessSequence -Expected @('filesystem_locator', 'flash_ftl', 'music_catalog', 'package_maker') -Actual $cc936Impact.HostModules `
+Assert-HarnessSequence -Expected @('filesystem_locator', 'flash_ftl', 'gui_font', 'music_catalog', 'package_maker') -Actual $cc936Impact.HostModules `
     -Message 'CP936 表变化必须覆盖文件定位符、Flash、曲库的 GBK 查表与打包器的字表提取'
 
 $catalogConfigImpact = Get-HarnessImpact -ChangedPath @('APP/apps/music/catalog/catalog_config.h')
@@ -340,11 +344,11 @@ Assert-HarnessSequence -Expected @('playback_service', 'playback_task') -Actual 
 
 # 主机测试编译的跨层聚合头与配置头：由 check-test-paths.ps1 按真实依赖发现，路由必须与之一致。
 $serviceHeaderHostImpact = Get-HarnessImpact -ChangedPath @('Service/service.h')
-Assert-HarnessSequence -Expected @('audio_reader', 'background_task', 'books', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_canvas', 'gui_task', 'gui_theme', 'music_catalog', 'music_foreground', 'playback_service', 'playback_task', 'ui_cell', 'volume') `
+Assert-HarnessSequence -Expected @('audio_reader', 'background_task', 'books', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_canvas', 'gui_font', 'gui_task', 'gui_theme', 'music_catalog', 'music_foreground', 'playback_service', 'playback_task', 'ui_cell', 'volume') `
     -Actual $serviceHeaderHostImpact.HostModules -Message 'Service 聚合头变化必须选择所有编译它的主机测试'
 
 $platformHeaderHostImpact = Get-HarnessImpact -ChangedPath @('Platform/platform.h')
-Assert-HarnessSequence -Expected @('background_task', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_task', 'gui_theme', 'music_catalog', 'playback_service', 'resource_pack', 'touch', 'volume') `
+Assert-HarnessSequence -Expected @('background_task', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_font', 'gui_task', 'gui_theme', 'music_catalog', 'playback_service', 'resource_pack', 'touch', 'volume') `
     -Actual $platformHeaderHostImpact.HostModules -Message 'Platform 聚合头变化必须选择所有编译它的主机测试'
 
 $platformLcdHostImpact = Get-HarnessImpact -ChangedPath @('Platform/lcd/platform_lcd.h')
@@ -356,15 +360,15 @@ Assert-HarnessSequence -Expected @('playback_service') -Actual $platformAudioHos
     -Message 'Platform 音频头变化必须选择播放模块主机测试'
 
 $platformFlashHostImpact = Get-HarnessImpact -ChangedPath @('Platform/flash/platform_flash.h', 'Platform/sd/platform_sd.h')
-Assert-HarnessSequence -Expected @('background_task', 'filesystem_locator', 'flash_ftl', 'music_catalog', 'resource_pack', 'volume') -Actual $platformFlashHostImpact.HostModules `
+Assert-HarnessSequence -Expected @('background_task', 'filesystem_locator', 'flash_ftl', 'gui_font', 'music_catalog', 'resource_pack', 'volume') -Actual $platformFlashHostImpact.HostModules `
     -Message 'Platform Flash/SD 头变化必须选择资源包分区测试、FTL 与后台任务（钩子读 FTL 诊断）、音乐曲库（扫描失败诊断读 SD 状态，#225）、卷任务（挂载失败日志读 SD 状态，#225）主机测试'
 
 $dcacheConfigHostImpact = Get-HarnessImpact -ChangedPath @('Adapters/cortex/cache/cortex_m7_dcache_adapter_config.h')
-Assert-HarnessSequence -Expected @('background_task', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_task', 'gui_theme', 'music_catalog', 'playback_service', 'resource_pack', 'touch', 'volume') `
+Assert-HarnessSequence -Expected @('background_task', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_font', 'gui_task', 'gui_theme', 'music_catalog', 'playback_service', 'resource_pack', 'touch', 'volume') `
     -Actual $dcacheConfigHostImpact.HostModules -Message 'DCache 配置头变化必须选择所有编译它的主机测试'
 
 $logHeaderHostImpact = Get-HarnessImpact -ChangedPath @('Service/log/log_service.h', 'Service/log/log_service_config.h', 'APP/app_config.h')
-Assert-HarnessSequence -Expected @('background_task', 'books', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'music_catalog', 'music_foreground', 'ui_cell', 'volume') -Actual $logHeaderHostImpact.HostModules `
+Assert-HarnessSequence -Expected @('background_task', 'books', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_font', 'music_catalog', 'music_foreground', 'ui_cell', 'volume') -Actual $logHeaderHostImpact.HostModules `
     -Message 'Service Log 头与 APP 配置头变化必须选择 FTL 主机测试'
 
 $fatfsPatchImpact = Get-HarnessImpact -ChangedPath @('patches/fatfs/0001-open-by-dirent.patch')

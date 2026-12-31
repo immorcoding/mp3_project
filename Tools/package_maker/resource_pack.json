@@ -5,7 +5,7 @@
   "metadata_alignment": 4,
   "vendor_id": 1,
   "product_id": 1,
-  "package_version": 5,
+  "package_version": 6,
   "scanned_image_first_id": 3,
   "maximum_pack_size": "0x007FE000",
   "deployment": {
@@ -47,6 +47,54 @@
       "type": "FONT",
       "version": 2,
       "source": "Resources/fonts/noto_sans_cjk_sc_12_4bpp.bin",
+      "metadata": {
+        "version": 1,
+        "font_format": "LV_FONT_CONV_BIN",
+        "codepoint_encoding": "UNICODE"
+      }
+    },
+    {
+      "id": 6,
+      "name": "noto_sans_cjk_sc_14_4bpp",
+      "type": "FONT",
+      "version": 1,
+      "source": "Resources/fonts/noto_sans_cjk_sc_14_4bpp.bin",
+      "metadata": {
+        "version": 1,
+        "font_format": "LV_FONT_CONV_BIN",
+        "codepoint_encoding": "UNICODE"
+      }
+    },
+    {
+      "id": 7,
+      "name": "noto_sans_cjk_sc_16_4bpp",
+      "type": "FONT",
+      "version": 1,
+      "source": "Resources/fonts/noto_sans_cjk_sc_16_4bpp.bin",
+      "metadata": {
+        "version": 1,
+        "font_format": "LV_FONT_CONV_BIN",
+        "codepoint_encoding": "UNICODE"
+      }
+    },
+    {
+      "id": 8,
+      "name": "noto_sans_cjk_sc_18_4bpp",
+      "type": "FONT",
+      "version": 1,
+      "source": "Resources/fonts/noto_sans_cjk_sc_18_4bpp.bin",
+      "metadata": {
+        "version": 1,
+        "font_format": "LV_FONT_CONV_BIN",
+        "codepoint_encoding": "UNICODE"
+      }
+    },
+    {
+      "id": 9,
+      "name": "noto_sans_cjk_sc_20_4bpp",
+      "type": "FONT",
+      "version": 1,
+      "source": "Resources/fonts/noto_sans_cjk_sc_20_4bpp.bin",
       "metadata": {
         "version": 1,
         "font_format": "LV_FONT_CONV_BIN",
