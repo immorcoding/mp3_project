@@ -177,7 +177,17 @@
                 '^Tests/gui_font/'
                 '^Middlewares/Third_Party/LVGL/'
                 '^Tools/gui_simulator/config/sim_lv_conf\.h$'
-                '^Tools/package_maker/(lv_font_bin|rpkc_pack)\.py$'
+                '^Tools/package_maker/'
+                '^Resources/imgs/'
+                '^Middlewares/Third_Party/FatFs/src/option/cc936\.c$'
+                '^Service/resource/'
+                '^Service/log/log_service(?:_config)?\.h$'
+                '^Service/service\.h$'
+                '^Components/log/log\.h$'
+                '^Platform/flash/platform_flash\.h$'
+                '^Platform/platform\.h$'
+                '^Adapters/cortex/cache/cortex_m7_dcache_adapter(?:_config)?\.h$'
+                '^Adapters/cortex/cycle_counter/cortex_m7_cycle_counter_adapter\.h$'
             )
         }
         @{
