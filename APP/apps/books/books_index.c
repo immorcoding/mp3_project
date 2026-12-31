@@ -145,6 +145,12 @@ static Service_StatusTypeDef read_chunk(const char *path)
             return status;
         }
     }
+    /* 打开可能在卷闸上等过换卡。即使得到了有效令牌，也不能沿用旧书长度去读新卡。 */
+    Volume_StatusTypeDef sd = volume_status(VOLUME_ID_SD);
+    if (!sd.Mounted || (sd.Sequence != stream.Job.Volume))
+    {
+        return SERVICE_NOT_READY;
+    }
     uint64_t remaining = stream.Job.Size - stream.Position;
     uint32_t count = remaining < sizeof(block.Bytes) ? (uint32_t)remaining : sizeof(block.Bytes);
     Service_StatusTypeDef status = Service_Filesystem_ReadFile(stream.File, block.Bytes, count, &block.Length);

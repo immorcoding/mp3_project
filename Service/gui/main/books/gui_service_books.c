@@ -141,7 +141,15 @@ Service_StatusTypeDef Service_GUI_BooksApply(const Service_GUI_BookTypeDef *item
     {
         if (lv_obj_has_state(books->cover[i], LV_STATE_PRESSED))
         {
-            lv_indev_reset(NULL, books->cover[i]);
+            /* 仅重置命中会让仍按着的手指在下次采样时重新按下新封面。 */
+            lv_indev_t *indev = NULL;
+            while ((indev = lv_indev_get_next(indev)) != NULL)
+            {
+                if (lv_indev_get_type(indev) == LV_INDEV_TYPE_POINTER)
+                {
+                    lv_indev_wait_release(indev);
+                }
+            }
         }
         lv_obj_clear_state(books->cover[i], LV_STATE_CHECKED | LV_STATE_PRESSED);
         lv_obj_clear_state(books->caption[i], LV_STATE_CHECKED);

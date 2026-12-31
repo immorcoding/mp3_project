@@ -93,6 +93,17 @@ static void books_skip_blank_lines(Books_ResultTypeDef *result)
 }
 
 /**
+ * @brief 检查文件调用期间是否换卡、返回书架或改选。只读无锁状态，不占用格子。
+ * @return 仍可继续当前操作时为真。
+ */
+static bool books_request_current(void)
+{
+    Volume_StatusTypeDef sd = volume_status(VOLUME_ID_SD);
+    return sd.Mounted && (sd.Sequence == reader.Selection.VolumeSequence) &&
+           !ui_cell_changed(&books_selection_cell, reader.Seen);
+}
+
+/**
  * @brief 前台只打开 SD 文件，短读时保留当前进度。一个步骤最多读一次。
  * @return 成功或文件错误，读到部分字节时调用者下一步继续。
  */
@@ -108,6 +119,11 @@ static Service_StatusTypeDef books_read(void)
             return status;
         }
     }
+    /* 按路径打开在卷闸上等过换卡时，会拿到新卷的有效令牌。此时只能关，不能继续定位或读。 */
+    if (!books_request_current())
+    {
+        return SERVICE_NOT_READY;
+    }
     if ((result->Length == 0U) && (result->Offset != reader.Position))
     {
         Service_StatusTypeDef status = Service_Filesystem_SeekFile(reader.File, result->Offset);
@@ -116,6 +132,10 @@ static Service_StatusTypeDef books_read(void)
             return status;
         }
         reader.Position = result->Offset;
+        if (!books_request_current())
+        {
+            return SERVICE_NOT_READY;
+        }
     }
     if (result->Size == 0U)
     {
@@ -123,6 +143,10 @@ static Service_StatusTypeDef books_read(void)
         if ((status != SERVICE_OK) || (result->Size == 0U))
         {
             return status;
+        }
+        if (!books_request_current())
+        {
+            return SERVICE_NOT_READY;
         }
     }
     if (result->Offset >= result->Size)

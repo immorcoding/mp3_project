@@ -13,13 +13,14 @@
 #include <stdio.h>
 #include <string.h>
 
-/** @brief 遍历状态由后台任务独占，步骤间只有 READ 和 CLOSE 持有目录。 */
+/** @brief 后台任务独占。READ、CLOSE 和已报告故障的 RELEASE 仍持有目录。 */
 typedef enum
 {
     BOOKS_IDLE,
     BOOKS_OPEN,
     BOOKS_READ,
-    BOOKS_CLOSE
+    BOOKS_CLOSE,
+    BOOKS_RELEASE
 } Books_PhaseTypeDef;
 
 typedef struct
@@ -174,19 +175,20 @@ uint32_t books_background_step(void)
     Volume_StatusTypeDef sd = volume_status(VOLUME_ID_SD);
     Service_StatusTypeDef status;
     books_index_step(sd.Mounted ? sd.Sequence : 0U);
-    if (scan.Shelf.VolumeSequence != sd.Sequence)
+    bool changed = scan.Shelf.VolumeSequence != sd.Sequence;
+    if ((scan.Phase == BOOKS_RELEASE) || (changed && ((scan.Phase == BOOKS_READ) || (scan.Phase == BOOKS_CLOSE))))
     {
         /* 旧的 Open 可能在闸上等过换卡，实际拿到了新卷的句柄，也须关闭后再开始。 */
-        if ((scan.Phase == BOOKS_READ) || (scan.Phase == BOOKS_CLOSE))
+        status = Service_Filesystem_CloseDirectory(scan.Directory);
+        if ((status != SERVICE_OK) && (status != SERVICE_INVALID_HANDLE))
         {
-            status = Service_Filesystem_CloseDirectory(scan.Directory);
-            if (status == SERVICE_BUSY)
-            {
-                return BOOKS_BUSY_RETRY_MS;
-            }
-            scan.Phase = BOOKS_IDLE;
-            return 0U;
+            return BOOKS_BUSY_RETRY_MS;
         }
+        scan.Phase = BOOKS_IDLE;
+        return 0U;
+    }
+    if (changed)
+    {
         memset(&scan.Shelf, 0, sizeof(scan.Shelf));
         scan.Shelf.VolumeSequence = sd.Sequence;
         scan.PendingCount = 0U;
@@ -242,6 +244,13 @@ uint32_t books_background_step(void)
             status = Service_Filesystem_CloseDirectory(scan.Directory);
             if (status == SERVICE_BUSY)
             {
+                return BOOKS_BUSY_RETRY_MS;
+            }
+            if ((status != SERVICE_OK) && (status != SERVICE_INVALID_HANDLE))
+            {
+                /* 关闭失败时 Filesystem 仍保留槽位。先报告一次错误，再单独重试释放。 */
+                (void)books_finish(BOOKS_READ_ERROR);
+                scan.Phase = BOOKS_RELEASE;
                 return BOOKS_BUSY_RETRY_MS;
             }
             if ((status != SERVICE_OK) || (scan.Shelf.State == BOOKS_READ_ERROR))
