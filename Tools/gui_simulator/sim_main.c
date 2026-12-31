@@ -7,9 +7,9 @@
   *          循环结构与 APP/tasks/gui/gui_task.c 一致：ConsumeInput -> 遍历真实的
   *          APP/apps/app_table.c 调用各应用的 gui_step -> Service_GUI_Process()；启动时同样先调各应用的
   *          boot_init（格子等内存准备），再在 Service_GUI_Init() 之后调 gui_init。
-  *          应用是真实的 APP 音乐分区、真实的 ui_cell 与格子定义；只有音乐前台流程由
+  *          应用使用真实 Books 前后台、GUI 分区和 ui_cell；音乐前台流程由
   *          fakes/music_sim.c 代替（注册表里的 foreground_step 与 boot_init），播放合同由 fakes/playback_sim.c 代替，
-  *          两者每圈先于各应用的 gui_step 推进一次：前台替身 -> 假播放 -> GUI step。
+  *          每圈在 GUI 之前推进注册表的后台与前台步骤，再推进假播放。
   *
   *          键盘：T 切换 Default/Solid 主题；C 拔卡/重新挂载（代次 +1，拔卡时假
   *          后端按拔卡停止，当圈发代次 0 的空窗）；G 模拟重扫（代次 +1，不重发窗口，
@@ -36,6 +36,7 @@
 #include "fakes/playback_sim.h"
 #include "fakes/resource_sim.h"
 #include "fakes/music_sim.h"
+#include "fakes/books_sim.h"
 #include "sim_clock.h"
 #include "sim_display.h"
 #include "sim_script.h"
@@ -51,10 +52,16 @@ static uint8_t sim_theme = SERVICE_GUI_THEME_STARTUP;
  */
 static void sim_handle_key(char key)
 {
+    if ((key >= '0') && (key <= '6'))
+    {
+        books_sim_card((unsigned)(key - '0'));
+        return;
+    }
     if ((key == 'c') || (key == 'C'))
     {
         /* 拔卡/重新挂载：假前台当圈发代次 0 的空窗，真实音乐分区当圈 CLEAR，重新挂载后隔一圈按最新需求发窗；
            拔卡时假后端同时按 K5 停止，三态、唱盘与时间由快照驱动。 */
+        books_sim_toggle_mount();
         if (!music_sim_toggle_mount())
         {
             playback_sim_card_removed();
@@ -263,6 +270,10 @@ int main(int argc, char *argv[])
 
         for (size_t i = 0U; i < app_table_count; i++)
         {
+            if (app_table[i].background_step != NULL)
+            {
+                (void)app_table[i].background_step();
+            }
             if (app_table[i].foreground_step != NULL)
             {
                 (void)app_table[i].foreground_step();

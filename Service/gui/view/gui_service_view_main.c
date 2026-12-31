@@ -179,6 +179,7 @@ void service_gui_view_main_create(Service_GUI_ViewTypeDef *view, const lv_img_ds
     lv_obj_set_style_pad_ver(view->main.music_page, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
     service_gui_view_music_create(view, view->main.music_page);
     view->main.books_page = service_gui_view_main_create_page(container, lv_pct(200));
+    service_gui_view_books_create(view, view->main.books_page);
     view->main.settings_page = service_gui_view_main_create_page(container, lv_pct(0));
 
     dots = service_gui_view_main_create_box(screen, lv_pct(100), lv_pct(10));

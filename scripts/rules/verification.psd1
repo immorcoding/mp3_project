@@ -15,6 +15,7 @@
         'ui_cell'
         'foreground_task'
         'music_foreground'
+        'books'
         'volume'
         'background_task'
         'playback_service'
@@ -269,6 +270,22 @@
             )
         }
         @{
+            Name = 'books'
+            PathPatterns = @(
+                '^APP/apps/books/'
+                '^APP/ui_cell/'
+                '^APP/tasks/(?:foreground/foreground|background/background)_task(?:_config)?\.h$'
+                '^APP/tasks/volume/volume_event\.h$'
+                '^Service/filesystem/filesystem_(?:directory|file|types)\.h$'
+                '^Service/service\.h$'
+                '^Service/log/log_service(?:_config)?\.h$'
+                '^Adapters/cortex/cycle_counter/cortex_m7_cycle_counter_adapter\.h$'
+                '^Tests/stubs/freertos/'
+                '^Tests/stubs/lock_env/'
+                '^Tests/books/'
+            )
+        }
+        @{
             # 音乐前台流程（#218）：覆盖、已读的行不重读、缓存命中不读文件、凑齐才发布、代次变化发空窗、失败不缓存、发布后重新发窗；
             # 真实的前台流程、行缓存、格子定义、ui_cell、显示延迟汇总和翻页钩子；曲库读者、曲目文本读取、读标签诊断、卷边沿、块池就绪数和
             # 前台叫醒函数在测试里用假实现，只依赖它们的公开头。窗口与曲名的真实并发、与音频读取争 SD 锁靠板级验收。
@@ -395,6 +412,10 @@
     # 命中后 CHANGED 额外运行 Tools/gui_simulator/run-scenarios.ps1（界面像素回归）；
     # 与主机模块测试的选择互不影响。
     GuiScenarioPathPatterns = @(
+        '^APP/apps/books/'
+        '^APP/tasks/volume/volume_event\.h$'
+        '^APP/tasks/background/background_task\.h$'
+        '^Service/filesystem/filesystem_(?:directory|file)\.h$'
         '^Service/gui/'
         '^Tools/gui_simulator/'
         '^Resources/imgs/'

@@ -74,6 +74,8 @@ file(GLOB RESOURCE_PACK_SOURCES CONFIGURE_DEPENDS
 # fakes/log_sim.c 提供。sim_main.c 和产品 gui_task.c 一样遍历 app_table。
 file(GLOB APP_GUI_MUSIC_SOURCES CONFIGURE_DEPENDS
     "${REPO_ROOT}/APP/apps/app_table.c"
+    "${REPO_ROOT}/APP/apps/books/*.c"
+    "${REPO_ROOT}/APP/apps/books/gui/*.c"
     "${REPO_ROOT}/APP/apps/music/gui/*.c"
 )
 # 假音乐前台流程的曲目显示名经真实的提取纯函数产生（与前台流程同一实现）；格子定义、`ui_cell`（含持锁统计）、
@@ -116,6 +118,7 @@ add_executable(gui_simulator
     fakes/platform_touch_sim.c
     fakes/freertos_sim.c
     fakes/resource_sim.c
+    fakes/books_sim.c
     fakes/music_sim.c
     fakes/playback_sim.c
     fakes/log_sim.c

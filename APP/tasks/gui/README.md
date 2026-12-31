@@ -2,7 +2,7 @@
 
 GUI Task 是 LVGL 的唯一执行上下文。它初始化 GUI Service，随后遍历应用注册表 `APP/apps/app_table.c`：对每个应用调用一次 `gui_init`，之后每圈 Consume 一次输入、对每个应用调用 `gui_step`、再 `Service_GUI_Process()`，最后按 `Process()` 的返回值 `vTaskDelay`；注册表里的空字段跳过。SPI DMA 刷新期间的等待由 GUI Service 的 wait callback 完成。本目录不创建界面对象；界面由 `Service/gui/view/` 手写。
 
-`gui_task.c` 不包含任何应用头，只包含 `APP/apps/app_table.h`。音乐播放器在 `APP/apps/music/gui/`（[README](../../apps/music/gui/README.md)）：窗口与曲名的最新需求写入、前台结果读取、播放命令与播放快照的归约都在该分区内（GUI 不等文件、不查询卷状态，经 `ui_cell` 的格子与前台任务交接，见 [前台任务](../foreground/README.md)）；GUI 不读写播放游标、不持 playing 真值。Books / Settings 以后在注册表里各加一行，不要把它们的 `switch` 写回任务主循环；接入约定见 [APP/apps](../../apps/README.md)。
+`gui_task.c` 不包含任何应用头，只包含 `APP/apps/app_table.h`。音乐播放器在 `APP/apps/music/gui/`（[README](../../apps/music/gui/README.md)）：窗口与曲名的最新需求写入、前台结果读取、播放命令与播放快照的归约都在该分区内（GUI 不等文件、不查询卷状态，经 `ui_cell` 的格子与前台任务交接，见 [前台任务](../foreground/README.md)）；GUI 不读写播放游标、不持 playing 真值。[Books](../../apps/books/README.md) 已在注册表接入，Settings 以后也加一行，不要把它们的 `switch` 写回任务主循环；接入约定见 [APP/apps](../../apps/README.md)。
 
 ## 公开 Interface
 
