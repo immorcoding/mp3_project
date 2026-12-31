@@ -8,7 +8,7 @@
 - **角色**：`Accent`（进度、当前行、Tab 选中、电池填充）、`Ink`（主文字、浅轮廓、图标）、
   `Muted`（非活动轨道）、`Wash`（按钮、Queue 行等薄填充）、`Ground`（无壁纸外观的页底）。
 - **共享 style**：每个（颜色属性 × 角色）一个只含一项颜色的 `lv_style_t`，属性为 text、bg、
-  border、outline、arc，共 5 × 5 个。`view/` 与 Queue 行用 `service_gui_theme_style_add()`
+  border、outline、arc，共 5 × 9 个。阅读的 Paper、Print、Panel、Link 角色表示纸色、文字、菜单和操作，独立于系统外观。`view/` 与 Queue 行用 `service_gui_theme_style_add()`
   按角色挂到对象的 part/state 上；Opa、宽度等其他属性仍写在对象上。
 - **书籍封面**由文件名独立选定 12 套插画配色之一。每套共享一份纸面与文字样式，另有日轮、中景、剪影三种画色。更换外观时仅书架的系统控件换色。
 - **切外观**：只刷新这些 style 的颜色并 `lv_obj_report_style_change(NULL)`，不扫对象改 style；

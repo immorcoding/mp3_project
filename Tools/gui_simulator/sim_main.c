@@ -52,7 +52,7 @@ static uint8_t sim_theme = SERVICE_GUI_THEME_STARTUP;
  */
 static void sim_handle_key(char key)
 {
-    if ((key >= '0') && (key <= '8'))
+    if ((key >= '0') && (key <= '9'))
     {
         books_sim_card((unsigned)(key - '0'));
         return;

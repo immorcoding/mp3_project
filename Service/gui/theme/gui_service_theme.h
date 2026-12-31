@@ -26,6 +26,10 @@ typedef enum
     SERVICE_GUI_THEME_MUTED,        /**< 非活动轨道等低对比元素。 */
     SERVICE_GUI_THEME_WASH,         /**< 按钮、Queue 行等薄填充；Opa 写在对象上。 */
     SERVICE_GUI_THEME_GROUND,       /**< 纯色页底（无壁纸外观）。 */
+    SERVICE_GUI_THEME_PAPER,        /**< 阅读背景。 */
+    SERVICE_GUI_THEME_PRINT,        /**< 阅读文字。 */
+    SERVICE_GUI_THEME_PANEL,        /**< 阅读导航和菜单。 */
+    SERVICE_GUI_THEME_LINK,         /**< 阅读操作。 */
     SERVICE_GUI_THEME_ROLE_COUNT    /**< 角色数量，不是角色。 */
 } Service_GUI_ThemeRoleTypeDef;
 

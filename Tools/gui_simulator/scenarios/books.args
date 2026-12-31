@@ -3,10 +3,12 @@
 --tap 7200:120,260
 --drag 7500:200,160:30,160:200
 --shot 8200:shelf
---tap 8300:45,88
---shot 8500:select_a
---tap 8600:120,88
---shot 8800:select_b
+--tap 8250:45,88
+--shot 8400:select_a
+--tap 8410:120,150
+--tap 8540:28,36
+--tap 8670:120,88
+--shot 8840:select_b
 --key 8900:3
 --shot 8950:scanning
 --shot 9300:full

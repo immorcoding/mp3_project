@@ -105,6 +105,14 @@ uint32_t service_gui_theme_role_color(Service_GUI_ThemeRoleTypeDef role)
         return palette->wash;
     case SERVICE_GUI_THEME_GROUND:
         return palette->ground;
+    case SERVICE_GUI_THEME_PAPER:
+        return SERVICE_GUI_THEME_READER_PAPER;
+    case SERVICE_GUI_THEME_PRINT:
+        return SERVICE_GUI_THEME_READER_TEXT;
+    case SERVICE_GUI_THEME_PANEL:
+        return SERVICE_GUI_THEME_READER_PANEL;
+    case SERVICE_GUI_THEME_LINK:
+        return SERVICE_GUI_THEME_READER_LINK;
     default:
         return 0U;
     }

@@ -1,57 +1,207 @@
 /**
  * @file books_foreground.c
- * @brief 前台核对最新选书的完整相对路径，只在同次挂载期间回答。
+ * @brief 从选中书籍读取有界原文块。文件令牌始终由前台任务持有。
  */
 #include "APP/apps/books/books_app.h"
 #include "APP/tasks/foreground/foreground_task.h"
 #include "APP/tasks/volume/volume_event.h"
 #include "Service/filesystem/filesystem_file.h"
+#include "Service/log/log_service.h"
 
+#include <stdio.h>
 #include <string.h>
 
-static Books_SelectionTypeDef selection __attribute__((section(BOOKS_DATA_SECTION)));
-static uint32_t seen;
+typedef struct
+{
+    Books_SelectionTypeDef Selection;
+    Books_ResultTypeDef Result;
+    Service_Filesystem_FileHandleTypeDef File;
+    uint32_t Seen;
+    TickType_t Started;
+    bool Closing;
+} Books_ReadTypeDef;
+
+static Books_ReadTypeDef reader __attribute__((section(BOOKS_DATA_SECTION)));
 
 /**
  * @brief Boot 清空 NOLOAD 中的待处理需求，空路径表示未选书。
  */
 void books_foreground_init(void)
 {
-    memset(&selection, 0, sizeof(selection));
-    seen = 0U;
+    memset(&reader, 0, sizeof(reader));
 }
 
 /**
- * @brief 前台任务非阻塞取出最新选择，最多同步查询一次 SD 文件属性。重试期间也优先新选择。
- * @return 需求格暂忙返回 1 ms，目录访问忙返回重试间隔，完成或旧卷返回等待通知。
+ * @brief 前台释放当前令牌。仅成功或槽已失效时丢弃令牌，失败留给下一步重试。
+ * @return 本次清理是否已完成。
+ */
+static bool books_close(void)
+{
+    if (reader.File.Token != 0U)
+    {
+        Service_StatusTypeDef status = Service_Filesystem_CloseFile(reader.File);
+        if ((status != SERVICE_OK) && (status != SERVICE_INVALID_HANDLE))
+        {
+            return false;
+        }
+        reader.File.Token = 0U;
+    }
+    return true;
+}
+
+/**
+ * @brief 从书首去掉连续空行，避免前几块全是换行时把正文误当作空书。正文行首缩进保留。
+ * @param[in,out] result 仅在原文块满或文件结束时移动有效字节，Offset 始终指向原文件。
+ */
+static void books_skip_blank_lines(Books_ResultTypeDef *result)
+{
+    uint32_t skip = 0U;
+    uint32_t pos = ((result->Offset == 0U) && (result->Length >= 3U) &&
+                    (memcmp(result->Bytes, "\xef\xbb\xbf", 3U) == 0)) ? 3U : 0U;
+    while (pos < result->Length)
+    {
+        uint8_t c = result->Bytes[pos];
+        if ((c == '\r') || (c == '\n'))
+        {
+            skip = pos + 1U;
+        }
+        else if ((c != ' ') && (c != '\t'))
+        {
+            break;
+        }
+        ++pos;
+    }
+    if (pos == result->Length)
+    {
+        skip = pos;
+    }
+    if (skip != 0U)
+    {
+        result->Offset += skip;
+        result->Length -= skip;
+        memmove(result->Bytes, result->Bytes + skip, result->Length);
+    }
+}
+
+/**
+ * @brief 前台只打开 SD 文件，短读时保留当前进度。一个步骤最多读一次。
+ * @return 成功或文件错误，读到部分字节时调用者下一步继续。
+ */
+static Service_StatusTypeDef books_read(void)
+{
+    Books_ResultTypeDef *result = &reader.Result;
+    if (reader.File.Token == 0U)
+    {
+        Service_StatusTypeDef status = Service_Filesystem_OpenFile(SERVICE_FILESYSTEM_VOLUME_SD,
+            reader.Selection.Path, SERVICE_FILESYSTEM_FILE_MODE_READ, &reader.File);
+        if (status != SERVICE_OK)
+        {
+            return status;
+        }
+    }
+    if (result->Size == 0U)
+    {
+        Service_StatusTypeDef status = Service_Filesystem_GetFileSize(reader.File, &result->Size);
+        if ((status != SERVICE_OK) || (result->Size == 0U))
+        {
+            return status;
+        }
+    }
+    uint64_t remaining = result->Size - result->Offset;
+    uint32_t limit = remaining < BOOKS_BLOCK_BYTES ? (uint32_t)remaining : BOOKS_BLOCK_BYTES;
+    uint32_t count;
+    Service_StatusTypeDef status = Service_Filesystem_ReadFile(reader.File, result->Bytes + result->Length,
+                                                             limit - result->Length, &count);
+    if (status == SERVICE_OK)
+    {
+        if (count == 0U)
+        {
+            return SERVICE_ERROR;
+        }
+        result->Length += count;
+        if (result->Length == limit)
+        {
+            books_skip_blank_lines(result);
+        }
+    }
+    return status;
+}
+
+/**
+ * @brief 前台不等格子。换书或取消时先清理旧文件，读取和关闭后再核对挂载与最新需求。
+ * @return 格子暂忙返回 1 ms，文件忙或关闭失败延后重试，有后续短读立即再调，空闲等通知。
  */
 uint32_t books_foreground_step(void)
 {
-    if (!ui_cell_read_if_changed(&books_selection_cell, &selection, &seen) &&
-        ui_cell_changed(&books_selection_cell, seen))
+    Books_SelectionTypeDef *selection = &reader.Selection;
+    Books_ResultTypeDef *result = &reader.Result;
+    if (ui_cell_changed(&books_selection_cell, reader.Seen))
     {
-        return 1U;
+        if (reader.File.Token != 0U)
+        {
+            /* 本步已处理旧令牌，新书留给下一步，期间仍可由更新需求覆盖。 */
+            return books_close() ? 0U : BOOKS_BUSY_RETRY_MS;
+        }
+        if (!ui_cell_read_if_changed(&books_selection_cell, selection, &reader.Seen))
+        {
+            return 1U;
+        }
+        reader.Started = xTaskGetTickCount();
+        memset(result, 0, sizeof(*result));
+        result->VolumeSequence = selection->VolumeSequence;
+        result->Serial = selection->Serial;
+        reader.Closing = false;
     }
-
-    Volume_StatusTypeDef sd = volume_status(VOLUME_ID_SD);
-    if (!sd.Mounted || (sd.Sequence != selection.VolumeSequence) || (selection.Path[0] == 0))
+    if (selection->Path[0] == 0)
     {
-        selection.Path[0] = 0;
         return FOREGROUND_WAIT_FOREVER;
     }
-
-    Service_Filesystem_FileInfoTypeDef info;
-    Service_StatusTypeDef status = Service_Filesystem_GetFileInfo(SERVICE_FILESYSTEM_VOLUME_SD,
-                                                                  selection.Path, &info);
-    if (status == SERVICE_BUSY)
+    Volume_StatusTypeDef sd = volume_status(VOLUME_ID_SD);
+    if (!sd.Mounted || (sd.Sequence != selection->VolumeSequence))
+    {
+        if (!books_close())
+        {
+            return BOOKS_BUSY_RETRY_MS;
+        }
+        selection->Path[0] = 0;
+        return FOREGROUND_WAIT_FOREVER;
+    }
+    if (!reader.Closing)
+    {
+        Service_StatusTypeDef status = books_read();
+        if (status == SERVICE_BUSY)
+        {
+            return BOOKS_BUSY_RETRY_MS;
+        }
+        if ((status == SERVICE_OK) && (result->Offset + result->Length < result->Size) &&
+            (result->Length < BOOKS_BLOCK_BYTES))
+        {
+            return 0U;
+        }
+        result->Available = status == SERVICE_OK;
+        reader.Closing = true;
+    }
+    if (!books_close())
     {
         return BOOKS_BUSY_RETRY_MS;
     }
-    selection.Path[0] = 0;
+    selection->Path[0] = 0;
+    if (ui_cell_changed(&books_selection_cell, reader.Seen))
+    {
+        return 0U;
+    }
     if (volume_status(VOLUME_ID_SD).Sequence == sd.Sequence)
     {
-        Books_ResultTypeDef result = {sd.Sequence, selection.Serial, (status == SERVICE_OK) && !info.IsDirectory};
-        ui_cell_write(&books_result_cell, &result);
+        ui_cell_write(&books_result_cell, result);
+        if (result->Available)
+        {
+            /* 只在成功发布首块后汇总一次，计入短读、槽位等待和清理，不含绘制。 */
+            char line[64];
+            (void)snprintf(line, sizeof(line), "Open bytes=%lu ms=%lu",
+                           (unsigned long)(result->Offset + result->Length),
+                           (unsigned long)(xTaskGetTickCount() - reader.Started));
+            (void)Service_Log_Post(SERVICE_LOG_LEVEL_INFO, "BOOKS", line);
+        }
     }
     return FOREGROUND_WAIT_FOREVER;
 }

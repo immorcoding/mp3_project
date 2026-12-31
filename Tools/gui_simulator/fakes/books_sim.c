@@ -17,7 +17,7 @@ static char parent[256];
 
 /**
  * @brief 模拟两次步骤之间快速换卡，卷序号跳二。
- * @param[in] fixture 0 空，1 单本，2 混合，3 满架，4 超限，5 缺目录，6 读取失败，7 相似长名，8 路径上限满架。
+ * @param[in] fixture 0 空，1 单本，2 混合，3 满架，4 超限，5 缺目录，6 读取失败，7 相似长名，8 路径上限满架，9 阅读故障与恢复。
  */
 void books_sim_card(unsigned fixture)
 {
@@ -95,6 +95,11 @@ Service_StatusTypeDef Service_Filesystem_ReadDirectory(Service_Filesystem_Direct
     {
         strcpy(entry->Name, "潮汐来信.TxT");
     }
+    if ((sample == 9U) && (i < 4U))
+    {
+        static const char *const problems[] = {"Broken.txt", "Empty.txt", "Slow.txt", "Valid.txt"};
+        strcpy(entry->Name, problems[i]);
+    }
     if ((sample == 7U) && (i < 2U))
     {
         strcpy(entry->Name, (i == 0U) ? "山海之间那些没有寄出去的信 上卷.txt" :
@@ -142,18 +147,113 @@ Service_StatusTypeDef Service_Filesystem_CloseDirectory(Service_Filesystem_Direc
     return (directory.Token == card.Sequence) ? SERVICE_OK : SERVICE_INVALID_HANDLE;
 }
 
+static const char east[] = "\xef\xbb\xbf"
+    "东港的清晨，雾还没有散。\r\n"
+    "一只白色小船从桥下经过，水面上碎成一片的灯光跟着小船，慢慢向远处漂去。\r\n"
+    "岸边的邮局刚刚开门。小满把一封信放到柜台上，又从口袋里取出一枚蓝色的邮票。\r\n"
+    "“今天的船几点走？”\r\n"
+    "老人指了指窗外。白船已经靠岸，船头正对着远山的缺口。\r\n"
+    "河岸边的柳树又绿了。河对岸传来两声短短的汽笛。";
+static const char west[] = "西港来信\nThe last ferry leaves at six.\n\n"
+                           "我把那张旧船票夹在书里。票的背面有一个字：龍。\n\n六点，渡口见。";
+static const char *file_text;
+static uint32_t position;
+static unsigned delay;
+
 /**
- * @brief 记录选书实际请求的路径，两个 Harbor.txt 的父目录必须不同。
+ * @brief 书籍按完整路径使用不同字节流。故障卡分别提供打开失败、空书和慢读。
  * @param[in] volume 目标卷。
  * @param[in] path 请求的完整相对路径。
- * @param[out] info 存在的普通文件。
- * @return 已挂载为成功，其他情况为未就绪。
+ * @param[in] mode 只读模式。
+ * @param[out] file 本次挂载有效的文件令牌。
+ * @return 正常打开、卡失效或文件无法打开。
  */
-Service_StatusTypeDef Service_Filesystem_GetFileInfo(Service_Filesystem_VolumeTypeDef volume,
-                                                     const char *path,
-                                                     Service_Filesystem_FileInfoTypeDef *info)
+Service_StatusTypeDef Service_Filesystem_OpenFile(Service_Filesystem_VolumeTypeDef volume,
+                                                  const char *path, Service_Filesystem_FileModeTypeDef mode,
+                                                  Service_Filesystem_FileHandleTypeDef *file)
 {
     printf("[books] select %s\n", path);
-    memset(info, 0, sizeof(*info));
-    return ((volume == SERVICE_FILESYSTEM_VOLUME_SD) && card.Mounted) ? SERVICE_OK : SERVICE_NOT_READY;
+    if ((volume != SERVICE_FILESYSTEM_VOLUME_SD) || !card.Mounted || (mode != SERVICE_FILESYSTEM_FILE_MODE_READ))
+    {
+        return SERVICE_NOT_READY;
+    }
+    if (strcmp(path, "Books/Broken.txt") == 0)
+    {
+        return SERVICE_NOT_FOUND;
+    }
+    delay = strcmp(path, "Books/Slow.txt") == 0 ? 150U : 0U;
+    file_text = strcmp(path, "Books/West/Harbor.txt") == 0 ? west : east;
+    if (strcmp(path, "Books/Empty.txt") == 0)
+    {
+        file_text = "";
+    }
+    else if (strcmp(path, "Books/Valid.txt") == 0)
+    {
+        file_text = "雨停了。\n现在可以出发了。";
+    }
+    position = 0U;
+    file->Token = card.Sequence;
+    return SERVICE_OK;
+}
+
+/**
+ * @brief 返回当前脚本文件的实际字节数。
+ * @param[in] file 本次令牌。
+ * @param[out] size 文件字节数。
+ * @return 成功或已换卡。
+ */
+Service_StatusTypeDef Service_Filesystem_GetFileSize(Service_Filesystem_FileHandleTypeDef file, uint64_t *size)
+{
+    *size = file_text == east ? (50U * 1024U * 1024U) : strlen(file_text);
+    return file.Token == card.Sequence ? SERVICE_OK : SERVICE_INVALID_HANDLE;
+}
+
+/**
+ * @brief 让东港文本在 BOM 后第一个字中间短读，记录应用实际请求和收到的字节数。
+ * @param[in] file 文件令牌。
+ * @param[out] buffer 前台提供的字节缓冲区。
+ * @param[in] requested 请求字节数。
+ * @param[out] transferred 实际字节数。
+ * @return 成功、忙或卷已失效。
+ */
+Service_StatusTypeDef Service_Filesystem_ReadFile(Service_Filesystem_FileHandleTypeDef file, void *buffer,
+                                                  uint32_t requested, uint32_t *transferred)
+{
+    *transferred = 0U;
+    if (file.Token != card.Sequence)
+    {
+        return SERVICE_INVALID_HANDLE;
+    }
+    if (delay != 0U)
+    {
+        --delay;
+        return SERVICE_BUSY;
+    }
+    uint32_t length = (uint32_t)strlen(file_text);
+    uint32_t remaining = file_text == east ? (50U * 1024U * 1024U) - position : length - position;
+    if ((position == 0U) && (file_text == east))
+    {
+        remaining = 5U;
+    }
+    *transferred = requested < remaining ? requested : remaining;
+    /* 重复原文模拟长书，只在最开头保留 BOM。 */
+    for (uint32_t i = 0; i < *transferred; i++)
+    {
+        uint32_t pos = position + i;
+        ((char *)buffer)[i] = file_text[pos < length ? pos : 3U + ((pos - 3U) % (length - 3U))];
+    }
+    position += *transferred;
+    printf("[books] read requested=%u received=%u total=%u\n", requested, *transferred, position);
+    return SERVICE_OK;
+}
+
+/**
+ * @brief 关闭模拟文件。
+ * @param[in] file 文件令牌。
+ * @return 成功或卷已失效。
+ */
+Service_StatusTypeDef Service_Filesystem_CloseFile(Service_Filesystem_FileHandleTypeDef file)
+{
+    file_text = NULL;
+    return file.Token == card.Sequence ? SERVICE_OK : SERVICE_INVALID_HANDLE;
 }
