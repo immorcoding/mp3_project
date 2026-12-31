@@ -5,6 +5,9 @@ enable_testing()
 add_executable(books_tests
     test_books.c
     ../../APP/apps/books/gui/gui_books.c
+    ../../APP/apps/books/gui/gui_reader.c
+    ../../APP/apps/books/books_page.c
+    ../../APP/apps/books/books_text.c
     ../../APP/apps/books/books_app.c
     ../../APP/apps/books/books_background.c
     ../../APP/apps/books/books_foreground.c

@@ -40,7 +40,9 @@ typedef enum
     SERVICE_GUI_INPUT_MUSIC_SEEK_RELEASE,        /**< 进度条松手；param 为千分比。 */
     SERVICE_GUI_INPUT_MUSIC_SEEK_CANCEL,         /**< 进度条触摸丢失；param 为 0。 */
     SERVICE_GUI_INPUT_BOOK_SELECT,               /**< 选书；param 为当前书架中的零基下标。 */
-    SERVICE_GUI_INPUT_BOOK_BACK                  /**< 离开阅读，返回书架。 */
+    SERVICE_GUI_INPUT_BOOK_BACK,                 /**< 离开阅读，返回书架。 */
+    SERVICE_GUI_INPUT_BOOK_PREVIOUS,             /**< 正文上一页。 */
+    SERVICE_GUI_INPUT_BOOK_NEXT                  /**< 正文下一页。 */
 } Service_GUI_InputCommandTypeDef;
 
 typedef struct
@@ -60,16 +62,26 @@ typedef struct
 
 Service_StatusTypeDef Service_GUI_BooksApply(const Service_GUI_BookTypeDef *items,
                                             uint16_t count, const char *summary, const char *message);
-/** @brief 仅在 GUI 任务更新阅读层，TEXT 同步接收 UTF-8 正文，其余状态忽略正文。 */
+/** @brief 仅在 GUI 任务更新阅读层，TEXT 同步接收显式断行正文，OPENING 接收菜单书名。 */
 typedef enum
 {
     SERVICE_GUI_READER_CLOSED,
     SERVICE_GUI_READER_OPENING,
     SERVICE_GUI_READER_TEXT,
     SERVICE_GUI_READER_EMPTY,
-    SERVICE_GUI_READER_ERROR
+    SERVICE_GUI_READER_ERROR,
+    SERVICE_GUI_READER_NO_FONT
 } Service_GUI_ReaderStateTypeDef;
 
+/** @brief 只供 GUI 任务借用到下次切换阅读字号。码点对包含字偶距，行末后继为零。 */
+typedef struct
+{
+    uint16_t Width;
+    uint16_t Rows;
+    uint16_t (*Advance)(uint32_t cp, uint32_t next);
+} Service_GUI_ReaderMetricsTypeDef;
+
+Service_StatusTypeDef Service_GUI_ReaderMeasure(Service_GUI_ReaderMetricsTypeDef *metrics);
 Service_StatusTypeDef Service_GUI_ReaderApply(Service_GUI_ReaderStateTypeDef state, const char *body);
 
 Service_StatusTypeDef Service_GUI_Init(uint32_t notify_index);

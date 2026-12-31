@@ -12,6 +12,15 @@
 /* books_foreground.c */
 #define BOOKS_BLOCK_BYTES    1024U          /* 首屏原文字节预算，单次从 SD 读两扇区。 */
 
+/* books_page.c */
+#define BOOKS_LINE_GLYPHS    96U            /* 限制无宽度字符，保证单行连同预读不足一个原文块。 */
+#define BOOKS_PAGE_BYTES     4096U          /* 含显式换行和终止符的 UTF-8 页缓冲。 */
+
+/* gui_reader.c */
+#define BOOKS_CHECKPOINTS    16384U         /* 每个原文字节区间保存首个页界的前一页。 */
+#define BOOKS_RECENT_PAGES   256U           /* 近期页界直接逆翻。 */
+#define BOOKS_PENDING_TURNS  32U            /* 等原文块期间按松手次序保留翻页手势。 */
+
 /* books_background.c */
 #define BOOKS_PENDING_DIRS   128U           /* 同时待访问的子目录数，非遍历深度。 */
 #define BOOKS_BUSY_RETRY_MS  10U            /* 文件系统槽位忙时的重试间隔。 */

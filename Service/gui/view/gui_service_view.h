@@ -83,6 +83,9 @@ typedef struct
     lv_obj_t *notice;
     lv_obj_t *navigation;
     lv_obj_t *back;
+    lv_obj_t *menu;
+    lv_obj_t *book_title;
+    lv_obj_t *done;
 } Service_GUI_ViewReaderTypeDef;
 
 /** @brief 全部 Screen 的句柄集合。 */
