@@ -116,7 +116,7 @@ void service_gui_view_books_create(Service_GUI_ViewTypeDef *view, lv_obj_t *page
 }
 
 /**
- * @brief 等书架和阅读层建好后放置非模态提示，两处均不截取翻页与返回操作。
+ * @brief 等书架和阅读层建好后放置非模态提示，阅读提示自身吸收触摸。
  * @param[in,out] view 终生有效的界面句柄。
  */
 void service_gui_view_books_notices(Service_GUI_ViewTypeDef *view)
@@ -128,10 +128,23 @@ void service_gui_view_books_notices(Service_GUI_ViewTypeDef *view)
         lv_obj_set_style_pad_all(tip, 7, LV_PART_MAIN);
         lv_obj_set_style_radius(tip, 6, LV_PART_MAIN);
         lv_obj_set_style_bg_opa(tip, LV_OPA_COVER, LV_PART_MAIN);
-        service_gui_theme_style_add(tip, SERVICE_GUI_THEME_BG, SERVICE_GUI_THEME_GROUND, LV_PART_MAIN);
-        service_gui_theme_style_add(tip, SERVICE_GUI_THEME_BORDER, SERVICE_GUI_THEME_ACCENT, LV_PART_MAIN);
         lv_obj_set_style_border_width(tip, 1, LV_PART_MAIN);
-        lv_obj_align(tip, LV_ALIGN_BOTTOM_MID, 0, i == 0 ? -4 : -44);
+        if (i == 0)
+        {
+            service_gui_theme_style_add(tip, SERVICE_GUI_THEME_BG, SERVICE_GUI_THEME_GROUND, LV_PART_MAIN);
+            service_gui_theme_style_add(tip, SERVICE_GUI_THEME_BORDER, SERVICE_GUI_THEME_ACCENT, LV_PART_MAIN);
+            lv_obj_align(tip, LV_ALIGN_BOTTOM_MID, 0, -4);
+        }
+        else
+        {
+            /* 留在导航下方，点按提示本身不能穿透到被遮住的动作或正文。 */
+            lv_obj_add_flag(tip, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_clear_flag(tip, LV_OBJ_FLAG_GESTURE_BUBBLE);
+            service_gui_theme_style_replace(tip, SERVICE_GUI_THEME_TEXT, SERVICE_GUI_THEME_PRINT, LV_PART_MAIN);
+            service_gui_theme_style_add(tip, SERVICE_GUI_THEME_BG, SERVICE_GUI_THEME_PANEL, LV_PART_MAIN);
+            service_gui_theme_style_add(tip, SERVICE_GUI_THEME_BORDER, SERVICE_GUI_THEME_LINK, LV_PART_MAIN);
+            lv_obj_align(tip, LV_ALIGN_TOP_MID, 0, 44);
+        }
         lv_obj_add_flag(tip, LV_OBJ_FLAG_HIDDEN);
         view->books.save_tip[i] = tip;
     }

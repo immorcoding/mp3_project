@@ -26,6 +26,11 @@
 #define SERVICE_GUI_THEME_READER_PANEL  0xFFFCF4U  /* 日间菜单。 */
 #define SERVICE_GUI_THEME_READER_LINK   0x166E73U  /* 日间操作。 */
 
+#define SERVICE_GUI_THEME_NIGHT_PAPER   0x1B1E22U  /* 夜间纸色。 */
+#define SERVICE_GUI_THEME_NIGHT_TEXT    0xC6C6C3U  /* 夜间墨色。 */
+#define SERVICE_GUI_THEME_NIGHT_PANEL   0x292E34U  /* 夜间菜单。 */
+#define SERVICE_GUI_THEME_NIGHT_LINK    0x76D5DCU  /* 夜间操作。 */
+
 /* main/background/gui_service_main_background.c */
 #define SERVICE_GUI_THEME_SOLID_TABS_WASH_OPA  (40U)  /* Solid 下 Music Tab 半透明 Wash，不算模糊。 */
 

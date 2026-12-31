@@ -48,6 +48,21 @@ static char heading[BOOKS_PAGE_BYTES];
 static unsigned font_size;
 static unsigned warnings;
 static unsigned painted;
+static uint8_t active_pixels;
+static uint8_t missing_pixels;
+static bool resize_screen;
+static bool active_night;
+
+/**
+ * @brief 记录用户看到的阅读主题。
+ * @param[in] night 是否为夜间。
+ * @return 假屏始终就绪。
+ */
+Service_StatusTypeDef Service_GUI_ReaderNight(bool night)
+{
+    active_night = night;
+    return SERVICE_OK;
+}
 
 /**
  * @brief 保存故障提示的显示次数。
@@ -389,12 +404,22 @@ static uint16_t glyph_width(uint32_t cp, uint32_t next)
 }
 
 /**
- * @brief 假屏可容两行，每行十六个半角字。
+ * @brief 默认假屏可容两行，每行十六个半角字。换档样本使用按模拟字号缩放的可见行数。
+ * @param[in,out] pixels 所选档位。变字号用例按模拟像素计算行宽。
  * @param[out] metrics 可见范围及字宽。
  * @return 字库可用。
  */
-Service_StatusTypeDef Service_GUI_ReaderMeasure(Service_GUI_ReaderMetricsTypeDef *metrics)
+Service_StatusTypeDef Service_GUI_ReaderMeasure(uint8_t *pixels, Service_GUI_ReaderMetricsTypeDef *metrics)
 {
+    if (*pixels == missing_pixels)
+    {
+        *pixels = active_pixels ? active_pixels : 16;
+    }
+    active_pixels = *pixels;
+    if (resize_screen)
+    {
+        font_size = *pixels;
+    }
     *metrics = font_size ? (Service_GUI_ReaderMetricsTypeDef){208, 295U / (font_size + 10U), glyph_width} :
                           (Service_GUI_ReaderMetricsTypeDef){32, 2, glyph_width};
     return SERVICE_OK;
@@ -822,6 +847,117 @@ static void restart_reader(void)
 }
 
 /**
+ * @brief 从第二页换四档，逆翻再前进仍从同一原文开始，重启保留字号和每书原文位置。
+ */
+static void test_reader_size(void)
+{
+    memset(&books_flash, 0, sizeof(books_flash));
+    static char sample[4097];
+    memset(sample, 'a', sizeof(sample) - 1U);
+    memcpy(sample + 286, "Start-here", 10);
+    content = sample;
+    file_size = strlen(sample);
+    resize_screen = true;
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    assert(active_pixels == 16 && !active_night);
+    unsigned frames = painted;
+    interact(SERVICE_GUI_INPUT_BOOK_NIGHT, 1);
+    assert(active_night && painted == frames);
+    interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+    char original[BOOKS_PAGE_BYTES];
+    strcpy(original, text);
+    assert(strncmp(original, "Start-here", 10) == 0);
+    const uint8_t sizes[] = {20, 14, 18, 16, 20};
+    for (unsigned i = 0; i < sizeof(sizes); ++i)
+    {
+        interact(SERVICE_GUI_INPUT_BOOK_SIZE, sizes[i]);
+        assert(active_pixels == sizes[i] && strncmp(text, original, 20) == 0);
+        assert((strcmp(text, original) == 0) == (sizes[i] == 16));
+        char resized[BOOKS_PAGE_BYTES];
+        strcpy(resized, text);
+        interact(SERVICE_GUI_INPUT_BOOK_PREVIOUS, 0);
+        assert(strcmp(text, resized) != 0);
+        interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+        assert(strcmp(text, resized) == 0);
+    }
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    assert(active_pixels == 20 && strncmp(text, original, 20) != 0);
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    assert(active_night && active_pixels == 20 && strncmp(text, original, 20) == 0);
+    uint64_t offset, size, order;
+    assert(gui_resume_position(0, &offset, &size, &order) && offset == 286);
+    missing_pixels = 18;
+    unsigned before = warnings;
+    unsigned writes = books_flash.Writes;
+    interact(SERVICE_GUI_INPUT_BOOK_SIZE, 18);
+    assert(active_pixels == 20 && warnings > before && books_flash.Writes == writes);
+    assert(strncmp(text, original, 20) == 0);
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    missing_pixels = 20;
+    active_pixels = 0;
+    before = warnings;
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    assert(active_pixels == 16 && warnings > before && strcmp(text, original) == 0);
+    missing_pixels = 0;
+    resize_screen = false;
+    font_size = 0;
+}
+
+/**
+ * @brief 偏好短写保留上一份，合法 CRC 下的非法字号或主题只能回退，不影响同书记录。
+ */
+static void test_reader_bad_preferences(void)
+{
+    memset(&books_flash, 0, sizeof(books_flash));
+    content = NULL;
+    file_size = 100;
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_SIZE, 18);
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    books_flash.ShortWrite = true;
+    unsigned before = warnings;
+    interact(SERVICE_GUI_INPUT_BOOK_NIGHT, 1);
+    assert(active_night && warnings > before);
+    books_flash.ShortWrite = false;
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    assert(active_pixels == 18 && !active_night);
+    interact(SERVICE_GUI_INPUT_BOOK_NIGHT, 1);
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    assert(active_pixels == 18 && active_night);
+    for (int side = 1; side >= 0; --side)
+    {
+        for (unsigned i = 0; i + 512 <= books_flash.Files[side].Length; i += 512)
+        {
+            uint8_t *slot = books_flash.Files[side].Data + i;
+            if (slot[6] == 2)
+            {
+                slot[40 + side] = side ? 2 : 17;
+                uint32_t crc = books_crc32(slot, 508);
+                for (unsigned j = 0; j < 4; ++j)
+                {
+                    slot[508 + j] = (uint8_t)(crc >> (8U * j));
+                }
+            }
+        }
+        restart_reader();
+        interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+        assert(active_pixels == (side ? 18 : 16) && !active_night);
+    }
+    uint64_t offset, size, order;
+    assert(gui_resume_position(0, &offset, &size, &order) && offset == 32);
+}
+
+/**
  * @brief 验证停稳前立即返回、交替阅读、原样换卡和重启保留原文位置。
  */
 static void test_resume(void)
@@ -977,8 +1113,10 @@ static void test_late_mount(void)
     flash = (Volume_StatusTypeDef){false, 0};
     restart_reader();
     assert(!gui_resume_preferences(&pixels, &night));
-    gui_resume_set_preferences(14, false, BOOKS_PREF_SIZE);
     interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    assert(active_pixels == 16 && !active_night);
+    interact(SERVICE_GUI_INPUT_BOOK_SIZE, 14);
+    assert(active_pixels == 14 && !active_night);
     interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
     interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
     interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
@@ -994,9 +1132,10 @@ static void test_late_mount(void)
     assert(text[0] == 'm');
     books_flash.Busy = false;
     interact(SERVICE_GUI_INPUT_NONE, 0);
-    assert(text[0] == 'm');
+    assert(text[0] == 'm' && active_night && active_pixels == 14);
     restart_reader();
     assert(gui_resume_preferences(&pixels, &night) && pixels == 14 && night);
+    assert(active_night);
     interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
     assert(text[0] == 'g');
     interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
@@ -1592,5 +1731,7 @@ int main(void)
     test_resume_chapters();
     test_resume_gbk_suffix();
     test_deep_resume();
+    test_reader_size();
+    test_reader_bad_preferences();
     return 0;
 }

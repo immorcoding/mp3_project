@@ -7,6 +7,27 @@
 #include "Service/gui/gui_service_config.h"
 #include "Service/gui/gui_service_input.h"
 #include "Service/gui/view/gui_service_view.h"
+#include "Service/gui/theme/gui_service_theme_style.h"
+
+static uint8_t reader_pixels;
+
+/**
+ * @brief 展开或收起工具行上方的字号选项，只改变底部菜单的高度。
+ * @param[in] show 展开时为真。
+ */
+static void reader_picker(bool show)
+{
+    const Service_GUI_ViewReaderTypeDef *reader = &service_gui_view_get()->reader;
+    if (show)
+    {
+        lv_obj_clear_flag(reader->picker, LV_OBJ_FLAG_HIDDEN);
+    }
+    else
+    {
+        lv_obj_add_flag(reader->picker, LV_OBJ_FLAG_HIDDEN);
+    }
+    lv_obj_set_height(reader->menu, SERVICE_GUI_READER_MENU_HEIGHT + (show ? SERVICE_GUI_READER_ROW_HEIGHT : 0));
+}
 
 /**
  * @brief 同时开合阅读工具与导航，不改变正文尺寸、排版或位置。
@@ -17,6 +38,7 @@ static void reader_tools(bool show)
     const Service_GUI_ViewReaderTypeDef *reader = &service_gui_view_get()->reader;
     if (show)
     {
+        reader_picker(false);
         lv_obj_clear_flag(reader->navigation, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(reader->menu, LV_OBJ_FLAG_HIDDEN);
     }
@@ -25,6 +47,34 @@ static void reader_tools(bool show)
         lv_obj_add_flag(reader->navigation, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(reader->menu, LV_OBJ_FLAG_HIDDEN);
     }
+}
+
+/**
+ * @brief 已拦截拖动后才处理菜单短按。字号选择保留菜单，允许继续比较。
+ * @param[in] target 本次按下并松开的目标。
+ */
+static void reader_menu_tap(lv_obj_t *target)
+{
+    const Service_GUI_ViewReaderTypeDef *reader = &service_gui_view_get()->reader;
+    if (target == reader->night)
+    {
+        service_gui_input_post(SERVICE_GUI_INPUT_BOOK_NIGHT, !service_gui_theme_reader_is_night());
+        return;
+    }
+    if (target == reader->font)
+    {
+        reader_picker(lv_obj_has_flag(reader->picker, LV_OBJ_FLAG_HIDDEN));
+        return;
+    }
+    for (unsigned i = 0; i < SERVICE_GUI_READER_SIZE_COUNT; ++i)
+    {
+        if (target == reader->sizes[i])
+        {
+            service_gui_input_post(SERVICE_GUI_INPUT_BOOK_SIZE, 14U + 2U * i);
+            return;
+        }
+    }
+    reader_tools(false);
 }
 
 /**
@@ -83,7 +133,7 @@ void service_gui_reader_event(lv_event_t *event)
         {
             if (!lv_obj_has_flag(reader->menu, LV_OBJ_FLAG_HIDDEN))
             {
-                reader_tools(false);
+                reader_menu_tap(target);
             }
             else if (target == reader->surface)
             {
@@ -105,29 +155,34 @@ void service_gui_reader_event(lv_event_t *event)
 }
 
 /**
+ * @brief 四档行距依次为 4、5、6、7 像素，绘制和测量共享实际档位。
+ * @return 已选阅读字体的行间距。
+ */
+static int reader_gap(void)
+{
+    return reader_pixels / 2 - 3;
+}
+
+/**
  * @brief 用与标签相同的行距只计完整行。
  * @param[in] font 当前字体。
  * @return 一屏可容纳的行数。
  */
 static uint16_t reader_rows(const lv_font_t *font)
 {
-    int pitch = font->line_height + SERVICE_GUI_READER_LINE_GAP;
-    return (SERVICE_GUI_READER_HEIGHT - 2 * SERVICE_GUI_READER_PADDING + SERVICE_GUI_READER_LINE_GAP) / pitch;
+    return (SERVICE_GUI_READER_HEIGHT - 2 * SERVICE_GUI_READER_PADDING + reader_gap()) /
+           (font->line_height + reader_gap());
 }
 
 /**
- * @brief 在复用字体解码区前解绑，构建后再绑。限定正文高度以免显示不完整的末行。
- * @param[in] font 当前可用的常驻字体或刚解码好的阅读字体。
- * @param[in,out] context 正文标签。章名同步切换，避免复用后留有旧字库引用。
+ * @brief 复用解码区前先同步解绑全部引用，构建完成或失败后按实际结果复原。
+ * @param[in] font 独立常驻的曲名字体或完整阅读字体。
+ * @param[in,out] context 正文标签，章名与正文共用字库。
  */
 static void reader_bind(const lv_font_t *font, void *context)
 {
-    lv_obj_t *body = context;
-    int pitch = font->line_height + SERVICE_GUI_READER_LINE_GAP;
-    int rows = reader_rows(font);
     lv_obj_set_style_text_font(service_gui_view_get()->reader.heading, font, LV_PART_MAIN);
-    lv_obj_set_style_text_font(body, font, LV_PART_MAIN);
-    lv_obj_set_height(body, rows * pitch - SERVICE_GUI_READER_LINE_GAP);
+    lv_obj_set_style_text_font(context, font, LV_PART_MAIN);
 }
 
 /**
@@ -143,24 +198,75 @@ static uint16_t reader_advance(uint32_t cp, uint32_t next)
 
 /**
  * @brief 选取并绑定可用字号，只在 GUI 任务调用，不访问外部存储。
+ * @param[in,out] pixels 请求的字号，成功时返回实际可用字号，可能发生回退。
  * @param[out] metrics 当前阅读字体的可用像素、行数与量宽函数，失败不可用。
  * @return 成功、参数错误、控件或可选字体不可用。
  */
-Service_StatusTypeDef Service_GUI_ReaderMeasure(Service_GUI_ReaderMetricsTypeDef *metrics)
+Service_StatusTypeDef Service_GUI_ReaderMeasure(uint8_t *pixels, Service_GUI_ReaderMetricsTypeDef *metrics)
 {
     const Service_GUI_ViewReaderTypeDef *reader = &service_gui_view_get()->reader;
-    if (metrics == NULL)
+    if (!metrics || !pixels || *pixels < 14U || *pixels > 20U || (*pixels % 2U))
     {
         return SERVICE_INVALID_PARAM;
     }
-    if ((reader->body == NULL) || (service_gui_font_reader_select(SERVICE_GUI_READER_DEFAULT,
-        reader_bind, reader->body) == 0U))
+    if (!reader->body)
     {
         return SERVICE_NOT_READY;
     }
+    uint8_t actual = service_gui_font_reader_select(*pixels, reader_bind, reader->body);
+    if (!actual)
+    {
+        return SERVICE_NOT_READY;
+    }
+    if (actual != reader_pixels)
+    {
+        /* 新原文块可能跨帧才能到达。不要拿新字形绘制尚未重新断行的旧页。 */
+        reader_pixels = actual;
+        lv_obj_add_flag(reader->body, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(reader->heading, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_y(reader->body, SERVICE_GUI_READER_PADDING);
+        lv_obj_set_style_text_line_space(reader->body, reader_gap(), LV_PART_MAIN);
+        lv_obj_set_style_text_line_space(reader->heading, reader_gap(), LV_PART_MAIN);
+        const lv_font_t *font = service_gui_font_reader();
+        lv_obj_set_height(reader->body, reader_rows(font) * (font->line_height + reader_gap()) - reader_gap());
+        lv_label_set_text_fmt(reader->font, "Font %u", (unsigned)actual);
+        for (unsigned i = 0; i < SERVICE_GUI_READER_SIZE_COUNT; ++i)
+        {
+            if (actual == 14U + i * 2U)
+            {
+                lv_obj_add_state(reader->sizes[i], LV_STATE_CHECKED);
+            }
+            else
+            {
+                lv_obj_clear_state(reader->sizes[i], LV_STATE_CHECKED);
+            }
+        }
+    }
+    *pixels = actual;
     metrics->Width = SERVICE_GUI_READER_WIDTH;
     metrics->Rows = reader_rows(service_gui_font_reader());
     metrics->Advance = reader_advance;
+    return SERVICE_OK;
+}
+
+/**
+ * @brief 仅 GUI 任务同步切换阅读配色，保留系统外观及当前排版。
+ * @param[in] night 夜间为真，菜单显示下次点按的动作。
+ * @return 控件未创建时返回未就绪。
+ */
+Service_StatusTypeDef Service_GUI_ReaderNight(bool night)
+{
+    const Service_GUI_ViewTypeDef *view = service_gui_view_get();
+    if (!view->reader.night)
+    {
+        return SERVICE_NOT_READY;
+    }
+    if (night != service_gui_theme_reader_is_night())
+    {
+        service_gui_theme_reader_night(night);
+        lv_label_set_text(view->reader.night, night ? "Day" : "Night");
+        service_gui_theme_style_apply(view);
+    }
     return SERVICE_OK;
 }
 
@@ -279,9 +385,9 @@ Service_StatusTypeDef Service_GUI_ReaderOpening(const char *title, uint16_t rows
     if (status == SERVICE_OK)
     {
         const Service_GUI_ViewReaderTypeDef *reader = &service_gui_view_get()->reader;
-        int offset = rows * (font->line_height + SERVICE_GUI_READER_LINE_GAP);
+        int offset = rows * (font->line_height + reader_gap());
         lv_label_set_text(reader->heading, title);
-        lv_obj_set_height(reader->heading, offset - SERVICE_GUI_READER_LINE_GAP);
+        lv_obj_set_height(reader->heading, offset - reader_gap());
         lv_obj_clear_flag(reader->heading, LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_y(reader->body, SERVICE_GUI_READER_PADDING + offset);
     }

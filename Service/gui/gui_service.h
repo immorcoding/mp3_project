@@ -42,13 +42,15 @@ typedef enum
     SERVICE_GUI_INPUT_BOOK_SELECT,               /**< 选书；param 为当前书架中的零基下标。 */
     SERVICE_GUI_INPUT_BOOK_BACK,                 /**< 离开阅读，返回书架。 */
     SERVICE_GUI_INPUT_BOOK_PREVIOUS,             /**< 正文上一页。 */
-    SERVICE_GUI_INPUT_BOOK_NEXT                  /**< 正文下一页。 */
+    SERVICE_GUI_INPUT_BOOK_NEXT,                 /**< 正文下一页。 */
+    SERVICE_GUI_INPUT_BOOK_SIZE,                 /**< 选择阅读字号，param 为像素。 */
+    SERVICE_GUI_INPUT_BOOK_NIGHT                 /**< 选择阅读主题，param 为 1 表示夜间，0 表示日间。 */
 } Service_GUI_InputCommandTypeDef;
 
 typedef struct
 {
     Service_GUI_InputCommandTypeDef command; /**< 本圈命令；无点击为 NONE。 */
-    uint16_t param;                    /**< BOOK_SELECT：书架下标。QUEUE_SELECT：播放列表下标。SEEK_PRESS/DRAG/RELEASE：0..SERVICE_GUI_SEEK_SCALE 千分比。 */
+    uint16_t param;                    /**< BOOK_SELECT：书架下标。BOOK_SIZE：像素。BOOK_NIGHT：夜间开关。QUEUE_SELECT：播放列表下标。SEEK_PRESS/DRAG/RELEASE：0..SERVICE_GUI_SEEK_SCALE 千分比。 */
 } Service_GUI_InputTypeDef;
 
 /** @brief 书架显示数据，调用时拷贝文字。书名与父目录均为 UTF-8。 */
@@ -82,7 +84,8 @@ typedef struct
     uint16_t (*Advance)(uint32_t cp, uint32_t next);
 } Service_GUI_ReaderMetricsTypeDef;
 
-Service_StatusTypeDef Service_GUI_ReaderMeasure(Service_GUI_ReaderMetricsTypeDef *metrics);
+Service_StatusTypeDef Service_GUI_ReaderNight(bool night);
+Service_StatusTypeDef Service_GUI_ReaderMeasure(uint8_t *pixels, Service_GUI_ReaderMetricsTypeDef *metrics);
 Service_StatusTypeDef Service_GUI_ReaderOpening(const char *title, uint16_t rows, const char *body);
 Service_StatusTypeDef Service_GUI_ReaderApply(Service_GUI_ReaderStateTypeDef state, const char *body);
 

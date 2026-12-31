@@ -60,7 +60,7 @@ static GuiResume_StateTypeDef resume __attribute__((section(BOOKS_DATA_SECTION))
  * @brief GUI 在书架和阅读层同时显示短提示，不更换正文或中断触摸。
  * @param[in] message 由界面控件同步复制的英文提示。
  */
-static void warn(const char *message)
+void gui_resume_warn(const char *message)
 {
     resume.Notice = true;
     resume.NoticeSince = xTaskGetTickCount();
@@ -101,7 +101,7 @@ void gui_resume_select(uint16_t index)
     if (resume.RepeatWarning)
     {
         /* 机内盘恢复可能早于首次解锁，首次进书时再提示一次。 */
-        warn(resume.View.Failed ? "Save failed" : "Reading record damaged");
+        gui_resume_warn(resume.View.Failed ? "Save failed" : "Reading record damaged");
         resume.RepeatWarning = false;
     }
     resume.Selected = index;
@@ -131,7 +131,7 @@ static GuiResume_PendingTypeDef *enqueue(const char *path, Books_FingerprintType
     }
     if (resume.Count == BOOKS_MAX_COUNT + 1U)
     {
-        warn("Save queue full");
+        gui_resume_warn("Save queue full");
         return NULL;
     }
     GuiResume_PendingTypeDef *pending = &resume.Pending[resume.Count++];
@@ -156,7 +156,7 @@ static void queue_page(uint16_t index)
     page->Dirty = false;
     if ((page->Size != identity.Size) || (page->Offset >= page->Size))
     {
-        warn("Can't save position");
+        gui_resume_warn("Can't save position");
         return;
     }
     GuiResume_PendingTypeDef *pending = enqueue(resume.Shelf->Paths[index], identity);
@@ -344,7 +344,7 @@ void gui_resume_idle(void)
             resume.Pages[index].Failed = true;
             if (resume.Pages[index].Dirty)
             {
-                warn("Can't save position");
+                gui_resume_warn("Can't save position");
             }
             return;
         }
@@ -399,7 +399,7 @@ void gui_resume_step(void)
     if (ui_cell_read_if_changed(&books_resume_result, &resume.View, &resume.Seen) &&
         (errors != resume.View.Errors))
     {
-        warn(resume.View.Failed ? "Save failed" : "Reading record damaged");
+        gui_resume_warn(resume.View.Failed ? "Save failed" : "Reading record damaged");
         resume.RepeatWarning = !resume.View.Failed && (resume.Selected == BOOKS_MAX_COUNT);
     }
     if (resume.Notice && (xTaskGetTickCount() - resume.NoticeSince >= BOOKS_WARNING_MS))
@@ -429,7 +429,7 @@ void gui_resume_step(void)
     }
     if ((resume.Request.Serial != resume.View.Completed) && !resume.Warned && (now - resume.Sent >= BOOKS_WAIT_SAVE_MS))
     {
-        warn("Not saved yet");
+        gui_resume_warn("Not saved yet");
         resume.Warned = true;
     }
     if (resume.Changed && ui_cell_try_write(&books_resume_request, &resume.Request))
