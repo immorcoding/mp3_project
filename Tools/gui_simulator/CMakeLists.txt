@@ -92,24 +92,27 @@ list(APPEND APP_GUI_MUSIC_SOURCES
 )
 
 # 字体资源：把板上同一份 lv_font_conv bin 在构建期原样生成为字节数组（不入库），
-# 由 fakes/resource_sim.c 拷入与固件同名的 FONT 区，等同 Resource Service 安装完成。
-set(SIM_FONT_BIN "${REPO_ROOT}/Resources/fonts/noto_sans_cjk_sc_12_4bpp.bin")
-set(SIM_FONT_BIN_C "${CMAKE_CURRENT_BINARY_DIR}/generated/sim_font_bin.c")
-add_custom_command(
-    OUTPUT "${SIM_FONT_BIN_C}"
-    COMMAND ${CMAKE_COMMAND}
-        "-DINPUT=${SIM_FONT_BIN}"
-        "-DOUTPUT=${SIM_FONT_BIN_C}"
-        -DSYMBOL=sim_font_bin
-        -P "${CMAKE_CURRENT_LIST_DIR}/cmake/embed_bin.cmake"
-    DEPENDS "${SIM_FONT_BIN}" "${CMAKE_CURRENT_LIST_DIR}/cmake/embed_bin.cmake"
-    COMMENT "Embedding font bin for gui_simulator"
-    VERBATIM
-)
+# 曲名载荷在启动时复制，四档正文直接使用常驻只读数组，均等同 Resource Service 安装完成。
+foreach(px IN ITEMS 12 14 16 18 20)
+    set(font_bin "${REPO_ROOT}/Resources/fonts/noto_sans_cjk_sc_${px}_4bpp.bin")
+    set(font_source "${CMAKE_CURRENT_BINARY_DIR}/generated/sim_font_${px}.c")
+    add_custom_command(
+        OUTPUT "${font_source}"
+        COMMAND ${CMAKE_COMMAND}
+            "-DINPUT=${font_bin}"
+            "-DOUTPUT=${font_source}"
+            "-DSYMBOL=sim_font_${px}"
+            -P "${CMAKE_CURRENT_LIST_DIR}/cmake/embed_bin.cmake"
+        DEPENDS "${font_bin}" "${CMAKE_CURRENT_LIST_DIR}/cmake/embed_bin.cmake"
+        COMMENT "Embedding ${px} px font bin for gui_simulator"
+        VERBATIM
+    )
+    list(APPEND SIM_FONT_SOURCES "${font_source}")
+endforeach()
 
 add_executable(gui_simulator
     sim_main.c
-    "${SIM_FONT_BIN_C}"
+    ${SIM_FONT_SOURCES}
     fakes/cycle_counter_sim.c
     sim_clock.c
     sim_display.c

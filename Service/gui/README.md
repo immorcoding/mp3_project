@@ -36,7 +36,7 @@
 
 - LVGL v8.3.11 的公开入口 `lvgl.h`；
 - `Components/resource_pack` 的公开头（仅 `font/` 用，取 `ResourcePack_LocateFontBin()` 的分段定位与位图上限）；
-- `Service/resource` 的 `Service_Resource_GetFont()`、`Service/log` 的 `Service_Log_Post()` 与 Cortex-M7 周期计数器 Adapter（`font/` 用：查询字体载荷、记启动 INFO/WARN、只读测量解码耗时；`Service_Log_Post()` 另由 `gui_service.c` 记触摸故障）；
+- `Service/resource` 的 `Service_Resource_GetFont()` 与 `Service_Resource_GetReaderFont()`、`Service/log` 的 `Service_Log_Post()` 与 Cortex-M7 周期计数器 Adapter（`font/` 用：查询字体载荷、记启动 INFO/WARN、只读测量解码耗时；`Service_Log_Post()` 另由 `gui_service.c` 记触摸故障）；
 - `Platform/lcd`、`Platform/touch` 的公开 Interface；
 - FreeRTOS 的任务通知和 Tick Interface。
 
@@ -154,7 +154,7 @@ Service/gui/
   Now Playing 假唱盘独立缓冲。模糊接收调用方给定的图片和半径；假唱盘由 compositor 写入纯色圆。
   隐藏 Canvas 对象挂在 display top layer，不随 Boot Screen 销毁。`gui_service_canvas_compositor.c`
   提供裁剪、毛玻璃区域合成和纯色圆合成；Canvas 不把图片绑到界面对象。
-- `font/gui_service_font_decoder.c`：把资源包 FONT 条目里的 `lv_font_conv` bin 解码成 LVGL `fmt_txt` 字体，只读输入 bin，把字形描述、cmap、字距和重排后的位图写进调用者给定的输出区（先 Measure 取大小，再 Build）；不使用 LVGL 堆。`font/gui_service_font.c` 在 `Service_GUI_Init()` 中（创建 Screen 前）查询 `Service_Resource_GetFont()` 并调用它，结果写进 `.sdram_gui_font`；成功记 INFO（字形数、解码耗时），不可用或失败记 WARN 并让曲名 Label 回退 Montserrat 12，其他 Label 不变。详见 [font/README.md](font/README.md)。
+- `font/gui_service_font_decoder.c`：把资源包 FONT 条目里的 `lv_font_conv` bin 解码成 LVGL `fmt_txt` 字体，只读输入 bin，把字形描述、cmap、字距和重排后的位图写进调用者给定的输出区（Build 先校验并核对容量，再写入）；不使用 LVGL 堆。`font/gui_service_font.c` 在 `Service_GUI_Init()` 中（创建 Screen 前）查询 `Service_Resource_GetFont()` 并调用它，结果写进 `.sdram_gui_font`；成功记 INFO（字形数、解码耗时），不可用或失败记 WARN 并让曲名 Label 回退 Montserrat 12，其他 Label 不变。正文另用单档解码区，按需选择 14、16、18、20 px 并同步换绑。详见 [font/README.md](font/README.md)。
 - `main/gui_service_main.c`：Main Screen 的私有编排入口。它先调用 Pager Module 解析布局、
   定位 MusicPage 至中间物理槽位并绑定循环分页，再让 Queue 打开 QueueTab 滚动，再绑定 Transport
   三键与进度条，再绑假唱盘第一帧，最后调用 Background Module。`service_gui_main_apply_theme()`

@@ -4,6 +4,7 @@
  */
 #include "Service/gui/main/books/gui_service_books.h"
 #include "Service/gui/gui_service_input.h"
+#include "Service/gui/font/gui_service_font.h"
 #include "Service/gui/view/gui_service_view.h"
 
 static uint16_t visible_count;
@@ -95,6 +96,17 @@ Service_StatusTypeDef Service_GUI_BookSelect(uint16_t index, bool available, con
     {
         lv_obj_clear_state(books->cover[i], LV_STATE_CHECKED);
         lv_obj_clear_state(books->caption[i], LV_STATE_CHECKED);
+    }
+    /* 完整阅读页接入前的板测入口：前四次成功选书各验一档，书架始终使用独立的曲名字体。 */
+    static const uint8_t probes[] = {16U, 18U, 20U, 14U};
+    static unsigned next_probe;
+    if (available && (next_probe < sizeof(probes)))
+    {
+        (void)service_gui_font_reader_select(probes[next_probe++], NULL, NULL);
+    }
+    if (available && (service_gui_font_reader() == NULL))
+    {
+        caption = "No font";
     }
     lv_label_set_text(books->caption[index], available ? caption : "Read error");
     if (available)
