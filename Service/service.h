@@ -24,7 +24,8 @@ typedef enum
     SERVICE_NO_FILESYSTEM,   /**< 介质存在，但没有可识别的文件系统或 FTL 卷。 */
     SERVICE_INVALID_HANDLE,  /**< 句柄无效或已失效，例如关闭、卸载、格式化或恢复之后的旧 Token。 */
     SERVICE_NO_MEDIA,        /**< 物理介质当时不可用，例如 SD 已拔出或磁盘驱动报告未就绪。 */
-    SERVICE_NO_SPACE         /**< 没有足够空间完成写入或创建。 */
+    SERVICE_NO_SPACE,        /**< 没有足够空间完成写入或创建。 */
+    SERVICE_NOT_FOUND        /**< 打开目录时路径不存在，或目标并非目录。 */
 } Service_StatusTypeDef;
 
 #endif /* SERVICE_H */

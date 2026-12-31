@@ -29,6 +29,8 @@
 
 ## 文件与目录句柄
 
+`OpenDirectory` 在卷已挂载、指定目录不存在或目标不是目录时返回 `SERVICE_NOT_FOUND`，便于提示用户创建目录。其他文件与目录调用的状态映射不变。
+
 APP 只持有不透明 Token，`FIL`、`DIR`、TCHAR、FRESULT 和 FatFs 调用均在本 Module 内。静态文件槽与目录槽**按卷固定分配**（`filesystem_config.h`）：SD 4 个文件槽、2 个目录槽，Flash 2 个文件槽、1 个目录槽，共 9 个；一卷的槽用尽后该卷的打开返回 `SERVICE_BUSY`，不影响另一卷。Token 的槽号决定所属卷，所以从 Token 就能算出该拿哪把卷锁。句柄校验 Token、槽位、代次和所属 Volume。一卷卸载、SD 拔出、Flash 格式化或恢复后，该卷全部 Token 立即失效，返回 `SERVICE_INVALID_HANDLE`；另一卷的 Token 不受影响。
 
 打开方式为只读、仅新建、读写已有文件或追加。仅新建遇同名文件返回 `SERVICE_BUSY`，不截断或覆盖。读写必须检查实际字节数：短读可能是 EOF，短写可能是容量不足，`SERVICE_OK` 不能代替长度检查。`WriteFile` 成功只表示本次数据已交给文件系统写入流程；`SyncFile` 对应 `f_sync`，返回成功前完成当前文件的 FatFs、FTL 和 Flash 写入语义。`CloseFile` 按值传递，成功后 Token 内部失效；关闭路径会执行必要同步，不得静默丢弃数据。

@@ -214,6 +214,10 @@ static Service_StatusTypeDef filesystem_directory_open_locked(
     if (result != FR_OK)
     {
         filesystem_handle_release_directory(handle);
+        if ((result == FR_NO_PATH) || (result == FR_NO_FILE))
+        {
+            return SERVICE_NOT_FOUND;
+        }
         return filesystem_make_service_status(result);
     }
 
@@ -226,7 +230,7 @@ static Service_StatusTypeDef filesystem_directory_open_locked(
  * @param[in] volume 目标卷。
  * @param[in] path UTF-8 相对路径，空字符串表示根目录。
  * @param[out] directory 仅成功时写入有效句柄。
- * @return OK 为打开成功；BUSY 为该卷的目录槽用尽。
+ * @return OK 为打开成功；BUSY 为该卷的目录槽用尽；NOT_FOUND 为目标目录不存在。
  * @note  拿所属卷的卷锁一次；`f_opendir` 一步在窄表锁内。
  */
 Service_StatusTypeDef Service_Filesystem_OpenDirectory(

@@ -38,14 +38,28 @@ typedef enum
     SERVICE_GUI_INPUT_MUSIC_SEEK_PRESS,          /**< 进度条按下；param 为 0..SERVICE_GUI_SEEK_SCALE 千分比。 */
     SERVICE_GUI_INPUT_MUSIC_SEEK_DRAG,           /**< 进度条拖动中；param 为千分比。 */
     SERVICE_GUI_INPUT_MUSIC_SEEK_RELEASE,        /**< 进度条松手；param 为千分比。 */
-    SERVICE_GUI_INPUT_MUSIC_SEEK_CANCEL          /**< 进度条触摸丢失；param 为 0。 */
+    SERVICE_GUI_INPUT_MUSIC_SEEK_CANCEL,         /**< 进度条触摸丢失；param 为 0。 */
+    SERVICE_GUI_INPUT_BOOK_SELECT                /**< 选书；param 为当前书架中的零基下标。 */
 } Service_GUI_InputCommandTypeDef;
 
 typedef struct
 {
     Service_GUI_InputCommandTypeDef command; /**< 本圈命令；无点击为 NONE。 */
-    uint16_t param;                    /**< QUEUE_SELECT：播放列表下标。SEEK_PRESS/DRAG/RELEASE：0..SERVICE_GUI_SEEK_SCALE 千分比。 */
+    uint16_t param;                    /**< BOOK_SELECT：书架下标。QUEUE_SELECT：播放列表下标。SEEK_PRESS/DRAG/RELEASE：0..SERVICE_GUI_SEEK_SCALE 千分比。 */
 } Service_GUI_InputTypeDef;
+
+/** @brief 书架显示数据，调用时拷贝文字。书名与父目录均为 UTF-8。 */
+typedef struct
+{
+    const char *Title;
+    const char *Folder;
+} Service_GUI_BookTypeDef;
+
+#define SERVICE_GUI_BOOKS_MAX 30U  /* 书架最多保留的控件组。 */
+
+Service_StatusTypeDef Service_GUI_BooksApply(const Service_GUI_BookTypeDef *items,
+                                            uint16_t count, const char *summary, const char *message);
+Service_StatusTypeDef Service_GUI_BookSelect(uint16_t index, bool available, const char *caption);
 
 Service_StatusTypeDef Service_GUI_Init(uint32_t notify_index);
 Service_StatusTypeDef Service_GUI_ThemeApply(uint8_t id);

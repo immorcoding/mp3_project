@@ -29,11 +29,11 @@ Task 是 APP 创建后的运行时执行上下文：任务通过 Service/Platfor
 | Playback Task | 4 | 5120 | `xTaskCreateStatic`，DTCM | 唯一的播放状态机；解码、PCM 半区补满与提交、快照发布 |
 | Audio Read Task | 3 | 1024 | `xTaskCreateStatic`，栈在 AXI `.app_axi_ram` | 读 SD 上的音频文件、填块池，到安全水位后用唯一的等待点让路；开流、探测标签、跳转重开流、拔卡写 `CARD_REMOVED`、`SERVICE_BUSY` 重试都在这里，不解码，见 [音频读取任务](audio_reader/README.md) |
 | Volume Task | 3 | 1024 | `xTaskCreateStatic`，栈在 AXI `.app_axi_ram` | 卡检测消抖、关闸、对账、SD 挂载与卸载、发布卷事件（不碰具体的文件读写），见 [卷任务](volume/README.md) |
-| **Foreground Task** | **2** | **1536** | `xTaskCreateStatic`，栈在 AXI `.app_axi_ram` | 每圈把注册表里各应用的前台 step 各调一次，取最小返回值当睡眠时长，任何通知提前叫醒，量每个 step 的耗时（WARN > 50 ms，只记录不停机）；现在只有音乐的前台流程（读曲名与窗口行标签，经 `ui_cell` 发布），见 [前台任务](foreground/README.md) |
+| **Foreground Task** | **2** | **1536** | `xTaskCreateStatic`，栈在 AXI `.app_axi_ram` | 每圈把注册表里各应用的前台 step 各调一次，取最小返回值当睡眠时长，任何通知提前叫醒，量每个 step 的耗时（WARN > 50 ms，只记录不停机）；执行 Books 选书核对和音乐的前台流程（读曲名与窗口行标签，经 `ui_cell` 发布），见 [前台任务](foreground/README.md) |
 | GUI Task | 2（#218：1 → 2） | 2048 | `xTaskCreate` | LVGL 唯一执行上下文；每圈结束后 `vTaskDelay` 睡到下一个 LVGL 定时器到期；不等文件、不查询卷状态 |
 | Log Task | 2（#218：1 → 2） | 512 | `xTaskCreate` | 日志消费 |
 | Monitor Task | 2（#218：1 → 2） | 256 | `xTaskCreate` | 结温与板级监控 |
-| Background Task | 1 | 1536 | `xTaskCreateStatic`，栈在 AXI `.app_axi_ram` | 每圈把后台作业各调一次，取最小返回值当睡眠时长，任何通知（叫醒、卷事件）提前叫醒；作业：Flash 回收（内置，100 ms 周期、一次一块）、音乐的曲库扫描（注册表 `background_step`）、默认关闭的 Flash 压力钩子，见 [后台任务](background/README.md) |
+| Background Task | 1 | 1536 | `xTaskCreateStatic`，栈在 AXI `.app_axi_ram` | 每圈把后台作业各调一次，取最小返回值当睡眠时长，任何通知（叫醒、卷事件）提前叫醒；作业：Flash 回收（内置，100 ms 周期、一次一块）、音乐的曲库扫描及 Books 书架扫描（注册表 `background_step`）、默认关闭的 Flash 压力钩子，见 [后台任务](background/README.md) |
 | Flash Boot Task（一次性） | 1（#220：2 → 1） | 1024（约 4 KiB） | `xTaskCreateStatic`，栈在 AXI `.app_axi_ram` | Flash 基准、挂载、无文件系统时格式化、发 Flash 卷就绪，打栈水位后自删；卷任务创建、不等它；与后台任务同级轮转，开机前约 8 s 不再抢走曲库扫描的 CPU |
 | Boot（Create Task） | 0 | 192（#220：128 → 192） | `xTaskCreate` | 创建其余任务后自删 |
 
