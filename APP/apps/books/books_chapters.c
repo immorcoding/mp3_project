@@ -1,0 +1,511 @@
+/**
+ * @file books_chapters.c
+ * @brief 独立短行识别。原文偏移与 UTF-8 章名分别累计，未入目录的行仍由分页器照常读取。
+ */
+#include "APP/apps/books/books_chapters.h"
+
+#include <string.h>
+
+typedef struct
+{
+    uint32_t Offset;          /**< 下一字符原文位置，未计入尾端残字。 */
+    uint32_t Start;
+    uint8_t Tail[4];
+    uint32_t Held;
+    uint32_t Length;
+    uint32_t Source[BOOKS_SCAN_GLYPHS];
+    char Line[BOOKS_SCAN_GLYPHS * 4U + 1U];
+    uint32_t Bytes;
+    uint32_t Count;
+    Books_ChapterTypeDef Candidate;
+    bool AwaitCouplet;
+    bool Sparse;
+    uint32_t Repeated;
+    bool Explicit;
+    bool BadNumbers;
+    uint32_t BodyLines;
+    bool Overflow;
+} Books_ParserTypeDef;
+
+static Books_ParserTypeDef scan __attribute__((section(BOOKS_DATA_SECTION)));
+static Books_ChapterTypeDef entries[2U * BOOKS_CHAPTERS] __attribute__((section(BOOKS_DATA_SECTION)));
+
+/**
+ * @brief 后台接受新书时先收回上次发布的视图。只读 Count 内已完整赋值的条目。
+ * @param[in] first 跳过书首 BOM 和空行的首个原文字节。
+ */
+void books_chapters_begin(uint32_t first)
+{
+    memset(&scan, 0, sizeof(scan));
+    scan.Start = scan.Offset = first;
+}
+
+/**
+ * @brief 检查当前完整 UTF-8 字是否在给定字集中。
+ * @param[in] text 零结尾的 UTF-8。
+ * @param[in] set 相邻排列的候选字符。
+ * @return 命中时返回当前字的字节数，空串或未命中返回零。
+ */
+static unsigned member(const char *text, const char *set)
+{
+    if (*text == 0)
+    {
+        return 0U;
+    }
+    char glyph[5] = {0};
+    unsigned bytes = 1U;
+    while (((uint8_t)text[bytes] & 0xC0U) == 0x80U)
+    {
+        ++bytes;
+    }
+    memcpy(glyph, text, bytes);
+    return strstr(set, glyph) != NULL ? bytes : 0U;
+}
+
+/**
+ * @brief 识别标题末端以连续点线连接页码的目录行，避免误当成正文中的章首。
+ * @param[in] line 归一后的完整 UTF-8 行。
+ * @return 末尾含点线及十进制页码时为真。
+ */
+static bool page_reference(const char *line)
+{
+    unsigned run = 0U;
+    unsigned digits = 0U;
+    for (const char *p = line; *p != 0; ++p)
+    {
+        if ((((uint8_t)*p & 0xC0U) == 0x80U) || (*p == ' '))
+        {
+            continue;
+        }
+        if (member(p, ".．·…") && !digits)
+        {
+            ++run;
+        }
+        else if ((run >= 2U) && member(p, "0123456789０１２３４５６７８９"))
+        {
+            ++digits;
+        }
+        else
+        {
+            run = digits = 0U;
+        }
+    }
+    return digits != 0U;
+}
+
+/**
+ * @brief 检查以第几章、回、卷开头的标题，拒绝回指前文的短句及带句读的无分隔正文。
+ * @param[in] text 已归一空格的短行。
+ * @return 章号后的首字节，无法识别返回空指针。
+ */
+static const char *numbered(const char *text)
+{
+    if (strncmp(text, "第", 3U) != 0)
+    {
+        return NULL;
+    }
+    const char *p = text + 3;
+    bool digits = false;
+    unsigned n;
+    while ((n = member(p, " 0123456789０１２３４５６７８９零〇一二三四五六七八九十百千万萬两兩廿卅壹贰貳叁參肆伍陆陸柒捌玖拾佰仟")) != 0U)
+    {
+        digits |= *p != ' ';
+        p += n;
+    }
+    if (!digits || (member(p, "章节節卷回部篇") == 0U))
+    {
+        return NULL;
+    }
+    p += 3;
+    if ((*p != 0) && !member(p, " :：|｜、.．—–-（(【《"))
+    {
+        if (member(p, "中了的里裏所曾") || !strncmp(p, "提到", 6U) || !strncmp(p, "写道", 6U) ||
+            !strncmp(p, "讲到", 6U) || !strncmp(p, "说过", 6U))
+        {
+            return NULL;
+        }
+        for (const char *s = p; *s != 0; ++s)
+        {
+            if ((((uint8_t)*s & 0xC0U) != 0x80U) && member(s, "。！？?!，,；;．"))
+            {
+                return NULL;
+            }
+        }
+    }
+    return p;
+}
+
+/**
+ * @brief 判定特殊章名与英文 Chapter，要求独立词界与可识别的数字。
+ * @param[in] text 已归一空格的短行。
+ * @return 是否是允许的标题。
+ */
+static bool special(const char *text)
+{
+    const char *p = text;
+    if ((*text == 'C') || (*text == 'c'))
+    {
+        for (const char *q = "chapter "; *q != 0; ++q, ++p)
+        {
+            if ((*p | 32) != *q || ((*q == ' ') && (*p != ' ')))
+            {
+                return false;
+            }
+        }
+        const char *digits = member(p, "IVXLCDMivxlcdm") ? "IVXLCDMivxlcdm" : "0123456789０１２３４５６７８９";
+        unsigned n;
+        if (!member(p, digits))
+        {
+            return false;
+        }
+        while ((n = member(p, digits)) != 0U)
+        {
+            p += n;
+        }
+    }
+    else
+    {
+        if (strncmp(p, "序章", 6U) && strncmp(p, "楔子", 6U) && strncmp(p, "尾声", 6U) &&
+            strncmp(p, "尾聲", 6U) && strncmp(p, "后记", 6U) && strncmp(p, "後記", 6U))
+        {
+            return false;
+        }
+        p += 6;
+    }
+    return (*p == 0) || member(p, " :：|｜、.．—–-（(【《");
+}
+
+/**
+ * @brief 识别独立的十进制数字或一至九十九的中文数，其他单字与正文不参与排序。
+ * @param[in] s 去除两端空格的短行。
+ * @return 正整数；零表示不构成分节数字。
+ */
+static unsigned section_number(const char *s)
+{
+    unsigned result = 0U;
+    if (member(s, "0123456789０１２３４５６７８９"))
+    {
+        while (*s != 0)
+        {
+            unsigned n = member(s, "0123456789０１２３４５６７８９");
+            if ((n == 0U) || (result >= BOOKS_CHAPTERS))
+            {
+                return 0U;
+            }
+            result = result * 10U + (n == 1U ? (unsigned)(*s - '0') : (uint8_t)s[2] - 0x90U);
+            s += n;
+        }
+        return result;
+    }
+    const char *digits = "一二三四五六七八九";
+    unsigned tens = 0U;
+    while (*s != 0)
+    {
+        if (!strncmp(s, "十", 3U) && !tens)
+        {
+            tens = result ? result : 1U;
+            result = 0U;
+        }
+        else
+        {
+            if (result || !member(s, digits))
+            {
+                return 0U;
+            }
+            for (unsigned i = 0; i < 9U; ++i)
+            {
+                if (!strncmp(s, digits + 3U * i, 3U))
+                {
+                    result = i + 1U;
+                    break;
+                }
+            }
+        }
+        s += 3;
+    }
+    return tens * 10U + result;
+}
+
+/**
+ * @brief 只把成对、等格式的短汉字行并到独立的回号，避免把普通首段吞作回目。
+ * @param[in] line 已去缩进的下一行。
+ * @return 两个四至十三字的分句之间仅有空格时为真。
+ */
+static bool couplet(const char *line)
+{
+    unsigned left = 0U;
+    unsigned right = 0U;
+    while (*line != 0)
+    {
+        if ((*line == ' ') && !left)
+        {
+            left = right;
+            right = 0U;
+            ++line;
+            continue;
+        }
+        Books_CharTypeDef ch = books_decode((const uint8_t *)line, strlen(line), true);
+        if ((ch.Codepoint < 0x3400U) || (ch.Codepoint > 0x9FFFU))
+        {
+            return false;
+        }
+        ++right;
+        line += ch.Bytes;
+    }
+    return (left >= 4U) && (left <= 13U) && (right >= 4U) && (right <= 13U);
+}
+
+/**
+ * @brief 登记一个完整候选。比较书首密集列表与后文相同位置的回目，每步只比较本条。
+ */
+static void append(void)
+{
+    scan.AwaitCouplet = false;
+    if (scan.Count == 2U * BOOKS_CHAPTERS)
+    {
+        scan.Overflow = true;
+        return;
+    }
+    if (scan.Explicit)
+    {
+        if (scan.Count && !scan.BodyLines && !strcmp(entries[scan.Count - 1U].Title, scan.Candidate.Title))
+        {
+            /* 只去掉目录中相邻的重复项，第二次印出的原文仍按正文排。 */
+            return;
+        }
+        if (!scan.Sparse && !scan.Repeated && (scan.Count >= 2U) &&
+            !strcmp(entries[0].Title, scan.Candidate.Title))
+        {
+            scan.Repeated = scan.Count;
+        }
+        if (scan.Repeated && (scan.Count < 2U * scan.Repeated) &&
+            strcmp(entries[scan.Count - scan.Repeated].Title, scan.Candidate.Title))
+        {
+            scan.Repeated = 0U;
+            scan.Sparse = true;
+        }
+        scan.Sparse |= (scan.Count != 0U) && (scan.BodyLines > 1U);
+    }
+    entries[scan.Count++] = scan.Candidate;
+    scan.BodyLines = 0U;
+}
+
+/**
+ * @brief 检查纯分隔线；没有确认为分行回目时仍保留在正文。
+ * @param[in] line 归一的非空行。
+ * @return 至少四个连续装饰字符时为真。
+ */
+static bool divider(const char *line)
+{
+    unsigned n;
+    unsigned count = 0U;
+    while ((n = member(line, "-_=─—*")) != 0U)
+    {
+        line += n;
+        ++count;
+    }
+    return !*line && (count >= 4U);
+}
+
+/**
+ * @brief 每个换行或文件末尾处理一次。暂存独占一行的回号，待下一个非空行判定是否分行。
+ */
+static void finish_line(void)
+{
+    if (scan.Length == 0U)
+    {
+        return;
+    }
+    const char *line = scan.Line;
+    if ((scan.Length <= BOOKS_SCAN_GLYPHS) && (scan.Line[scan.Bytes - 1U] == ' '))
+    {
+        --scan.Bytes;
+        --scan.Length;
+    }
+    scan.Line[scan.Bytes] = 0;
+    if ((scan.Length <= BOOKS_SCAN_GLYPHS) && divider(line))
+    {
+        return;
+    }
+    if (scan.AwaitCouplet)
+    {
+        size_t bytes = strlen(scan.Candidate.Title);
+        if ((scan.Length <= 27U) && (bytes + 1U + scan.Bytes < sizeof(scan.Candidate.Title)) && couplet(line))
+        {
+            scan.Candidate.Split = (uint8_t)bytes;
+            scan.Candidate.Title[bytes] = ' ';
+            strcpy(scan.Candidate.Title + bytes + 1U, line);
+            scan.Candidate.Body = scan.Offset;
+            append();
+            return;
+        }
+        append();
+    }
+    if (scan.Length > BOOKS_SCAN_GLYPHS)
+    {
+        ++scan.BodyLines;
+        return;
+    }
+    uint32_t body = scan.Offset;
+    const char *suffix = numbered(line);
+    bool is_hui = (suffix != NULL) && !strncmp(suffix - 3, "回", 3U);
+    if (is_hui && *suffix)
+    {
+        char *story = strstr(suffix, " 話說");
+        if (story == NULL)
+        {
+            story = strstr(suffix, " 话说");
+        }
+        if ((story != NULL) && (story - suffix >= 7))
+        {
+            *story = 0;
+            scan.Length = 0U;
+            for (const char *p = line; p < story; ++p)
+            {
+                scan.Length += ((uint8_t)*p & 0xC0U) != 0x80U;
+            }
+            body = scan.Source[scan.Length + 1U];
+        }
+    }
+    if (scan.Length > BOOKS_TITLE_GLYPHS)
+    {
+        ++scan.BodyLines;
+        return;
+    }
+    if ((suffix != NULL) || special(line))
+    {
+        if (page_reference(line))
+        {
+            return;
+        }
+        if (!scan.Explicit)
+        {
+            scan.Explicit = true;
+            scan.Count = 0U;
+        }
+    }
+    else
+    {
+        unsigned value = scan.Explicit ? 0U : section_number(line);
+        if (value == 0U)
+        {
+            ++scan.BodyLines;
+            return;
+        }
+        scan.BadNumbers |= (value != scan.Count + 1U) || ((scan.Count != 0U) && !scan.BodyLines);
+        if (scan.BadNumbers)
+        {
+            return;
+        }
+    }
+    scan.Candidate.Split = 0U;
+    scan.Candidate.Start = scan.Start;
+    scan.Candidate.Body = body;
+    strcpy(scan.Candidate.Title, line);
+    scan.AwaitCouplet = is_hui && !*suffix;
+    if (!scan.AwaitCouplet)
+    {
+        append();
+    }
+}
+
+/**
+ * @brief 折叠标题空格，按原始字节推进。长行越过上限后只找换行。
+ * @param[in] ch 完整的原文字符及其 UTF-8 表示。
+ */
+static void consume(Books_CharTypeDef ch)
+{
+    uint32_t offset = scan.Offset;
+    scan.Offset += ch.Bytes;
+    if (ch.Codepoint == '\n')
+    {
+        finish_line();
+        scan.Start = scan.Offset;
+        scan.Bytes = scan.Length = 0U;
+        return;
+    }
+    if (scan.Length > BOOKS_SCAN_GLYPHS)
+    {
+        return;
+    }
+    if ((ch.Codepoint == ' ') || (ch.Codepoint == '\t') || (ch.Codepoint == 0x3000U))
+    {
+        if ((scan.Bytes == 0U) || (scan.Line[scan.Bytes - 1U] == ' '))
+        {
+            return;
+        }
+        ch.Length = 1U;
+        ch.Text[0] = ' ';
+    }
+    if (scan.Length++ < BOOKS_SCAN_GLYPHS)
+    {
+        scan.Source[scan.Length - 1U] = offset;
+        memcpy(scan.Line + scan.Bytes, ch.Text, ch.Length);
+        scan.Bytes += ch.Length;
+    }
+}
+
+/**
+ * @brief 后台在可信边界顺序解码，分块尾部不足一个字时留到下一块，文件结束才交出目录。
+ * @param[in] src 本次预取的连续原文字节。
+ * @param[in] length 本块实际长度。
+ * @param[in] eof 是否到达文件结束。
+ * @return 未完成、完整只读目录、无章或失败。新一轮 begin 前目录不再修改。
+ */
+Books_IndexTypeDef books_chapters_feed(const uint8_t *src, uint32_t length, bool eof)
+{
+    while ((length != 0U) || (scan.Held != 0U))
+    {
+        Books_CharTypeDef ch;
+        if (scan.Held != 0U)
+        {
+            if (length != 0U)
+            {
+                scan.Tail[scan.Held++] = *src++;
+                --length;
+            }
+            ch = books_decode(scan.Tail, scan.Held, eof && (length == 0U));
+            if ((ch.Bytes == 0U) && (length == 0U))
+            {
+                break;
+            }
+            scan.Held -= ch.Bytes;
+            memmove(scan.Tail, scan.Tail + ch.Bytes, scan.Held);
+        }
+        else
+        {
+            ch = books_decode(src, length, eof);
+            if (ch.Bytes == 0U)
+            {
+                memcpy(scan.Tail, src, length);
+                scan.Held = length;
+                break;
+            }
+            src += ch.Bytes;
+            length -= ch.Bytes;
+        }
+        if (ch.Bytes != 0U)
+        {
+            consume(ch);
+        }
+    }
+    if (!eof)
+    {
+        return (Books_IndexTypeDef){.State = BOOKS_INDEX_PENDING};
+    }
+    finish_line();
+    if (scan.AwaitCouplet)
+    {
+        append();
+    }
+    if (!scan.Explicit && (scan.BadNumbers || (scan.Count < 3U)))
+    {
+        scan.Count = 0U;
+    }
+    if (scan.Overflow)
+    {
+        return (Books_IndexTypeDef){.State = BOOKS_INDEX_ERROR};
+    }
+    uint32_t skip = scan.Count >= 2U * scan.Repeated ? scan.Repeated : 0U;
+    return (Books_IndexTypeDef){scan.Count ? BOOKS_INDEX_READY : BOOKS_INDEX_EMPTY, scan.Count - skip, entries + skip};
+}

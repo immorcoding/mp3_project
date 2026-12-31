@@ -1,6 +1,6 @@
 # Foreground Task
 
-前台任务轮流调用注册表里各应用的 `foreground_step`，取最小返回值当睡眠时长，任何通知都提前叫醒，订阅卷事件，并量每个 step 的耗时。所有应用共用这一个任务：一步太长会拖住别的应用，没有锁或断言能拦住，所以靠耗时记录发现（ARC-26）。决定见 [ADR-0023](../../../docs/adr/0023-task-split-and-app-contract.md)、[architecture.apps](../../../docs/shape/architecture.apps.md)（ARC-23 至 ARC-27）与 [#202](https://github.com/immorcoding/mp3_project/issues/202) E、G 节；0.10.0 前台一次切（[#218](https://github.com/immorcoding/mp3_project/issues/218)）时落地，前台流程见 [music](../../apps/music/README.md) 和 [Books](../../apps/books/README.md)。
+前台任务轮流调用注册表里各应用的 `foreground_step`，取最小返回值当睡眠时长，任何通知都提前叫醒，订阅卷事件，并量每个 step 的耗时。所有应用共用这一个任务：一步太长会拖住别的应用，没有锁或断言能拦住，所以靠耗时记录发现（ARC-26）。决定见 [ADR-0023](../../../docs/adr/0023-task-split-and-app-contract.md)、[architecture.apps](../../../docs/shape/architecture.apps.md)（ARC-23 至 ARC-27）与 [#202](https://github.com/immorcoding/mp3_project/issues/202) E、G 节；0.10.0 前台一次切（[#218](https://github.com/immorcoding/mp3_project/issues/218)）时落地，前台流程见 [music](../../apps/music/README.md) 和 [Books](../../apps/books/README.md)。Books 在正文空闲时用第二个 SD 槽顺读每次至多 4 KiB，交给后台识别章节，退出或换卷时一起关闭。
 
 分工规则：会等的不进 GUI，吃 CPU 的不进前台任务。前台任务只做“读一行文件、拷内存、发布界面数据”这类短活，不碰 Flash 卷，不做 CPU 重活（重活进后台任务）。
 

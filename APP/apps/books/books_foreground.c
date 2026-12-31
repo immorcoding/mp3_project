@@ -3,6 +3,7 @@
  * @brief 从选中书籍读取有界原文块。文件令牌始终由前台任务持有。
  */
 #include "APP/apps/books/books_app.h"
+#include "APP/apps/books/books_index.h"
 #include "APP/tasks/foreground/foreground_task.h"
 #include "APP/tasks/volume/volume_event.h"
 #include "Service/filesystem/filesystem_file.h"
@@ -160,8 +161,13 @@ uint32_t books_foreground_step(void)
         {
             return 1U;
         }
-        if ((reader.File.Token != 0U) && ((selection->VolumeSequence != reader.Next.VolumeSequence) ||
-            (selection->Serial != reader.Next.Serial) || (strcmp(selection->Path, reader.Next.Path) != 0)))
+        bool changed = (selection->VolumeSequence != reader.Next.VolumeSequence) ||
+                       (selection->Serial != reader.Next.Serial) || (strcmp(selection->Path, reader.Next.Path) != 0);
+        if (changed && !books_prefetch_close())
+        {
+            return BOOKS_BUSY_RETRY_MS;
+        }
+        if ((reader.File.Token != 0U) && changed)
         {
             /* 关闭忙不推进已见序号，下一步仍会采收最新需求。 */
             if (!books_close())
@@ -191,7 +197,7 @@ uint32_t books_foreground_step(void)
     Volume_StatusTypeDef sd = volume_status(VOLUME_ID_SD);
     if (!sd.Mounted || (sd.Sequence != selection->VolumeSequence))
     {
-        if (!books_close())
+        if (!books_prefetch_close() || !books_close())
         {
             return BOOKS_BUSY_RETRY_MS;
         }
@@ -200,7 +206,7 @@ uint32_t books_foreground_step(void)
     }
     if (reader.Idle)
     {
-        return FOREGROUND_WAIT_FOREVER;
+        return books_prefetch_step(selection);
     }
     if (!reader.Closing)
     {
@@ -229,6 +235,11 @@ uint32_t books_foreground_step(void)
     if (volume_status(VOLUME_ID_SD).Sequence == sd.Sequence)
     {
         ui_cell_write(&books_result_cell, result);
+        if (selection->Revision != 0U)
+        {
+            /* 还块或首屏索引需求可能与本次翻页通知合并，再调一次才能接续空闲预取。 */
+            foreground_task_wake();
+        }
         if (result->Available && (selection->Revision == 0U))
         {
             /* 只在成功发布首块后汇总一次，计入短读、槽位等待和清理，不含绘制。 */
