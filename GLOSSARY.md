@@ -224,6 +224,9 @@ _Avoid_: 曲目标签、资源数据载荷
 对包内 Metadata/Data 的临时只读引用，不拥有数据，有效期受来源内存窗口约束。
 _Avoid_: 可跨 QSPI 映射切换长期持有的资源副本
 
+**字体位图总量（Font Bitmap Bytes）**：
+单套字体中解码后连续存放的字形位图字节数，排除 notdef 和空盒字形。字体载荷长度另计 bin 中的表、字形头和字距数据。
+
 **资源版本（ResourceVersion）**：
 单个资源条目内容的版本，与整包的 PackageVersion、容器的 FormatVersion 分别表示不同层级的变化。
 

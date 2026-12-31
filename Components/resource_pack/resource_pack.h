@@ -101,8 +101,8 @@ typedef enum
     RESOURCE_PACK_CODEPOINT_ENCODING_UNICODE = 1U   /**< Unicode 码点。 */
 } ResourcePack_CodepointEncodingTypeDef;
 
-/** @brief 字体位图总量上限（不含）；LV_FONT_FMT_TXT_LARGE = 0 时位图索引只有 20 位。 */
-#define RESOURCE_PACK_FONT_BITMAP_LIMIT_BYTES  0x100000U
+/** @brief 产品单套字形位图总量上限（2 MiB，不含）；不限制整个字体 bin 的长度。 */
+#define RESOURCE_PACK_FONT_BITMAP_LIMIT_BYTES  0x200000U
 
 /** @brief 已打开资源包的公共头信息。 */
 typedef struct

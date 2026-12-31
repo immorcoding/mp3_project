@@ -16,12 +16,12 @@
 | 区 | 所有者 | 写入时机 | 读者 |
 |---|---|---|---|
 | `.sdram_font_resource`（`__external_resource_font_*`，0xA4800 B） | Resource Service | `Service_Resource_Init()`：正式 SDRAM 初始化后、任务启动前复制，校验目标 CRC 后 Clean | 本模块在 `Service_GUI_Init()` 中只读一次 |
-| `.sdram_gui_font`（`__gui_font_decode_*`，0xA8000 B） | 本模块 | `Service_GUI_Init()`：GUI Task 中、曲名 Label 创建前，解码器一次写完 | LVGL 渲染（GUI Task，CPU）：唱盘页曲名、Queue 曲名与歌手 |
+| `.sdram_gui_font`（`__gui_font_decode_*`，0xB8000 B） | 本模块 | `Service_GUI_Init()`：GUI Task 中、曲名 Label 创建前，解码器一次写完 | LVGL 渲染（GUI Task，CPU）：唱盘页曲名、Queue 曲名与歌手 |
 
 - 启动顺序：两区都是 NOLOAD，内容在各自所有者写入前无效；FONT 区在消费者任务启动前填好，解码区在第一次渲染前填好。破坏性 SDRAM 诊断只在业务占用前运行，与两区不重叠使用。
 - MPU：两区都在 `0xC0000000` 32 MiB 区域内（可缓存、写回、不可执行），只放数据，不需要新区域。
 - Cache：FONT 区由 Resource Service 复制后 Clean（RES-6），本模块经 Cache 只读，不需要 Invalidate（同一 CPU 写读）。解码区只经 CPU 读写，LVGL 软件渲染逐字形读取位图，不作 DMA2D 或 SPI DMA 的源，所以不做 Cache 维护。两区按 32 B 对齐，大小是 32 的倍数，Clean 取整不越出自身归属。
-- 容量：FONT 区 0xA4800 = 673,792 B，入库字体 bin 623,520 B（余量 50,272 B）；解码区 0xA8000 = 688,128 B，当前字体在 Cortex-M7 上需要 636,240 B（32 位指针估算，余量 51,888 B；主机 64 位 636,944 B，实测）。两区在 Pack v4 起各比 v3 扩 64 KiB（0x94800 与 0x98000），为今后小幅扩充字集留余量。链接脚本断言两区大小；运行期仍按区大小核对（Resource 核对目标容量，本模块核对 Measure 结果），超出时走可选资源 WARN 或字体回退。
+- 容量：载荷区 0xA4800 = 673,792 B，曲名字体 bin 为 623,520 B（余量 50,272 B）。大字体模式将每个字形描述从 8 B 扩到 16 B，7620 个字形增加 60,960 B。曲名解码区随之增加 64 KiB 至 0xB8000 = 753,664 B，按 Cortex-M7 ABI 需要 697,200 B（余量 56,464 B），64 位主机实测 697,904 B。链接脚本断言两区大小；运行期 Resource 检查整个 bin 的目标容量，GUI 检查 Measure 给出的解码需求，超出时走可选资源 WARN 或字体回退。
 
 ## 解码器私有 Interface
 
@@ -29,7 +29,7 @@
 - `service_gui_font_decode_build(bin, bin_size, region, region_size, font, info)`：校验、检查容量、再写 `region`，并填写调用者持有的 `lv_font_t`。`region` 首地址须按 `SERVICE_GUI_FONT_DECODE_REGION_ALIGN`（8 B）对齐。`info` 可为 `NULL`。
 - `service_gui_font_decode_status_text(status)`：返回简短英文原因，供启动 WARN 使用。
 
-结果用 `Service_GUI_FontDecodeStatusTypeDef`：`OK`、`INVALID_PARAM`、`FORMAT_ERROR`（截断，或表长、偏移、字形头相互矛盾）、`UNSUPPORTED`（压缩位图、子像素、`bpp` 不是 1/2/3/4/8、未知 cmap 或 kern 格式）、`CODEPOINT_RANGE`（码点超出 Unicode，或稀疏列表项超出其范围）、`BITMAP_TOO_LARGE`（位图总量不小于 1 MiB）、`OUTPUT_TOO_SMALL`。
+结果用 `Service_GUI_FontDecodeStatusTypeDef`：`OK`、`INVALID_PARAM`、`FORMAT_ERROR`（截断，或表长、偏移、字形头相互矛盾）、`UNSUPPORTED`（压缩位图、子像素、`bpp` 不是 1/2/3/4/8、未知 cmap 或 kern 格式）、`CODEPOINT_RANGE`（码点超出 Unicode，或稀疏列表项超出其范围）、`BITMAP_TOO_LARGE`（位图总量不小于 2 MiB）、`OUTPUT_TOO_SMALL`。
 
 失败一律发生在写入之前：`region` 与 `font` 保持原样。只可在 GUI Task 调用。不使用 LVGL 堆，不分配内存，不访问硬件，不记日志，不依赖 FreeRTOS。
 
@@ -52,7 +52,12 @@
 | kern | 字距对描述加编号与值数组，或类别描述加左右映射与值表；没有 kern 分段时无此块 |
 | 位图 | 重排后的位图，字形之间首尾相接 |
 
-尺寸只取决于输入，不取决于调用顺序。提交的真实字体（7620 个字形、56 个 cmap 子表、520360 B 位图、7252 个字距对）需要 636,240 B（Cortex-M7，32 位指针估算；主机 64 位指针为 636,944 B）。
+提交的真实字库各含 7620 个字形、56 个 cmap 子表和 7252 个字距对。成功后日志的 `bytes` 记录解码输出区占用，各部分按 8 B 对齐。
+
+| 字体 | bin 长度 | 位图总量 | 主机 x64 解码实测 | Cortex-M7 ABI 核算 |
+| --- | ---: | ---: | ---: | ---: |
+| 12 px 曲名 | 623,520 B | 520,360 B | 697,904 B | 697,200 B |
+| 20 px 正文样包 | 1,450,880 B | 1,340,104 B | 1,517,648 B | 1,516,944 B |
 
 ## 与 `lv_font_load` 的差别
 
@@ -62,8 +67,8 @@
 - **FORMAT0_FULL 的空位不进列表。** `lv_font_conv` 允许 FORMAT0_FULL 子表带空位，字集外码点的偏移写 0，与范围首字相同；LVGL 8.3 直接查这种子表会把空位画成范围首字。字形编号随码点递增且互不相同，所以首项之后偏移为 0 的码点只能是空位，转换时跳过。真实字体的 U+951D–U+957F 子表有 21 个这样的空位，例如镕（U+9555）原先会画成锝（U+951D），现在画占位框；整个基本平面能查到字形的码点恰为生成脚本的 7619 个字符（Pack v3 的字集是 7540 个；修正前是 8057 个，多出的 517 个都是空位误配）。模拟器缺字场景（`music_title_missing_glyph`）在真实 LVGL 渲染中确认。
 - **先完整校验再写输出区。** `lv_font_load` 边读边分配，出错时留下半成品。
 
-没有 kern 分段（`tables_count` 小于 4）时字体不带字距。kern 类别映射在输出区补零到字形数，LVGL 以任意合法字形编号索引都不越界。不实现压缩位图（`LV_USE_FONT_COMPRESSED = 0`）；`LV_FONT_FMT_TXT_LARGE = 0`，位图总量不小于 1 MiB 的字体被拒绝（口径同 `RESOURCE_PACK_FONT_BITMAP_LIMIT_BYTES`）。
+没有 kern 分段（`tables_count` 小于 4）时字体不带字距。kern 类别映射在输出区补零到字形数，LVGL 以任意合法字形编号索引都不越界。位图为未压缩格式（`LV_USE_FONT_COMPRESSED = 0`），字形位图索引用 32 位（`LV_FONT_FMT_TXT_LARGE = 1`）。解码器按 `RESOURCE_PACK_FONT_BITMAP_LIMIT_BYTES` 拒绝位图总量达到 2 MiB 的字体。
 
 ## 验证
 
-`Tests/gui_font` 用最小 `lvgl.h` 替身编译本 Module 与 Component，不链接 LVGL。保真边界见 [Tests/gui_font/README.md](../../../Tests/gui_font/README.md)：主机 PASS 证明解码结果与独立参照一致、失败输入干净地失败；不证明 LVGL 真实渲染、SDRAM/Cache 行为或板上解码耗时。
+`Tests/gui_font` 用生产 LVGL 字体接口验证解码和字形查找。20 px 样包实测位图索引超过 1 MiB 的“龙”字可读。固件的 SDRAM 地址与容量查 Debug/Release 的链接映射，硬件耗时和屏幕观感留待板测。验证入口和保真边界见 [Tests/gui_font/README.md](../../../Tests/gui_font/README.md)。

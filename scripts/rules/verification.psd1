@@ -22,6 +22,7 @@
         'monitor_warn'
         'touch'
         'board_test_card'
+        'package_maker'
     )
 
     # 每条规则描述一个主机测试工程真正编译或覆盖的生产路径。
@@ -173,6 +174,9 @@
                 '^Components/resource_pack/'
                 '^Resources/fonts/'
                 '^Tests/gui_font/'
+                '^Middlewares/Third_Party/LVGL/'
+                '^Tools/gui_simulator/config/sim_lv_conf\.h$'
+                '^Tools/package_maker/(lv_font_bin|rpkc_pack)\.py$'
             )
         }
         @{
@@ -373,6 +377,16 @@
                 '^Tools/board_test_card/'
                 # test_card_seek.py 逐字节核对提交进仓库的 Xing 精度夹具。
                 '^Tests/playback_service/fixtures/xing/'
+            )
+        }
+        @{
+            Name = 'package_maker'
+            Kind = 'Python'
+            TestDirectory = 'Tools/package_maker/tests'
+            PathPatterns = @(
+                '^Tools/package_maker/'
+                '^Resources/(fonts|imgs)/'
+                '^Middlewares/Third_Party/FatFs/src/option/cc936\.c$'
             )
         }
     )

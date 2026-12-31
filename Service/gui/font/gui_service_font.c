@@ -8,7 +8,7 @@
   *          载荷可用时先 Measure 再 Build，把字形描述、cmap、字距与重排位图写进链接器为本模块
   *          预留的 `.sdram_gui_font` 区，并填写本模块持有的 lv_font_t；只读访问 Resource 的 FONT
   *          区，不写回。成功记一条 INFO（字形数、解码耗时），不可用或失败记一条带原因的 WARN，
-  *          曲名 Label 改用 lv_font_montserrat_12。不使用 LVGL 堆，不改 lv_conf.h。
+  *          曲名 Label 改用 lv_font_montserrat_12。不使用 LVGL 堆。
   *
   *          解码区只经 CPU 读写（LVGL 软件渲染逐字形读取位图），不作 DMA 源或目标，
   *          因此不需要 Cache 维护。

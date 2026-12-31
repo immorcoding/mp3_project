@@ -36,6 +36,8 @@
 #define GUI_FONT_KERN_FORMAT_PAIRS   0U
 #define GUI_FONT_KERN_FORMAT_CLASSES 3U
 
+_Static_assert(LV_FONT_FMT_TXT_LARGE == 1, "Large font bitmap indexes require LV_FONT_FMT_TXT_LARGE");
+
 /** @brief kern 的存在与种类。 */
 typedef enum
 {
@@ -385,7 +387,7 @@ static Service_GUI_FontDecodeStatusTypeDef gui_font_process_cmaps(GuiFont_PlanTy
 /**
  * @brief 校验 loca 与每个字形条目，并（给定输出块时）写出字形描述与重排后的位图。
  *
- * 位图总量达到 1 MiB 即失败。重排与 lv_font_load 的结果逐字节一致：条目中字形头占 HeaderBits 位，
+ * 位图总量达到 2 MiB 即失败。重排与 lv_font_load 的结果逐字节一致：条目中字形头占 HeaderBits 位，
  * 位图自第 HeaderBits 位起，非整字节时整体左移 HeaderBits % 8 位。
  * @param[in,out] plan 校验计划；校验时写 BitmapBytes。
  * @param[in] region 输出区首地址；NULL 表示只校验。

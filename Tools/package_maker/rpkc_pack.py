@@ -276,7 +276,7 @@ def build_image_metadata(metadata: dict[str, Any], data_length: int) -> tuple[by
 def build_font_metadata(metadata: dict[str, Any], data: bytes) -> tuple[bytes, dict[str, Any]]:
     """编码 FONT Metadata V1（固定 32 B），字形数、字号与行高取自 bin 本身。
 
-    条目 Data 即 lv_font_conv 未压缩 bin 的原样字节；位图总量不小于 1 MiB 时拒绝。
+    条目 Data 即 lv_font_conv 未压缩 bin 的原样字节；位图总量不小于 2 MiB 时拒绝。
     """
 
     version = parse_integer(metadata.get("version", 1), "metadata.version")
