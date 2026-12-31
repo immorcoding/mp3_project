@@ -3,6 +3,7 @@
  * @brief 后台先扫描 SD 卡 Books，完成后按需恢复或提交机内盘阅读记录。
  */
 #include "APP/apps/books/books_app.h"
+#include "APP/apps/books/books_index.h"
 #include "APP/tasks/background/background_task.h"
 #include "APP/apps/books/books_resume.h"
 #include "APP/tasks/volume/volume_event.h"
@@ -25,6 +26,7 @@ typedef enum
 typedef struct
 {
     Books_PhaseTypeDef Phase;
+    bool IndexTurn;
     TickType_t Started;
     Books_ShelfTypeDef Shelf;
     Service_Filesystem_DirectoryHandleTypeDef Directory;
@@ -267,12 +269,25 @@ static uint32_t books_scan_step(void)
  */
 uint32_t books_background_step(void)
 {
-    bool scanning = (scan.Phase != BOOKS_IDLE) || (scan.Shelf.VolumeSequence != volume_status(VOLUME_ID_SD).Sequence);
-    uint32_t wait = books_scan_step();
-    if (wait != BACKGROUND_WAIT_FOREVER)
+    Volume_StatusTypeDef sd = volume_status(VOLUME_ID_SD);
+    uint32_t volume = sd.Mounted ? sd.Sequence : 0U;
+    if ((scan.Phase != BOOKS_IDLE) || (scan.Shelf.VolumeSequence != sd.Sequence))
     {
-        return wait;
+        uint32_t scan_wait = books_scan_step();
+        /* 扫描最后一次 Close 也独占本步，下一圈再碰 Flash 或归还旧卷预取块。 */
+        return scan_wait == BACKGROUND_WAIT_FOREVER ? 0U : scan_wait;
     }
-    /* 扫描最后一次 Close 也独占本步，下一圈再碰 Flash。 */
-    return scanning ? 0U : books_resume_step(&scan.Shelf);
+    /* 机内盘操作和索引块各占一轮；双方都有工作时交替，归还原文块不会饿死保存。 */
+    if (scan.IndexTurn && books_index_step(volume))
+    {
+        scan.IndexTurn = false;
+        return 0U;
+    }
+    uint32_t wait = books_resume_step(&scan.Shelf);
+    scan.IndexTurn = wait != BACKGROUND_WAIT_FOREVER;
+    if (!scan.IndexTurn)
+    {
+        (void)books_index_step(volume);
+    }
+    return wait;
 }

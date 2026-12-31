@@ -4,6 +4,7 @@
  */
 #include "APP/apps/books/books_app.h"
 #include "APP/apps/books/books_resume.h"
+#include "APP/apps/books/books_index.h"
 #include "APP/tasks/foreground/foreground_task.h"
 #include "APP/tasks/volume/volume_event.h"
 #include "Service/filesystem/filesystem_file.h"
@@ -14,6 +15,7 @@
 
 typedef struct
 {
+    Books_SelectionTypeDef Session; /**< 当前正文会话，临时复核文件不会替换它。 */
     Books_SelectionTypeDef Selection;
     Books_SelectionTypeDef Next;
     Books_ResultTypeDef Result;
@@ -56,14 +58,18 @@ static bool books_close(void)
 }
 
 /**
- * @brief 从书首去掉连续空行，避免前几块全是换行时把正文误当作空书。正文行首缩进保留。
+ * @brief 从书首去掉连续空行，保留 BOM 标记与正文行首缩进。
  * @param[in,out] result 仅在原文块满或文件结束时移动有效字节，Offset 始终指向原文件。
  */
 static void books_skip_blank_lines(Books_ResultTypeDef *result)
 {
+    if ((result->Offset == 0U) && (result->Length >= 3U) &&
+        (memcmp(result->Bytes, "\xef\xbb\xbf", 3U) == 0))
+    {
+        result->Utf8Bom = true;
+    }
     uint32_t skip = 0U;
-    uint32_t pos = ((result->Offset == 0U) && (result->Length >= 3U) &&
-                    (memcmp(result->Bytes, "\xef\xbb\xbf", 3U) == 0)) ? 3U : 0U;
+    uint32_t pos = ((result->Offset == 0U) && result->Utf8Bom) ? 3U : 0U;
     while (pos < result->Length)
     {
         uint8_t c = result->Bytes[pos];
@@ -192,8 +198,18 @@ uint32_t books_foreground_step(void)
         {
             return 1U;
         }
-        if ((reader.File.Token != 0U) && ((selection->VolumeSequence != reader.Next.VolumeSequence) ||
-            (selection->Serial != reader.Next.Serial) || (strcmp(selection->Path, reader.Next.Path) != 0)))
+        /* 首尾取样复用正文槽。索引以实际选书为准，临时借出正文槽不代表离开阅读。 */
+        bool switched = !reader.Next.Identify &&
+                        ((reader.Session.VolumeSequence != reader.Next.VolumeSequence) ||
+                         (reader.Session.Serial != reader.Next.Serial) ||
+                         (strcmp(reader.Session.Path, reader.Next.Path) != 0));
+        bool changed = switched || (selection->VolumeSequence != reader.Next.VolumeSequence) ||
+                       (strcmp(selection->Path, reader.Next.Path) != 0);
+        if (switched && !books_prefetch_close())
+        {
+            return BOOKS_BUSY_RETRY_MS;
+        }
+        if ((reader.File.Token != 0U) && changed)
         {
             /* 关闭忙不推进已见序号，下一步仍会采收最新需求。 */
             if (!books_close())
@@ -207,6 +223,10 @@ uint32_t books_foreground_step(void)
         }
         reader.Seen = seen;
         *selection = reader.Next;
+        if (!selection->Identify)
+        {
+            reader.Session = *selection;
+        }
         reader.Idle = false;
         reader.Started = xTaskGetTickCount();
         memset(result, 0, sizeof(*result));
@@ -224,16 +244,17 @@ uint32_t books_foreground_step(void)
     Volume_StatusTypeDef sd = volume_status(VOLUME_ID_SD);
     if (!sd.Mounted || (sd.Sequence != selection->VolumeSequence))
     {
-        if (!books_close())
+        if (!books_prefetch_close() || !books_close())
         {
             return BOOKS_BUSY_RETRY_MS;
         }
         selection->Path[0] = 0;
+        reader.Session.Path[0] = 0;
         return FOREGROUND_WAIT_FOREVER;
     }
     if (reader.Idle)
     {
-        return FOREGROUND_WAIT_FOREVER;
+        return reader.Session.Path[0] ? books_prefetch_step(&reader.Session) : FOREGROUND_WAIT_FOREVER;
     }
     if (!reader.Closing)
     {
@@ -263,6 +284,11 @@ uint32_t books_foreground_step(void)
     if (volume_status(VOLUME_ID_SD).Sequence == sd.Sequence)
     {
         ui_cell_write(&books_result_cell, result);
+        if (selection->Revision != 0U)
+        {
+            /* 还块或首屏索引需求可能与本次翻页通知合并，再调一次才能接续空闲预取。 */
+            foreground_task_wake();
+        }
         if (result->Available && !selection->Identify && (selection->Revision == 0U))
         {
             /* 只在成功发布首块后汇总一次，计入短读、槽位等待和清理，不含绘制。 */

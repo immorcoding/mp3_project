@@ -6,6 +6,7 @@
 #define BOOKS_RESUME_H
 
 #include "APP/apps/books/books_app.h"
+#include "APP/apps/books/books_text.h"
 
 typedef struct
 {
@@ -19,6 +20,8 @@ typedef struct
     Books_FingerprintTypeDef Identity;
     char Path[SERVICE_FILESYSTEM_PATH_MAX_BYTES + 1U]; /**< 空路径专指阅读偏好。 */
     uint64_t Offset;
+    uint32_t Rewind; /**< 保存页首之前已实际排过的一处原文位置，零表示没有。 */
+    Books_EncodingTypeDef Encoding; /**< 已判定的会话编码，避免从歧义尾页重新猜。 */
     uint8_t Pixels;
     bool Night;
 } Books_RecordTypeDef;
@@ -35,7 +38,9 @@ typedef struct
 
 typedef struct
 {
+    Books_EncodingTypeDef Encoding;
     bool Candidate; /**< 路径命中，仍需比对内容。 */
+    uint32_t Rewind;
     uint64_t Order; /**< 仅验明身份后非零。 */
     uint64_t Offset;
 } Books_PositionTypeDef;

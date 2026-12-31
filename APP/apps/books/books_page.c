@@ -3,7 +3,6 @@
  * @brief 按真实字形前进量和可用行数分页，原文定位独立于显示串。
  */
 #include "APP/apps/books/books_page.h"
-#include "APP/apps/books/books_text.h"
 
 #include <string.h>
 
@@ -37,13 +36,14 @@ static bool closing(uint32_t cp)
  * @brief 暂写一行。逐字符记录合法断点，末字以无后继计宽，行内才计入字偶距。
  * @param[out] text 至少可容纳 BOOKS_LINE_GLYPHS 个完整字符的临时区。
  * @param[in] metrics 当前阅读字号的度量。
+ * @param[in] encoding 当前阅读会话的编码。
  * @param[in] src 本行原文首字节。
  * @param[in] length 可用原文字节。
  * @param[in] eof 本块是否抵达文件末尾。
  * @return 断点的原文与显示长度，原文长度为零表示本行尚需续读。
  */
 static Books_LineTypeDef measure_line(char *text, const Service_GUI_ReaderMetricsTypeDef *metrics,
-                                     const uint8_t *src, uint32_t length, bool eof)
+                                     Books_EncodingTypeDef encoding, const uint8_t *src, uint32_t length, bool eof)
 {
     Books_LineTypeDef line = {0};
     Books_LineTypeDef legal = {0};
@@ -55,7 +55,7 @@ static Books_LineTypeDef measure_line(char *text, const Service_GUI_ReaderMetric
         {
             return eof ? line : (Books_LineTypeDef){0};
         }
-        Books_CharTypeDef ch = books_decode(src + line.Bytes, length - line.Bytes, eof);
+        Books_CharTypeDef ch = books_decode(encoding, src + line.Bytes, length - line.Bytes, eof);
         if (ch.Bytes == 0U)
         {
             return (Books_LineTypeDef){0};
@@ -88,7 +88,7 @@ static Books_LineTypeDef measure_line(char *text, const Service_GUI_ReaderMetric
 
 /**
  * @brief 只提交完整行，行尾跨块时由调用方保留从 End 开始的原文。满页即交付，不预读下页空行。
- * @param[in,out] page 初始化为零并把 Start、End 设为同一原文位置。成功后 Text 以零结尾。
+ * @param[in,out] page 初始化为零并设置会话编码，把 Start、End 设为同一原文位置。成功后 Text 以零结尾。
  * @param[in] metrics 当前度量，行数和行宽均为正。
  * @param[in] src 从页内 End 开始的连续原文。
  * @param[in] length 可用字节。
@@ -106,7 +106,7 @@ bool books_page_feed(Books_PageTypeDef *page, const Service_GUI_ReaderMetricsTyp
             return true;
         }
         char *tail = page->Text + page->Length;
-        Books_LineTypeDef line = measure_line(tail + gap, metrics, src, length, eof);
+        Books_LineTypeDef line = measure_line(tail + gap, metrics, page->Encoding, src, length, eof);
         if (line.Bytes == 0U)
         {
             return false;

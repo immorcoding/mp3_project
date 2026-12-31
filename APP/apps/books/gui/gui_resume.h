@@ -6,6 +6,7 @@
 #define GUI_RESUME_H
 
 #include "APP/apps/books/books_app.h"
+#include "APP/apps/books/books_text.h"
 
 void gui_resume_init(const Books_ShelfTypeDef *shelf);
 void gui_resume_reset(void);
@@ -14,9 +15,10 @@ void gui_resume_exit(void);
 void gui_resume_step(void);
 void gui_resume_idle(void);
 void gui_resume_interrupt(void);
-void gui_resume_visible(uint64_t offset, uint64_t size);
+void gui_resume_visible(uint64_t offset, uint64_t size, Books_EncodingTypeDef encoding, uint64_t rewind);
 void gui_resume_moved(void);
-bool gui_resume_anchor(uint64_t actual_size, uint64_t *offset);
+bool gui_resume_anchor(uint64_t actual_size, uint64_t *offset, Books_EncodingTypeDef *encoding,
+                       uint64_t *rewind);
 bool gui_resume_position(uint16_t shelf_index, uint64_t *offset, uint64_t *size, uint64_t *order);
 bool gui_resume_preferences(uint8_t *pixels, bool *night);
 void gui_resume_set_preferences(uint8_t pixels, bool night, uint8_t changed);

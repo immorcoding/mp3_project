@@ -81,6 +81,7 @@ typedef struct
 {
     lv_obj_t *surface;
     lv_obj_t *body;
+    lv_obj_t *heading;
     lv_obj_t *notice;
     lv_obj_t *navigation;
     lv_obj_t *back;

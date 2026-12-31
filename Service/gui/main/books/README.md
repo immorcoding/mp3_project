@@ -11,8 +11,10 @@
 
 `Service_GUI_ReaderApply` 接收打开中、空书、失败、正文或关闭状态。打开时复制原文书名供底部菜单显示。排版前调用 `Service_GUI_ReaderMeasure` 绑定真实字体，按行高与行距返回可用行数、行宽与字形前进量函数。正文由 Label 复制带显式换行的 UTF-8 串，使用 LONG_CLIP，避免再次折行。默认 16 px，解码与回退遵守[字库生命周期](../../font/README.md)。没有可用正文时以常驻字体显示英文提示和 Books。
 
+章首页用 `Service_GUI_ReaderOpening` 同步提交章名、实际行数与正文。标题标签与正文一起切换字体，按相同行距居中显示，正文下移相应的行数。切回普通页时隐藏标题并恢复正文位置。
+
 阅读层是 Main 横滑视口的同级对象，盖住圆点和书架，沿用状态栏。短按中央 40% 同时显示顶部导航与底部菜单，点空白处或 Done 收起。正文左 30% 或右滑发上一页，右 30% 或左滑发下一页。按下时锁定目标，松手时只判一次，横移需达到 LVGL 手势门限且超过纵移。垂直拖动、长按不翻页。按钮与菜单独立命中，拖动不下传。返回按钮发 `SERVICE_GUI_INPUT_BOOK_BACK`，应用使旧需求失效，关闭阅读层。状态栏的 USER_1 状态随阅读层切换，未复制系统信息。
 
 应用通过 `Service_GUI_ReadingNotice` 同步传入英文保存提示，传空指针收起。书架与阅读层各有一个常驻隐藏标签，出现时不接受触摸、不重排正文。提示期限由应用按 GUI 步维护。
 
-用 [模拟器](../../../../Tools/gui_simulator/README.md) 的 books、books_hold、reader、reader_turns、reader_errors、reader_no_font、pager 场景验证。模拟器 H 键查看堆余量，真实触摸、拖动帧耗时和并发播放由板测验证。
+用 [模拟器](../../../../Tools/gui_simulator/README.md) 的 books、books_hold、reader、reader_turns、reader_chapters、reader_resume、reader_resume_chapter、reader_errors、reader_no_font、pager 场景验证。模拟器 H 键查看堆余量，真实触摸、拖动帧耗时和并发播放由板测验证。

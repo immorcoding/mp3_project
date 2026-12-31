@@ -50,6 +50,7 @@ typedef struct
     uint32_t HeadCrc;
     uint32_t TailCrc;
     bool Available;           /**< 成功时 Length 可以为零，失败时不展示任何字节。 */
+    bool Utf8Bom;             /**< 书首含 UTF-8 BOM，前导空行裁去后也保留标志。 */
     uint64_t Size;            /**< 原文件总字节数。 */
     uint64_t Offset;          /**< 当前块首字节在原文中的位置，含跳过的书首空行。 */
     uint32_t Length;          /**< Bytes 的有效字节数，含可能的 BOM 或半个字符。 */

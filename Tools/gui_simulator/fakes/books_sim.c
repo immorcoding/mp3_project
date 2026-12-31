@@ -169,9 +169,20 @@ static const char east[] = "\xef\xbb\xbf"
     "河岸边的柳树又绿了。河对岸传来两声短短的汽笛。";
 static const char west[] = "西港来信\nThe last ferry leaves at six.\n\n"
                            "我把那张旧船票夹在书里。票的背面有一个字：龍。\n\n六点，渡口见。";
-static const char *file_text;
-static uint32_t position;
-static unsigned delay;
+static const char chapters[] = "一封没有邮票的信，夹在夜航日志的扉页。\n"
+    "第１章　灯塔\r\n风从海面上来，带着淡淡的盐味。\n老船长把望远镜递给我，指了指岸边。\n"
+    "第二章　天还没有亮的时候，我们已经离开了熟悉的港湾\n"
+    "桥边的渔船刚刚点起灯。\n远处一声汽笛，惊起一群白鸟。\n"
+    "第三回\n春风拂柳岸　夜雨过石桥\n水面像一面镜子。\n"
+    "尾声\n最后一班船，终于靠岸了。";
+
+typedef struct
+{
+    const char *Text;
+    uint32_t Position;
+    unsigned Delay;
+} BooksSim_FileTypeDef;
+static BooksSim_FileTypeDef slots[2];
 
 /**
  * @brief 书籍按完整路径使用不同字节流。故障卡分别提供打开失败、空书和慢读。
@@ -198,18 +209,28 @@ Service_StatusTypeDef Service_Filesystem_OpenFile(Service_Filesystem_VolumeTypeD
     {
         return SERVICE_NOT_FOUND;
     }
-    delay = strcmp(path, "Books/Slow.txt") == 0 ? 150U : 0U;
-    file_text = strcmp(path, "Books/West/Harbor.txt") == 0 ? west : east;
-    if (strcmp(path, "Books/Empty.txt") == 0)
+    unsigned slot = slots[0].Text ? 1U : 0U;
+    BooksSim_FileTypeDef *opened = &slots[slot];
+    if (opened->Text != NULL)
     {
-        file_text = "";
+        return SERVICE_BUSY;
+    }
+    opened->Delay = strcmp(path, "Books/Slow.txt") == 0 ? 150U : 0U;
+    opened->Text = strcmp(path, "Books/West/Harbor.txt") == 0 ? west : east;
+    if (strcmp(path, "Books/夜航日志.txt") == 0)
+    {
+        opened->Text = chapters;
+    }
+    else if (strcmp(path, "Books/Empty.txt") == 0)
+    {
+        opened->Text = "";
     }
     else if (strcmp(path, "Books/Valid.txt") == 0)
     {
-        file_text = "雨停了。\n现在可以出发了。";
+        opened->Text = "雨停了。\n现在可以出发了。";
     }
-    position = 0U;
-    file->Token = card.Sequence;
+    opened->Position = 0U;
+    file->Token = card.Sequence * 2U + slot;
     return SERVICE_OK;
 }
 
@@ -221,8 +242,9 @@ Service_StatusTypeDef Service_Filesystem_OpenFile(Service_Filesystem_VolumeTypeD
  */
 Service_StatusTypeDef Service_Filesystem_GetFileSize(Service_Filesystem_FileHandleTypeDef file, uint64_t *size)
 {
-    *size = file_text == east ? (50U * 1024U * 1024U) : strlen(file_text);
-    return file.Token == card.Sequence ? SERVICE_OK : SERVICE_INVALID_HANDLE;
+    BooksSim_FileTypeDef *opened = &slots[file.Token & 1U];
+    *size = opened->Text == east ? (50U * 1024U * 1024U) : strlen(opened->Text);
+    return file.Token / 2U == card.Sequence ? SERVICE_OK : SERVICE_INVALID_HANDLE;
 }
 
 /**
@@ -242,7 +264,7 @@ Service_StatusTypeDef Service_Filesystem_SeekFile(Service_Filesystem_FileHandleT
     {
         return SERVICE_ERROR;
     }
-    position = (uint32_t)offset;
+    slots[file.Token & 1U].Position = (uint32_t)offset;
     return SERVICE_OK;
 }
 
@@ -261,19 +283,20 @@ Service_StatusTypeDef Service_Filesystem_ReadFile(Service_Filesystem_FileHandleT
     {
         return books_flash_read(buffer, requested, transferred);
     }
+    BooksSim_FileTypeDef *opened = &slots[file.Token & 1U];
     *transferred = 0U;
-    if (file.Token != card.Sequence)
+    if (file.Token / 2U != card.Sequence)
     {
         return SERVICE_INVALID_HANDLE;
     }
-    if (delay != 0U)
+    if (opened->Delay != 0U)
     {
-        --delay;
+        --opened->Delay;
         return SERVICE_BUSY;
     }
-    uint32_t length = (uint32_t)strlen(file_text);
-    uint32_t remaining = file_text == east ? (50U * 1024U * 1024U) - position : length - position;
-    if ((position == 0U) && (file_text == east))
+    uint32_t length = (uint32_t)strlen(opened->Text);
+    uint32_t remaining = opened->Text == east ? (50U * 1024U * 1024U) - opened->Position : length - opened->Position;
+    if ((opened->Position == 0U) && (opened->Text == east))
     {
         remaining = 5U;
     }
@@ -281,11 +304,11 @@ Service_StatusTypeDef Service_Filesystem_ReadFile(Service_Filesystem_FileHandleT
     /* 重复原文模拟长书，只在最开头保留 BOM。 */
     for (uint32_t i = 0; i < *transferred; i++)
     {
-        uint32_t pos = position + i;
-        ((char *)buffer)[i] = file_text[pos < length ? pos : 3U + ((pos - 3U) % (length - 3U))];
+        uint32_t pos = opened->Position + i;
+        ((char *)buffer)[i] = opened->Text[pos < length ? pos : 3U + ((pos - 3U) % (length - 3U))];
     }
-    position += *transferred;
-    printf("[books] read requested=%u received=%u total=%u\n", requested, *transferred, position);
+    opened->Position += *transferred;
+    printf("[books] read requested=%u received=%u total=%u\n", requested, *transferred, opened->Position);
     return SERVICE_OK;
 }
 
@@ -300,6 +323,6 @@ Service_StatusTypeDef Service_Filesystem_CloseFile(Service_Filesystem_FileHandle
     {
         return books_flash_close();
     }
-    file_text = NULL;
-    return file.Token == card.Sequence ? SERVICE_OK : SERVICE_INVALID_HANDLE;
+    slots[file.Token & 1U].Text = NULL;
+    return file.Token / 2U == card.Sequence ? SERVICE_OK : SERVICE_INVALID_HANDLE;
 }

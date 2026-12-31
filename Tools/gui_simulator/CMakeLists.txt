@@ -15,6 +15,7 @@ endif()
 
 set(REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/../..")
 cmake_path(NORMAL_PATH REPO_ROOT)
+include("${REPO_ROOT}/cmake/host-fatfs-text.cmake")
 
 # ---------------------------------------------------------------------------
 # SDL2：libsdl-org 官方 MinGW 开发包，固定版本与 SHA256（与 GitHub Release 公布值一致）
@@ -141,7 +142,7 @@ target_include_directories(gui_simulator PRIVATE
 )
 target_compile_features(gui_simulator PRIVATE c_std_11)
 target_compile_options(gui_simulator PRIVATE -Wall -Wextra)
-target_link_libraries(gui_simulator PRIVATE lvgl_sim sdl2_sim)
+target_link_libraries(gui_simulator PRIVATE lvgl_sim sdl2_sim host_fatfs_text)
 
 add_custom_command(TARGET gui_simulator POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different

@@ -135,6 +135,14 @@ SECTIONS
       . = ALIGN(4);
   } >FLASH2
 
+  /* 阅读应用随目录、记录与偏好扩展，将其代码和只读表分配至第二个片内 Bank。 */
+  .books_flash2 :
+  {
+      . = ALIGN(4);
+      *APP/apps/books/*.obj(.text .text.* .rodata .rodata.*)
+      . = ALIGN(4);
+  } >FLASH2
+
   /* 图片与字体的只读资源。在匹配到下面的.rodata之前先取走。 */
   .gui_assets :
   {

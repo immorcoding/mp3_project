@@ -24,6 +24,8 @@ typedef struct
     bool Preserve;
     uint64_t Offset;
     uint64_t Size;
+    uint32_t Rewind;
+    Books_EncodingTypeDef Encoding;
     uint32_t Since;
 } GuiResume_PageTypeDef;
 
@@ -161,6 +163,8 @@ static void queue_page(uint16_t index)
     if (pending != NULL)
     {
         pending->Record.Offset = page->Offset;
+        pending->Record.Rewind = page->Rewind;
+        pending->Record.Encoding = page->Encoding;
         pending->Preserve = page->Preserve;
     }
 }
@@ -184,11 +188,15 @@ void gui_resume_exit(void)
  * @brief 只登记最终显示的页首。首屏未等到恢复结果时，不覆盖尚未加载的旧记录。
  * @param[in] offset 原文页首。
  * @param[in] size 同会话字节总长。
+ * @param[in] encoding 已判定的编码，只有公共前缀时可未定。
+ * @param[in] rewind 本页之前的可信检查点，用于恢复后逆向翻页。
  */
-void gui_resume_visible(uint64_t offset, uint64_t size)
+void gui_resume_visible(uint64_t offset, uint64_t size, Books_EncodingTypeDef encoding, uint64_t rewind)
 {
     GuiResume_PageTypeDef *page = &resume.Pages[resume.Selected];
     page->Size = size;
+    page->Rewind = (uint32_t)rewind;
+    page->Encoding = encoding;
     page->Offset = offset;
     page->Since = xTaskGetTickCount();
     page->Dirty = true;
@@ -230,14 +238,22 @@ bool gui_resume_position(uint16_t shelf_index, uint64_t *offset, uint64_t *size,
  * @brief 只在当前会话尚未主动翻页时接受一次已校验的原文位置。
  * @param[in] actual_size 本次读取到的实际长度。
  * @param[out] offset 匹配书的页首。
+ * @param[in,out] encoding 仅在尚未判定时采用原会话的编码。
+ * @param[out] rewind 之前的可信检查点，缺少时为零。
  * @return 有有效锚点且匹配本次实际打开的文件长度时为真。
  */
-bool gui_resume_anchor(uint64_t actual_size, uint64_t *offset)
+bool gui_resume_anchor(uint64_t actual_size, uint64_t *offset, Books_EncodingTypeDef *encoding,
+                       uint64_t *rewind)
 {
     uint64_t size;
     uint64_t order;
     if (!resume.Moved && gui_resume_position(resume.Selected, offset, &size, &order) && (size == actual_size))
     {
+        *rewind = resume.View.Positions[resume.Selected].Rewind;
+        if (*encoding == BOOKS_ENCODING_UNKNOWN)
+        {
+            *encoding = resume.View.Positions[resume.Selected].Encoding;
+        }
         resume.Moved = true;
         return true;
     }

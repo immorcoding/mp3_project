@@ -149,6 +149,8 @@ static void encode(const Books_RecordTypeDef *record, uint64_t order)
     put_number(data + 36, record->Identity.Tail, 4);
     data[40] = record->Pixels;
     data[41] = record->Night;
+    data[42] = (uint8_t)record->Encoding;
+    put_number(data + 44, record->Rewind, 4);
     strcpy((char *)data + 48, record->Path);
     put_number(data + 508, books_crc32(data, 508), 4);
 }
@@ -173,10 +175,13 @@ static uint64_t decode(const uint8_t *data, Books_RecordTypeDef *record)
     record->Identity.Tail = (uint32_t)get_number(data + 36, 4);
     record->Pixels = data[40];
     record->Night = data[41] != 0;
+    record->Encoding = (Books_EncodingTypeDef)data[42];
+    record->Rewind = (uint32_t)get_number(data + 44, 4);
     memcpy(record->Path, data + 48, sizeof(record->Path));
     if (record->Path[0] != 0)
     {
-        if ((data[6] != 1U) || (strncmp(record->Path, "Books/", 6) != 0) ||
+        if ((data[6] != 1U) || (data[42] > BOOKS_ENCODING_GBK) || (strncmp(record->Path, "Books/", 6) != 0) ||
+            (record->Rewind && (record->Rewind >= record->Offset)) ||
             (record->Offset >= record->Identity.Size) || (record->Identity.Size > UINT32_MAX))
         {
             return 0;
@@ -281,6 +286,8 @@ static void publish(const Books_ShelfTypeDef *shelf)
             position->Candidate = true;
             if ((store.Request.Volume == view->Volume) && same_content(record->Identity, store.Request.Checked[j]))
             {
+                position->Encoding = record->Encoding;
+                position->Rewind = record->Rewind;
                 position->Order = saved->Order;
                 position->Offset = record->Offset;
             }
@@ -481,6 +488,8 @@ static Service_StatusTypeDef save(void)
     if (store.Request.Preserve && stored->Order)
     {
         record->Offset = stored->Record.Offset;
+        record->Rewind = stored->Record.Rewind;
+        record->Encoding = stored->Record.Encoding;
     }
     if (!record->Path[0] && stored->Order)
     {
@@ -587,6 +596,7 @@ uint32_t books_resume_step(const Books_ShelfTypeDef *shelf)
         {
             return BOOKS_BUSY_RETRY_MS;
         }
+        wait = 0;
         store.View.Completed = store.Request.Serial;
         store.View.Failed = status != SERVICE_OK;
         store.Changed = true;
@@ -594,7 +604,6 @@ uint32_t books_resume_step(const Books_ShelfTypeDef *shelf)
         {
             ++store.View.Errors;
             restart(flash.Sequence);
-            wait = 0;
         }
         char line[96];
         (void)snprintf(line, sizeof(line), "Save %s id=%lu offset=%lu status=%u ms=%lu",

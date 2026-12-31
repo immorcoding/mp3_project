@@ -3,6 +3,7 @@
  * @brief 在启动任务创建应用格子与扫描上下文。
  */
 #include "APP/apps/books/books_app.h"
+#include "APP/apps/books/books_index.h"
 
 #include "APP/tasks/foreground/foreground_task.h"
 
@@ -29,6 +30,7 @@ void books_boot_init(void)
     memset(&result_storage, 0, sizeof(result_storage));
     ui_cell_init(&books_selection_cell, &selection_storage, sizeof(selection_storage), foreground_task_wake);
     ui_cell_init(&books_result_cell, &result_storage, sizeof(result_storage), NULL);
+    books_index_boot();
     books_background_init();
     books_foreground_init();
 }

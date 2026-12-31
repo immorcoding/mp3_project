@@ -118,13 +118,14 @@ static uint16_t reader_rows(const lv_font_t *font)
 /**
  * @brief 在复用字体解码区前解绑，构建后再绑。限定正文高度以免显示不完整的末行。
  * @param[in] font 当前可用的常驻字体或刚解码好的阅读字体。
- * @param[in,out] context 唯一的正文标签。
+ * @param[in,out] context 正文标签。章名同步切换，避免复用后留有旧字库引用。
  */
 static void reader_bind(const lv_font_t *font, void *context)
 {
     lv_obj_t *body = context;
     int pitch = font->line_height + SERVICE_GUI_READER_LINE_GAP;
     int rows = reader_rows(font);
+    lv_obj_set_style_text_font(service_gui_view_get()->reader.heading, font, LV_PART_MAIN);
     lv_obj_set_style_text_font(body, font, LV_PART_MAIN);
     lv_obj_set_height(body, rows * pitch - SERVICE_GUI_READER_LINE_GAP);
 }
@@ -197,6 +198,11 @@ Service_StatusTypeDef Service_GUI_ReaderApply(Service_GUI_ReaderStateTypeDef sta
     {
         return SERVICE_NOT_READY;
     }
+    if (!lv_obj_has_flag(reader->heading, LV_OBJ_FLAG_HIDDEN))
+    {
+        lv_obj_add_flag(reader->heading, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_y(reader->body, SERVICE_GUI_READER_PADDING);
+    }
     const char *notice;
     switch (state)
     {
@@ -249,4 +255,35 @@ Service_StatusTypeDef Service_GUI_ReaderApply(Service_GUI_ReaderStateTypeDef sta
     reader_status(true);
     lv_obj_clear_flag(reader->surface, LV_OBJ_FLAG_HIDDEN);
     return SERVICE_OK;
+}
+
+/**
+ * @brief 仅 GUI 任务调用。章名与正文同步完成，正文下移完整标题的行距，二者均由 LVGL 复制。
+ * @param[in] title 已按正文度量显式断行的 UTF-8 标题。
+ * @param[in] rows 标题实际行数，至少留一行排正文。
+ * @param[in] body 标题下的已排正文，可为空串。
+ * @return 参数无效、字体未就绪或画面已提交。
+ */
+Service_StatusTypeDef Service_GUI_ReaderOpening(const char *title, uint16_t rows, const char *body)
+{
+    const lv_font_t *font = service_gui_font_reader();
+    if (font == NULL)
+    {
+        return SERVICE_NOT_READY;
+    }
+    if ((title == NULL) || (rows == 0U) || (rows >= reader_rows(font)))
+    {
+        return SERVICE_INVALID_PARAM;
+    }
+    Service_StatusTypeDef status = Service_GUI_ReaderApply(SERVICE_GUI_READER_TEXT, body);
+    if (status == SERVICE_OK)
+    {
+        const Service_GUI_ViewReaderTypeDef *reader = &service_gui_view_get()->reader;
+        int offset = rows * (font->line_height + SERVICE_GUI_READER_LINE_GAP);
+        lv_label_set_text(reader->heading, title);
+        lv_obj_set_height(reader->heading, offset - SERVICE_GUI_READER_LINE_GAP);
+        lv_obj_clear_flag(reader->heading, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_y(reader->body, SERVICE_GUI_READER_PADDING + offset);
+    }
+    return status;
 }
