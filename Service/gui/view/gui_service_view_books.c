@@ -28,7 +28,7 @@ static lv_obj_t *books_label(lv_obj_t *parent, const lv_font_t *font, const char
 }
 
 /**
- * @brief 建立三列中的一个书名控件。封面与目录名分开，目录名随书架一同纵向滚动。
+ * @brief 创建可点击封面，上半区书名继承纸面配色，说明在封面下方独立显示。
  * @param[out] books 本页控件集合。
  * @param[in] index 架内位置。
  */
@@ -42,22 +42,24 @@ static void books_create_item(Service_GUI_ViewBooksTypeDef *books, uint16_t inde
     lv_obj_set_pos(cover, x, y);
     lv_obj_clear_flag(cover, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(cover, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);
-    lv_obj_set_style_radius(cover, 4, LV_PART_MAIN);
-    service_gui_theme_style_add(cover, SERVICE_GUI_THEME_BG, SERVICE_GUI_THEME_WASH, LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(cover, 34, LV_PART_MAIN);
-    service_gui_theme_style_add(cover, SERVICE_GUI_THEME_BORDER, SERVICE_GUI_THEME_ACCENT, LV_PART_MAIN);
-    lv_obj_set_style_border_side(cover, LV_BORDER_SIDE_LEFT, LV_PART_MAIN);
-    lv_obj_set_style_border_width(cover, 3, LV_PART_MAIN);
-    service_gui_theme_style_add(cover, SERVICE_GUI_THEME_BG, SERVICE_GUI_THEME_ACCENT, LV_STATE_CHECKED);
-    lv_obj_set_style_bg_opa(cover, 85, LV_STATE_CHECKED);
-    lv_obj_set_style_bg_opa(cover, 65, LV_STATE_PRESSED);
-    lv_obj_add_event_cb(cover, service_gui_books_click, LV_EVENT_SHORT_CLICKED, (void *)(uintptr_t)index);
+    lv_obj_set_style_radius(cover, 3, LV_PART_MAIN);
+    lv_obj_set_style_clip_corner(cover, true, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(cover, LV_OPA_COVER, LV_PART_MAIN);
+    service_gui_theme_style_add(cover, SERVICE_GUI_THEME_OUTLINE, SERVICE_GUI_THEME_ACCENT, LV_PART_MAIN);
+    lv_obj_set_style_outline_pad(cover, 1, LV_PART_MAIN);
+    lv_obj_set_style_outline_width(cover, 2, LV_STATE_CHECKED);
+    lv_obj_set_style_outline_width(cover, 2, LV_STATE_PRESSED);
+    lv_obj_add_event_cb(cover, service_gui_books_event, LV_EVENT_ALL, (void *)(uintptr_t)index);
 
     const lv_font_t *font = service_gui_font_track_text();
-    lv_obj_t *title = books_label(cover, font, "");
-    lv_obj_set_size(title, 54, lv_font_get_line_height(font) * 3);
+    lv_obj_t *title = lv_label_create(cover);
+    lv_obj_remove_style_all(title);
+    lv_obj_clear_flag(title, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_text_font(title, font, LV_PART_MAIN);
+    lv_obj_set_style_text_align(title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_size(title, SERVICE_GUI_BOOKS_TITLE_WIDTH, lv_font_get_line_height(font) * 2);
     lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 12);
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 2, 0);
 
     lv_obj_t *caption = books_label(books->grid, font, "");
     lv_obj_set_size(caption, SERVICE_GUI_BOOKS_WIDTH, lv_font_get_line_height(font));
@@ -100,4 +102,15 @@ void service_gui_view_books_create(Service_GUI_ViewTypeDef *view, lv_obj_t *page
     {
         books_create_item(books, i);
     }
+
+    lv_obj_t *tip = books_label(page, service_gui_font_track_text(), "");
+    lv_obj_set_width(tip, 232);
+    lv_obj_set_style_pad_all(tip, 5, LV_PART_MAIN);
+    lv_obj_set_style_radius(tip, 6, LV_PART_MAIN);
+    service_gui_theme_style_add(tip, SERVICE_GUI_THEME_BG, SERVICE_GUI_THEME_GROUND, LV_PART_MAIN);
+    service_gui_theme_style_add(tip, SERVICE_GUI_THEME_BORDER, SERVICE_GUI_THEME_ACCENT, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(tip, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_border_width(tip, 1, LV_PART_MAIN);
+    lv_obj_add_flag(tip, LV_OBJ_FLAG_HIDDEN);
+    books->name_tip = tip;
 }

@@ -7,6 +7,8 @@
 
 #include "lvgl.h"
 
-void service_gui_books_click(lv_event_t *event);
+void service_gui_books_event(lv_event_t *event);
+void service_gui_book_cover_apply(lv_obj_t *cover, uint16_t index, const char *title);
+void service_gui_book_cover_draw(lv_event_t *event, uint16_t index);
 
 #endif /* GUI_SERVICE_BOOKS_H */

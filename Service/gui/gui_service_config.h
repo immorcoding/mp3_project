@@ -45,7 +45,8 @@
 /* view/gui_service_view_books.c */
 #define SERVICE_GUI_BOOKS_COLUMNS     3    /* 纵向书架每行列数。 */
 #define SERVICE_GUI_BOOKS_WIDTH       64   /* 单本宽度，像素。 */
-#define SERVICE_GUI_BOOKS_HEIGHT      88   /* 书名区高度，像素。 */
+#define SERVICE_GUI_BOOKS_HEIGHT      88   /* 封面高度，像素。 */
+#define SERVICE_GUI_BOOKS_TITLE_WIDTH 52   /* 书名最大排版宽度，像素。 */
 #define SERVICE_GUI_BOOKS_PITCH_X     75   /* 列起点间距，像素。 */
 #define SERVICE_GUI_BOOKS_PITCH_Y     116  /* 行起点间距，含目录名，像素。 */
 

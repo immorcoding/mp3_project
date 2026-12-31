@@ -17,7 +17,7 @@ static char parent[256];
 
 /**
  * @brief 模拟两次步骤之间快速换卡，卷序号跳二。
- * @param[in] fixture 0 空，1 单本，2 混合，3 满架，4 超限，5 缺目录，6 读取失败。
+ * @param[in] fixture 0 空，1 单本，2 混合，3 满架，4 超限，5 缺目录，6 读取失败，7 相似长名，8 路径上限满架。
  */
 void books_sim_card(unsigned fixture)
 {
@@ -94,6 +94,17 @@ Service_StatusTypeDef Service_Filesystem_ReadDirectory(Service_Filesystem_Direct
     if ((sample == 1U) && (i == 0U))
     {
         strcpy(entry->Name, "潮汐来信.TxT");
+    }
+    if ((sample == 7U) && (i < 2U))
+    {
+        strcpy(entry->Name, (i == 0U) ? "山海之间那些没有寄出去的信 上卷.txt" :
+                                        "山海之间那些没有寄出去的信 下卷.txt");
+    }
+    if ((sample == 8U) && (i < 30U))
+    {
+        /* Books/ + 245 字节书名 + .txt，恰好填满 255 字节路径。 */
+        memset(entry->Name, 'W', 243U);
+        (void)snprintf(entry->Name + 243, sizeof(entry->Name) - 243U, "%02u.txt", i + 1U);
     }
     if (sample == 2U)
     {

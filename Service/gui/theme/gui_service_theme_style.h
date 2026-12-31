@@ -4,7 +4,7 @@
   * @brief   GUI 调色板的共享 LVGL style 与 Screen 外观副作用。
   *
   * @details
-  *          每个（颜色属性 × 调色板角色）对应一个共享 lv_style_t，只含一项颜色。
+  *          每个系统颜色属性与角色共享一个单色样式。另有固定的插画纸面与文字样式。
   *          view/ 与 main/queue 用本头把角色挂到对象上；Opa 等其他属性仍写在对象上。
   *          切外观时只刷新这些 style 的颜色并通知 LVGL，不扫对象改 style。
   *          APP 不得包含本文件。
@@ -29,6 +29,19 @@ typedef enum
     SERVICE_GUI_THEME_ARC,        /**< arc_color。 */
     SERVICE_GUI_THEME_PROP_COUNT  /**< 属性数量，不是属性。 */
 } Service_GUI_ThemePropTypeDef;
+
+/** @brief 图书封面是固定配色的内容图，纸色与书名由封面对象共享并向子标签继承。 */
+typedef struct
+{
+    lv_style_t style;
+    lv_color_t paper;
+    lv_color_t ink;
+    lv_color_t sun;
+    lv_color_t mid;
+    lv_color_t deep;
+} Service_GUI_ThemeCoverTypeDef;
+
+Service_GUI_ThemeCoverTypeDef *service_gui_theme_cover(uint32_t seed);
 
 void service_gui_theme_style_init(void);
 void service_gui_theme_style_add(lv_obj_t *obj,

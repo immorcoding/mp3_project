@@ -4,7 +4,7 @@
   * @brief   共享颜色 style 与 Screen 壁纸/Ground 外观。
   *
   * @details
-  *          共 5 × 5 个只含一项颜色的 lv_style_t。对象按角色引用它们，因此切外观只需
+  *          系统外观共 5 × 5 个只含一项颜色的 lv_style_t。对象按角色引用它们，因此切外观只需
   *          改这些 style 的颜色并调用 lv_obj_report_style_change()。Screen 根对象始终
   *          挂 Ground 背景色；有壁纸的外观把背景色打透明并显示壁纸，Solid 反之。
   ******************************************************************************
@@ -16,6 +16,33 @@
 
 static lv_style_t service_gui_theme_styles[SERVICE_GUI_THEME_PROP_COUNT][SERVICE_GUI_THEME_ROLE_COUNT];
 static bool service_gui_theme_styles_ready;
+
+/* 封面内容配色与系统外观无关，列依次为纸面、文字、日轮、中景、剪影。 */
+static const uint32_t cover_colors[][5] = {
+    {0x9CE0D8, 0x12384C, 0xFFE4A1, 0x438899, 0x144669},
+    {0xF3B492, 0x582636, 0xFFF2CC, 0xBC6160, 0x66324C},
+    {0xBFB5DF, 0x2F2459, 0xFFE3AE, 0x786AA6, 0x453871},
+    {0xF1D5A6, 0x49311C, 0xEF8054, 0xB26D43, 0x613B35},
+    {0x2E436A, 0xF8EDD1, 0xFFC478, 0x8DACC9, 0x152746},
+    {0xAACBB1, 0x163C3A, 0xFFE399, 0x588679, 0x224745},
+    {0xB5D7E9, 0x18304F, 0xFFF6DE, 0x5989AE, 0x214873},
+    {0x34305E, 0xF5E3CF, 0xF29C82, 0x816BA1, 0x17183A},
+    {0xDDAFAD, 0x41243E, 0xFFF0CE, 0xAD6578, 0x5D304C},
+    {0xEFDCAC, 0x273E35, 0xF58C54, 0x6A9175, 0x294F45},
+    {0xEFD8BA, 0x642E1B, 0xE85E36, 0xC67C52, 0x823B2D},
+    {0xEDDFB3, 0x28392B, 0xEF8F4D, 0x7D9B72, 0x2E584A},
+};
+static Service_GUI_ThemeCoverTypeDef cover_styles[(sizeof(cover_colors) / sizeof(cover_colors[0]))];
+
+/**
+ * @brief 取出书名选定的封面调色板。只由 GUI 任务访问。
+ * @param[in] seed 规范化文件名的散列。
+ * @return 终生有效的共享样式与绘图颜色。
+ */
+Service_GUI_ThemeCoverTypeDef *service_gui_theme_cover(uint32_t seed)
+{
+    return &cover_styles[(seed >> 3) % (sizeof(cover_styles) / sizeof(cover_styles[0]))];
+}
 
 /**
  * @brief 按当前调色板写入一个共享 style 的颜色。
@@ -89,6 +116,18 @@ void service_gui_theme_style_init(void)
         }
     }
 
+    for (uint32_t i = 0U; i < (sizeof(cover_styles) / sizeof(cover_styles[0])); i++)
+    {
+        Service_GUI_ThemeCoverTypeDef *cover = &cover_styles[i];
+        cover->paper = lv_color_hex(cover_colors[i][0]);
+        cover->ink = lv_color_hex(cover_colors[i][1]);
+        cover->sun = lv_color_hex(cover_colors[i][2]);
+        cover->mid = lv_color_hex(cover_colors[i][3]);
+        cover->deep = lv_color_hex(cover_colors[i][4]);
+        lv_style_init(&cover->style);
+        lv_style_set_bg_color(&cover->style, cover->paper);
+        lv_style_set_text_color(&cover->style, cover->ink);
+    }
     service_gui_theme_style_write_all();
     service_gui_theme_styles_ready = true;
 }
