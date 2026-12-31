@@ -49,8 +49,8 @@ Assert-HarnessEqual -Expected $true -Actual $fontDecoderImpact.RequiresGuiScenar
 Assert-HarnessEqual -Expected $true -Actual $resourceImpact.RequiresGuiScenarios -Message '模拟器链接真实 ResourcePack Component，其变化须跑 GUI 场景回归'
 
 $fontBinImpact =Get-HarnessImpact -ChangedPath @('Resources/fonts/noto_sans_cjk_sc_12_4bpp.bin')
-Assert-HarnessSequence -Expected @('gui_font', 'resource_pack') -Actual $fontBinImpact.HostModules `
-    -Message '字体 bin 变化必须选择读取它的资源包与 GUI 字体主机测试'
+Assert-HarnessSequence -Expected @('gui_font', 'package_maker', 'resource_pack') -Actual $fontBinImpact.HostModules `
+    -Message '字体 bin 变化必须选择读入它的打包器、资源包与 GUI 字体主机测试'
 
 $docsImpact = Get-HarnessImpact -ChangedPath @('docs/shape/sources/verification.md', 'GLOSSARY.md')
 Assert-HarnessEqual -Expected 0 -Actual $docsImpact.HostModules.Count -Message '纯文档变化不跑主机测试'
@@ -64,6 +64,10 @@ $viewImpact = Get-HarnessImpact -ChangedPath @('Service/gui/view/gui_service_vie
 Assert-HarnessEqual -Expected $true -Actual $viewImpact.RequiresGuiScenarios -Message '界面层变化必须跑场景回归'
 $lvConfImpact = Get-HarnessImpact -ChangedPath @('Middlewares/Third_Party/LVGL/lv_conf.h')
 Assert-HarnessEqual -Expected $true -Actual $lvConfImpact.RequiresGuiScenarios -Message 'LVGL 配置变化必须跑场景回归'
+Assert-HarnessSequence -Expected @('gui_font') -Actual $lvConfImpact.HostModules -Message '字体主机测试使用真正的 LVGL 配置和字形接口'
+$fontPackerImpact = Get-HarnessImpact -ChangedPath @('Tools/package_maker/lv_font_bin.py')
+Assert-HarnessSequence -Expected @('gui_font', 'package_maker') -Actual $fontPackerImpact.HostModules `
+    -Message '字体打包器变化选择 Python 测试和真实字体样包的全链路测试'
 Assert-HarnessEqual -Expected $false -Actual $docsImpact.RequiresGuiScenarios -Message '纯文档变化不跑场景回归'
 Assert-HarnessEqual -Expected $false -Actual $ftlImpact.RequiresGuiScenarios -Message '非 GUI 变化不跑场景回归'
 $platformLcdImpact = Get-HarnessImpact -ChangedPath @('Platform/lcd/platform_lcd.h')
@@ -222,8 +226,8 @@ Assert-HarnessSequence -Expected @('music_catalog') -Actual $id3ReaderImpact.Hos
     -Message 'id3_reader Component 变化必须选择音乐曲库主机测试（它只经曲目文本函数被测）'
 
 $cc936Impact = Get-HarnessImpact -ChangedPath @('Middlewares/Third_Party/FatFs/src/option/cc936.c')
-Assert-HarnessSequence -Expected @('filesystem_locator', 'flash_ftl', 'music_catalog') -Actual $cc936Impact.HostModules `
-    -Message 'CP936 表变化必须同时选择文件定位符、Flash 与音乐曲库主机测试（后者链接真实 cc936.c 做 GBK 查表）'
+Assert-HarnessSequence -Expected @('filesystem_locator', 'flash_ftl', 'music_catalog', 'package_maker') -Actual $cc936Impact.HostModules `
+    -Message 'CP936 表变化必须覆盖文件定位符、Flash、曲库的 GBK 查表与打包器的字表提取'
 
 $catalogConfigImpact = Get-HarnessImpact -ChangedPath @('APP/apps/music/catalog/catalog_config.h')
 Assert-HarnessSequence -Expected @('music_catalog', 'music_foreground') -Actual $catalogConfigImpact.HostModules `
@@ -462,7 +466,7 @@ Assert-HarnessSequence -Expected @('board_test_card') -Actual (Get-HarnessSlowTe
     -Message '真实规则声明样本卡有慢用例'
 
 $harnessImpact = Get-HarnessImpact -ChangedPath @('scripts/verify_changed.ps1')
-Assert-HarnessSequence -Expected @('audio_reader', 'background_task', 'board_test_card', 'books', 'external_loader', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_canvas', 'gui_font', 'gui_task', 'gui_theme', 'monitor_warn', 'music_catalog', 'music_foreground', 'music_gui', 'playback_service', 'playback_task', 'resource_pack', 'touch', 'ui_cell', 'volume', 'w25qxx') -Actual $harnessImpact.HostModules `
+Assert-HarnessSequence -Expected @('audio_reader', 'background_task', 'board_test_card', 'books', 'external_loader', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_canvas', 'gui_font', 'gui_task', 'gui_theme', 'monitor_warn', 'music_catalog', 'music_foreground', 'music_gui', 'package_maker', 'playback_service', 'playback_task', 'resource_pack', 'touch', 'ui_cell', 'volume', 'w25qxx') -Actual $harnessImpact.HostModules `
     -Message 'Harness 变化必须回退全部主机测试'
 Assert-HarnessEqual -Expected $true -Actual $harnessImpact.RequiresAllHostTests -Message 'Harness 变化应标记全部测试'
 
@@ -475,7 +479,7 @@ Assert-HarnessEqual -Expected $false -Actual $doxygenCheckImpact.RequiresHardwar
     -Message 'Doxygen 检查脚本不要求上板'
 
 $unknownImpact = Get-HarnessImpact -ChangedPath @('Service/unmapped/player.c')
-Assert-HarnessSequence -Expected @('audio_reader', 'background_task', 'board_test_card', 'books', 'external_loader', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_canvas', 'gui_font', 'gui_task', 'gui_theme', 'monitor_warn', 'music_catalog', 'music_foreground', 'music_gui', 'playback_service', 'playback_task', 'resource_pack', 'touch', 'ui_cell', 'volume', 'w25qxx') -Actual $unknownImpact.HostModules `
+Assert-HarnessSequence -Expected @('audio_reader', 'background_task', 'board_test_card', 'books', 'external_loader', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_canvas', 'gui_font', 'gui_task', 'gui_theme', 'monitor_warn', 'music_catalog', 'music_foreground', 'music_gui', 'package_maker', 'playback_service', 'playback_task', 'resource_pack', 'touch', 'ui_cell', 'volume', 'w25qxx') -Actual $unknownImpact.HostModules `
     -Message '未知生产路径不得以零测试通过'
 Assert-HarnessSequence -Expected @('Service/unmapped/player.c') -Actual $unknownImpact.UnknownPaths `
     -Message '应保留触发保守回退的路径证据'

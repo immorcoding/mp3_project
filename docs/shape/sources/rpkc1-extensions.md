@@ -6,7 +6,7 @@
 
 | 类型 | 固定区与附加约束 |
 | --- | --- |
-| FONT V1 | 至少32 B；载荷为可重定位序列化字体（如TTF/OTF/自描述点阵），不含MCU指针、函数指针或编译器结构填充；其余为格式专用尾部。当前产品：MetadataSize = 32、无格式专用尾部，条目 Data 即 `lv_font_conv` 1.5.3 未压缩 bin 原样字节；Component 核对 GlyphCount、NominalPixelHeight、Ascent、Descent 与 bin 一致，拒绝位图总量（不计字形 0 与空盒字形）≥ 1 MiB 的字体，打包器同口径。 |
+| FONT V1 | 至少32 B；载荷为可重定位序列化字体（如TTF/OTF/自描述点阵），不含MCU指针、函数指针或编译器结构填充；其余为格式专用尾部。当前产品：MetadataSize = 32、无格式专用尾部，条目 Data 即 `lv_font_conv` 1.5.3 未压缩 bin 原样字节；Component 核对 GlyphCount、NominalPixelHeight、Ascent、Descent 与 bin 一致，拒绝位图总量（不计字形 0 与空盒字形）≥ 2 MiB 的字体，打包器与 GUI 解码器同口径。完整 bin 的长度由目标区另行校验。 |
 | AUDIO V1 | 48 B；容器与Codec独立；SampleRate/ChannelCount > 0；未知或不适用字段为0；时长由TotalSamples/SampleRate推导，无DurationMs字段。 |
 | MODEL V1 | 至少40 B加Tensor表；RequiredAlignment为2的幂；Tensor表完整位于Metadata内。 |
 | Tensor V1 | 32 B固定头加Rank个uint32维度及量化数据；DescriptorSize覆盖整条记录；无量化时类型为NONE且量化Offset/Length同时为0。 |

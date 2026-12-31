@@ -13,10 +13,11 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "Components/resource_pack/resource_pack.h"
 #include "Service/gui/font/gui_service_font_decoder.h"
 #include "gui_font_test_support.h"
 
-#define TEST_FONT_BIN_CAPACITY  (1024U * 1024U)
+#define TEST_FONT_BIN_CAPACITY  (2U * 1024U * 1024U)
 #define TEST_GUARD_BYTES        64U
 #define TEST_GUARD_PATTERN      0xA5U
 
@@ -24,12 +25,13 @@ static uint8_t test_bin[TEST_FONT_BIN_CAPACITY];
 static uint64_t test_region_storage[(2U * 1024U * 1024U) / 8U];
 
 /**
- * @brief 把真实字体 bin 读入 test_bin。
- * @return bin 长度。
+ * @brief 把真实字体 bin 或独立样包读入测试缓冲。
+ * @param[in] path 文件路径。
+ * @return 文件长度。
  */
-static uint32_t test_load_font(void)
+static uint32_t test_load_font_file(const char *path)
 {
-    FILE *file = fopen(TEST_FONT_BIN_PATH, "rb");
+    FILE *file = fopen(path, "rb");
     size_t length;
 
     assert(file != NULL);
@@ -131,7 +133,7 @@ static void test_committed_font_decodes_to_reference_tables(void)
     lv_font_t font;
     const lv_font_fmt_txt_dsc_t *dsc;
     uint8_t *region = (uint8_t *)test_region_storage;
-    uint32_t length = test_load_font();
+    uint32_t length = test_load_font_file(TEST_FONT_BIN_PATH);
     uint32_t lookup_crc = 0U;
 
     assert(service_gui_font_decode_measure(test_bin, length, &info) == SERVICE_GUI_FONT_DECODE_OK);
@@ -236,6 +238,12 @@ static void test_committed_font_decodes_to_reference_tables(void)
     assert(gft_glyph_id(&font, 0x9520U) == 0U);
     assert(gft_glyph_id(&font, 0x957EU) == 0U);
     assert(gft_glyph_id(&font, 0x951DU) != 0U);
+    {
+        lv_font_glyph_dsc_t glyph;
+
+        assert(!lv_font_get_glyph_dsc(&font, &glyph, 0x9555U, 0U));
+        assert(glyph.is_placeholder && (glyph.box_w > 0U));
+    }
 
     /* kern：独立脚本对 (A,V)、(A,A) 的字距对。 */
     assert(gft_kern_value(&font, 34U, 55U, info.GlyphCount) == -3);
@@ -243,12 +251,91 @@ static void test_committed_font_decodes_to_reference_tables(void)
 }
 
 /**
- * @brief 运行真实字体解码测试。
+ * @brief 解码完整 20 px 字库，用真实 LVGL 读取位图索引高于 1 MiB 的中文字形。
+ * @param[in] bin 字体 bin 首地址。
+ * @param[in] length 字体 bin 长度。
+ */
+static void test_reading_font_decodes_large_glyphs(const uint8_t *bin, uint32_t length)
+{
+    Service_GUI_FontDecodeInfoTypeDef info;
+    lv_font_t font;
+    lv_font_glyph_dsc_t glyph;
+    const uint8_t *bitmap;
+    uint8_t *region = (uint8_t *)test_region_storage;
+
+    assert(length == 1450880U);
+    assert(service_gui_font_decode_measure(bin, length, &info) == SERVICE_GUI_FONT_DECODE_OK);
+    assert(info.GlyphCount == 7620U);
+    assert(info.BitmapBytes == 1340104U);
+    assert(info.RegionSize + TEST_GUARD_BYTES <= sizeof(test_region_storage));
+
+    memset(region, TEST_GUARD_PATTERN, info.RegionSize + TEST_GUARD_BYTES);
+    assert(service_gui_font_decode_build(bin, length, region, info.RegionSize - 1U, &font, NULL) ==
+           SERVICE_GUI_FONT_DECODE_OUTPUT_TOO_SMALL);
+    assert(region[0] == TEST_GUARD_PATTERN);
+    assert(service_gui_font_decode_build(bin, length, region, info.RegionSize, &font, NULL) ==
+           SERVICE_GUI_FONT_DECODE_OK);
+    for (uint32_t index = 0U; index < TEST_GUARD_BYTES; index++)
+    {
+        assert(region[info.RegionSize + index] == TEST_GUARD_PATTERN);
+    }
+
+    /* 独立解析原 bin 得到：龙（U+9F99）的位图始于 1330772 B，20×19 px @ 4 bpp，共 190 B。 */
+    assert(lv_font_get_glyph_dsc(&font, &glyph, 0x9F99U, 0U));
+    assert((glyph.box_w == 20U) && (glyph.box_h == 19U) && (glyph.bpp == 4U));
+    bitmap = lv_font_get_glyph_bitmap(&font, 0x9F99U);
+    assert(bitmap != NULL);
+    assert(gft_crc32(bitmap, 190U) == 0x3E3C4966U);
+    printf("gui_font 20 px: bin = %u B, bitmap = %u B, region = %u B\n",
+           (unsigned)length, (unsigned)info.BitmapBytes, (unsigned)info.RegionSize);
+}
+
+/**
+ * @brief 用固件的 RPKC1 入口核对独立样包，再把已校验的载荷交给 GUI 解码。
+ * @param[in] path 样包路径。
+ */
+static void test_reading_font_package(const char *path)
+{
+    uint32_t length = test_load_font_file(path);
+    ResourcePack_HandleTypeDef handle;
+    ResourcePack_EntryTypeDef entry;
+    ResourcePack_EntryViewTypeDef view;
+    ResourcePack_FontMetadataTypeDef metadata;
+
+    assert(ResourcePack_Open(test_bin, length, &handle) == RESOURCE_PACK_OK);
+    assert(ResourcePack_FindEntry(&handle, 1U, &entry) == RESOURCE_PACK_OK);
+    assert(ResourcePack_GetEntryView(&handle, &entry, &view) == RESOURCE_PACK_OK);
+    assert(ResourcePack_DecodeFontMetadata(&entry, &view, &metadata) == RESOURCE_PACK_OK);
+    assert((metadata.NominalPixelHeight == 20U) && (metadata.GlyphCount == 7620U));
+    assert(ResourcePack_VerifyBuffer(view.Data, view.DataLength, entry.DataCRC32) == RESOURCE_PACK_OK);
+
+    test_bin[entry.DataOffset] ^= 1U;
+    assert(ResourcePack_VerifyBuffer(view.Data, view.DataLength, entry.DataCRC32) == RESOURCE_PACK_CRC_ERROR);
+    test_bin[entry.DataOffset] ^= 1U;
+
+    test_reading_font_decodes_large_glyphs(view.Data, view.DataLength);
+}
+
+/**
+ * @brief 运行真实字体解码测试，可指定经打包器生成的 20 px 样包。
+ * @param[in] argc 参数数。
+ * @param[in] argv 可选样包路径。
  * @return 成功时返回 0。
  */
-int main(void)
+int main(int argc, char *argv[])
 {
+    assert(argc <= 2);
     test_committed_font_decodes_to_reference_tables();
+    if (argc == 2)
+    {
+        test_reading_font_package(argv[1]);
+    }
+    else
+    {
+        uint32_t length = test_load_font_file(TEST_READING_FONT_BIN_PATH);
+
+        test_reading_font_decodes_large_glyphs(test_bin, length);
+    }
 
     puts("gui_font_decode_committed_tests: all tests passed");
     return 0;

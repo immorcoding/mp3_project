@@ -53,7 +53,7 @@ __asm__(
     ".balign 32\n"
     ".globl __gui_font_decode_start__\n"
     "__gui_font_decode_start__:\n"
-    ".space 0xA8000\n"
+    ".space 0xB8000\n"
     ".globl __gui_font_decode_end__\n"
     "__gui_font_decode_end__:\n"
     ".text\n");

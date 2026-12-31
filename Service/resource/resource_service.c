@@ -272,7 +272,7 @@ static ResourcePack_StatusTypeDef resource_validate_true_color_alpha_image(
  * @param[in] entry 当前 FONT Entry。
  * @param[in] view 当前包内 View。
  * @return Component 风格的约束校验状态。
- * @note  Component 已核对 bin 分段与 Metadata 一致、位图总量小于 1 MiB；这里只要求
+ * @note  Component 已核对 bin 分段与 Metadata 一致、位图总量小于 2 MiB；这里只要求
  *        曲名使用的标称像素高度。字形表由 GUI 字体子模块解析。
  */
 static ResourcePack_StatusTypeDef resource_validate_font_metadata(
