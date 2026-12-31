@@ -42,4 +42,11 @@
 /* view/gui_service_view_music.c、main/transport/gui_service_main_transport.c */
 #define SERVICE_GUI_MUSIC_PLAY_ICON_SHIFT_X    (1)    /* 播放三角形质心偏左约 1.5 px，右移 1 px 光学居中；暂停与两侧键图标不移。 */
 
+/* view/gui_service_view_books.c */
+#define SERVICE_GUI_BOOKS_COLUMNS     3    /* 纵向书架每行列数。 */
+#define SERVICE_GUI_BOOKS_WIDTH       64   /* 单本宽度，像素。 */
+#define SERVICE_GUI_BOOKS_HEIGHT      88   /* 书名区高度，像素。 */
+#define SERVICE_GUI_BOOKS_PITCH_X     75   /* 列起点间距，像素。 */
+#define SERVICE_GUI_BOOKS_PITCH_Y     116  /* 行起点间距，含目录名，像素。 */
+
 #endif /* GUI_SERVICE_CONFIG_H */

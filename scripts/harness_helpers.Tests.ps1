@@ -74,6 +74,9 @@ $platformLcdImpact = Get-HarnessImpact -ChangedPath @('Platform/lcd/platform_lcd
 Assert-HarnessEqual -Expected $true -Actual $platformLcdImpact.RequiresGuiScenarios -Message '模拟器编译的 Platform LCD 头变化必须跑场景回归'
 $serviceHeaderImpact = Get-HarnessImpact -ChangedPath @('Service/service.h')
 Assert-HarnessEqual -Expected $true -Actual $serviceHeaderImpact.RequiresGuiScenarios -Message 'Service 状态头变化必须跑场景回归'
+$booksImpact = Get-HarnessImpact -ChangedPath @('APP/apps/books/books_background.c')
+Assert-HarnessSequence -Expected @('books') -Actual $booksImpact.HostModules -Message '书架扫描变化须运行 Books 主机测试'
+Assert-HarnessEqual -Expected $true -Actual $booksImpact.RequiresGuiScenarios -Message '模拟器运行真实书架扫描，须跑 GUI 场景'
 $guiMusicImpact = Get-HarnessImpact -ChangedPath @('APP/apps/music/gui/gui_music.c')
 $appTableImpact = Get-HarnessImpact -ChangedPath @('APP/apps/app_table.c')
 Assert-HarnessEqual -Expected $true -Actual $appTableImpact.RequiresGuiScenarios -Message '模拟器编译真实应用注册表，其变化必须跑场景回归'
@@ -251,8 +254,8 @@ Assert-HarnessSequence -Expected @('flash_ftl', 'volume') -Actual $volumeImpact.
 
 # 卷事件公开头（#212）：曲库读卷序号，音乐曲库主机测试以假实现替换 volume_status() 但包含这个头。
 $volumeEventHeaderImpact = Get-HarnessImpact -ChangedPath @('APP/tasks/volume/volume_event.h')
-Assert-HarnessSequence -Expected @('background_task', 'flash_ftl', 'music_catalog', 'music_foreground', 'volume') -Actual $volumeEventHeaderImpact.HostModules `
-    -Message '卷事件公开头变化必须选择 volume、flash_ftl（整条链）、音乐曲库、音乐前台（#218，读卷边沿时刻）与后台任务（包含该头）主机测试'
+Assert-HarnessSequence -Expected @('background_task', 'books', 'flash_ftl', 'music_catalog', 'music_foreground', 'volume') -Actual $volumeEventHeaderImpact.HostModules `
+    -Message '卷事件公开头变化必须选择 books、volume、flash_ftl（整条链）、音乐曲库、音乐前台（#218，读卷边沿时刻）与后台任务（包含该头）主机测试'
 $volumeTestImpact = Get-HarnessImpact -ChangedPath @('Tests/volume/test_volume_flash.c')
 Assert-HarnessSequence -Expected @('volume') -Actual $volumeTestImpact.HostModules `
     -Message 'Tests/volume 变化只选择 volume 主机测试'
@@ -273,8 +276,8 @@ $backgroundImpact = Get-HarnessImpact -ChangedPath @(
     'APP/tasks/background/background_task.c'
     'APP/tasks/background/background_task_config.h'
     'Tests/background_task/test_background_loop.c')
-Assert-HarnessSequence -Expected @('background_task', 'music_catalog') -Actual $backgroundImpact.HostModules `
-    -Message '后台任务变化必须选择 background_task 主机测试；配置头（BACKGROUND_WAIT_FOREVER）同时被曲库测试编译（#220），所以也选 music_catalog'
+Assert-HarnessSequence -Expected @('background_task', 'books', 'music_catalog') -Actual $backgroundImpact.HostModules `
+    -Message '后台任务变化必须选择 background_task 主机测试；配置头（BACKGROUND_WAIT_FOREVER）同时被曲库测试编译（#220），所以也选 music_catalog 与 books'
 $backgroundReclaimImpact = Get-HarnessImpact -ChangedPath @(
     'APP/tasks/background/background_reclaim.c'
     'APP/tasks/background/background_reclaim.h'
@@ -337,7 +340,7 @@ Assert-HarnessSequence -Expected @('playback_service', 'playback_task') -Actual 
 
 # 主机测试编译的跨层聚合头与配置头：由 check-test-paths.ps1 按真实依赖发现，路由必须与之一致。
 $serviceHeaderHostImpact = Get-HarnessImpact -ChangedPath @('Service/service.h')
-Assert-HarnessSequence -Expected @('audio_reader', 'background_task', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_canvas', 'gui_task', 'gui_theme', 'music_catalog', 'music_foreground', 'playback_service', 'playback_task', 'ui_cell', 'volume') `
+Assert-HarnessSequence -Expected @('audio_reader', 'background_task', 'books', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_canvas', 'gui_task', 'gui_theme', 'music_catalog', 'music_foreground', 'playback_service', 'playback_task', 'ui_cell', 'volume') `
     -Actual $serviceHeaderHostImpact.HostModules -Message 'Service 聚合头变化必须选择所有编译它的主机测试'
 
 $platformHeaderHostImpact = Get-HarnessImpact -ChangedPath @('Platform/platform.h')
@@ -361,7 +364,7 @@ Assert-HarnessSequence -Expected @('background_task', 'filesystem_locator', 'fla
     -Actual $dcacheConfigHostImpact.HostModules -Message 'DCache 配置头变化必须选择所有编译它的主机测试'
 
 $logHeaderHostImpact = Get-HarnessImpact -ChangedPath @('Service/log/log_service.h', 'Service/log/log_service_config.h', 'APP/app_config.h')
-Assert-HarnessSequence -Expected @('background_task', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'music_catalog', 'music_foreground', 'ui_cell', 'volume') -Actual $logHeaderHostImpact.HostModules `
+Assert-HarnessSequence -Expected @('background_task', 'books', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'music_catalog', 'music_foreground', 'ui_cell', 'volume') -Actual $logHeaderHostImpact.HostModules `
     -Message 'Service Log 头与 APP 配置头变化必须选择 FTL 主机测试'
 
 $fatfsPatchImpact = Get-HarnessImpact -ChangedPath @('patches/fatfs/0001-open-by-dirent.patch')
@@ -379,7 +382,7 @@ $freertosStubImpact = Get-HarnessImpact -ChangedPath @(
     'Tests/stubs/freertos/freertos_stub.c'
     'Tests/stubs/freertos/freertos_stub.h'
     'Tests/stubs/freertos/Middlewares/Third_Party/FreeRTOS/Source/include/semphr.h')
-Assert-HarnessSequence -Expected @('audio_reader', 'background_task', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'music_catalog', 'music_foreground', 'ui_cell', 'volume') -Actual $freertosStubImpact.HostModules `
+Assert-HarnessSequence -Expected @('audio_reader', 'background_task', 'books', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'music_catalog', 'music_foreground', 'ui_cell', 'volume') -Actual $freertosStubImpact.HostModules `
     -Message '共用 FreeRTOS 桩变化必须选择 audio_reader、background_task、filesystem_locator、flash_ftl、foreground_task、music_catalog、music_foreground、ui_cell 与 volume 主机测试'
 Assert-HarnessEqual -Expected 0 -Actual $freertosStubImpact.UnknownPaths.Count `
     -Message 'Tests/stubs/freertos 由主机模块规则覆盖，不应落入未知路径'
@@ -392,7 +395,7 @@ $lockEnvStubImpact = Get-HarnessImpact -ChangedPath @(
     'Tests/stubs/lock_env/lock_env_stub.h'
     'Tests/stubs/lock_env/lock_env_cycle_counter.c'
     'Tests/stubs/lock_env/lock_env_log.c')
-Assert-HarnessSequence -Expected @('background_task', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'music_foreground', 'ui_cell', 'volume') -Actual $lockEnvStubImpact.HostModules `
+Assert-HarnessSequence -Expected @('background_task', 'books', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'music_foreground', 'ui_cell', 'volume') -Actual $lockEnvStubImpact.HostModules `
     -Message '持锁统计的主机替身变化必须选择 background_task、filesystem_locator、flash_ftl、foreground_task、music_foreground、ui_cell 与 volume 主机测试'
 Assert-HarnessEqual -Expected 0 -Actual $lockEnvStubImpact.UnknownPaths.Count `
     -Message 'Tests/stubs/lock_env 由主机模块规则覆盖，不应落入未知路径'
@@ -411,8 +414,8 @@ Assert-HarnessEqual -Expected 0 -Actual $audioResultImpact.UnknownPaths.Count `
 
 # ui_cell（#217）是 APP 私有的界面数据短锁模块：生产路径与测试目录各自选中 ui_cell，不落入未知路径。
 $uiCellImpact = Get-HarnessImpact -ChangedPath @('APP/ui_cell/ui_cell.c', 'APP/ui_cell/ui_cell.h', 'Tests/ui_cell/test_ui_cell.c')
-Assert-HarnessSequence -Expected @('music_foreground', 'music_gui', 'ui_cell') -Actual $uiCellImpact.HostModules `
-    -Message 'ui_cell 变化必须选择 ui_cell 主机测试，以及链接真实 ui_cell 的音乐前台与按格子类型构造结果的音乐 GUI 主机测试（#218）'
+Assert-HarnessSequence -Expected @('books', 'music_foreground', 'music_gui', 'ui_cell') -Actual $uiCellImpact.HostModules `
+    -Message 'ui_cell 变化必须选择 books 与 ui_cell 主机测试，以及链接真实 ui_cell 的音乐前台与按格子类型构造结果的音乐 GUI 主机测试（#218）'
 Assert-HarnessEqual -Expected 0 -Actual $uiCellImpact.UnknownPaths.Count `
     -Message 'APP/ui_cell 由主机模块规则覆盖，不应落入未知生产路径'
 
@@ -463,7 +466,7 @@ Assert-HarnessSequence -Expected @('board_test_card') -Actual (Get-HarnessSlowTe
     -Message '真实规则声明样本卡有慢用例'
 
 $harnessImpact = Get-HarnessImpact -ChangedPath @('scripts/verify_changed.ps1')
-Assert-HarnessSequence -Expected @('audio_reader', 'background_task', 'board_test_card', 'external_loader', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_canvas', 'gui_font', 'gui_task', 'gui_theme', 'monitor_warn', 'music_catalog', 'music_foreground', 'music_gui', 'package_maker', 'playback_service', 'playback_task', 'resource_pack', 'touch', 'ui_cell', 'volume', 'w25qxx') -Actual $harnessImpact.HostModules `
+Assert-HarnessSequence -Expected @('audio_reader', 'background_task', 'board_test_card', 'books', 'external_loader', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_canvas', 'gui_font', 'gui_task', 'gui_theme', 'monitor_warn', 'music_catalog', 'music_foreground', 'music_gui', 'package_maker', 'playback_service', 'playback_task', 'resource_pack', 'touch', 'ui_cell', 'volume', 'w25qxx') -Actual $harnessImpact.HostModules `
     -Message 'Harness 变化必须回退全部主机测试'
 Assert-HarnessEqual -Expected $true -Actual $harnessImpact.RequiresAllHostTests -Message 'Harness 变化应标记全部测试'
 
@@ -476,7 +479,7 @@ Assert-HarnessEqual -Expected $false -Actual $doxygenCheckImpact.RequiresHardwar
     -Message 'Doxygen 检查脚本不要求上板'
 
 $unknownImpact = Get-HarnessImpact -ChangedPath @('Service/unmapped/player.c')
-Assert-HarnessSequence -Expected @('audio_reader', 'background_task', 'board_test_card', 'external_loader', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_canvas', 'gui_font', 'gui_task', 'gui_theme', 'monitor_warn', 'music_catalog', 'music_foreground', 'music_gui', 'package_maker', 'playback_service', 'playback_task', 'resource_pack', 'touch', 'ui_cell', 'volume', 'w25qxx') -Actual $unknownImpact.HostModules `
+Assert-HarnessSequence -Expected @('audio_reader', 'background_task', 'board_test_card', 'books', 'external_loader', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_canvas', 'gui_font', 'gui_task', 'gui_theme', 'monitor_warn', 'music_catalog', 'music_foreground', 'music_gui', 'package_maker', 'playback_service', 'playback_task', 'resource_pack', 'touch', 'ui_cell', 'volume', 'w25qxx') -Actual $unknownImpact.HostModules `
     -Message '未知生产路径不得以零测试通过'
 Assert-HarnessSequence -Expected @('Service/unmapped/player.c') -Actual $unknownImpact.UnknownPaths `
     -Message '应保留触发保守回退的路径证据'

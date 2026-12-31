@@ -1,0 +1,16 @@
+/**
+ * @file books_config.h
+ * @brief 书架容量、目录遍历与任务重试参数。
+ */
+#ifndef BOOKS_CONFIG_H
+#define BOOKS_CONFIG_H
+
+/* books_app.h */
+#define BOOKS_MAX_COUNT      30U            /* 书架可见书籍上限。 */
+#define BOOKS_DATA_SECTION   ".apps_sdram"  /* 应用静态数据，Boot 或首次使用前整块初始化。 */
+
+/* books_background.c */
+#define BOOKS_PENDING_DIRS   128U           /* 同时待访问的子目录数，非遍历深度。 */
+#define BOOKS_BUSY_RETRY_MS  10U            /* 文件系统槽位忙时的重试间隔。 */
+
+#endif /* BOOKS_CONFIG_H */

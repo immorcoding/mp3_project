@@ -971,6 +971,10 @@ int main(void)
     lock_env_counter_reset();
     lock_env_log_reset();
     build_image();
+    /* 已挂载的卷中书籍目录缺失时，用户应能与介质错误区分。 */
+    Service_Filesystem_DirectoryHandleTypeDef missing = {0};
+    assert(Service_Filesystem_OpenDirectory(SERVICE_FILESYSTEM_VOLUME_SD, "Books", &missing) == SERVICE_NOT_FOUND);
+    assert(missing.Token == 0U);
     scan_music_folder();
     identify_locks();
     test_first_and_last_open_by_locator_match_path_open();

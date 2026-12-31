@@ -13,7 +13,7 @@
 #ifndef GUI_SERVICE_VIEW_H
 #define GUI_SERVICE_VIEW_H
 
-#include "Service/service.h"
+#include "Service/gui/gui_service.h"
 #include "lvgl.h"
 
 /** @brief Boot Screen 句柄；Boot 切走后被删除，句柄回到 NULL。 */
@@ -52,6 +52,17 @@ typedef struct
     lv_obj_t *next_button;        /**< 下一首。 */
 } Service_GUI_ViewMusicTypeDef;
 
+/** @brief 书架固定标题与纵向滚动区，控件按架内零基下标复用。 */
+typedef struct
+{
+    lv_obj_t *summary;
+    lv_obj_t *message;
+    lv_obj_t *grid;
+    lv_obj_t *cover[SERVICE_GUI_BOOKS_MAX];
+    lv_obj_t *title[SERVICE_GUI_BOOKS_MAX];
+    lv_obj_t *caption[SERVICE_GUI_BOOKS_MAX];
+} Service_GUI_ViewBooksTypeDef;
+
 /** @brief 全部 Screen 的句柄集合。 */
 typedef struct
 {
@@ -60,6 +71,7 @@ typedef struct
     lv_obj_t *lock;                      /**< 锁屏 Screen。 */
     Service_GUI_ViewMainTypeDef main;
     Service_GUI_ViewMusicTypeDef music;
+    Service_GUI_ViewBooksTypeDef books;
 } Service_GUI_ViewTypeDef;
 
 Service_StatusTypeDef service_gui_view_create(void);
