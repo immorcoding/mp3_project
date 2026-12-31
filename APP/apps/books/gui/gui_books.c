@@ -4,6 +4,7 @@
  */
 #include "APP/apps/books/gui/gui_books.h"
 #include "APP/apps/books/books_app.h"
+#include "APP/apps/books/gui/gui_reader.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -14,14 +15,9 @@ _Static_assert(BOOKS_MAX_COUNT <= SERVICE_GUI_BOOKS_MAX, "GUI cannot display the
 typedef struct
 {
     Books_ShelfTypeDef Shelf;
-    Books_SelectionTypeDef Selection;
     Service_GUI_BookTypeDef Items[BOOKS_MAX_COUNT];
     char Labels[BOOKS_MAX_COUNT][SERVICE_FILESYSTEM_PATH_MAX_BYTES + 1U];
     uint32_t ShelfSeen;
-    uint32_t ResultSeen;
-    Books_ResultTypeDef Result;
-    char Text[BOOKS_BLOCK_BYTES + 1U];
-    bool Pending;
 } GuiBooks_StateTypeDef;
 
 static GuiBooks_StateTypeDef gui __attribute__((section(BOOKS_DATA_SECTION)));
@@ -32,6 +28,7 @@ static GuiBooks_StateTypeDef gui __attribute__((section(BOOKS_DATA_SECTION)));
 void gui_books_init(void)
 {
     memset(&gui, 0, sizeof(gui));
+    gui_reader_init();
 }
 
 /**
@@ -83,63 +80,6 @@ static void gui_books_show(void)
 }
 
 /**
- * @brief 取消时本圈先撤下正文，清理需求可在下一圈重投或被新书直接覆盖。
- */
-static void gui_books_close(void)
-{
-    if (gui.Selection.Path[0] != 0)
-    {
-        gui.Selection.Path[0] = 0;
-        gui.Pending = true;
-        (void)Service_GUI_ReaderApply(SERVICE_GUI_READER_CLOSED, NULL);
-    }
-}
-
-/**
- * @brief 首块只在文件开头去掉 BOM。填入已接收的完整 UTF-8 字符，未到文件尾的残字留给下块。
- * @param[in] result 当前书籍的原文块。
- */
-static void gui_books_text(const Books_ResultTypeDef *result)
-{
-    const uint8_t *src = result->Bytes;
-    uint32_t start = (result->Offset == 0U && result->Length >= 3U && memcmp(src, "\xef\xbb\xbf", 3U) == 0) ? 3U : 0U;
-    uint32_t pos = start;
-    while (pos < result->Length)
-    {
-        uint8_t lead = src[pos];
-        uint32_t width = lead < 0x80U ? 1U : (lead < 0xE0U ? 2U : (lead < 0xF0U ? 3U : 4U));
-        bool valid = (lead != 0U) && ((lead < 0x80U) || ((lead >= 0xC2U) && (lead <= 0xF4U)));
-        if (valid && (pos + width > result->Length))
-        {
-            if (result->Offset + result->Length < result->Size)
-            {
-                break;
-            }
-            valid = false;
-        }
-        for (uint32_t i = 1U; valid && (i < width); ++i)
-        {
-            uint8_t b = src[pos + i];
-            valid = ((b & 0xC0U) == 0x80U) && ((i != 1U) ||
-                (((lead != 0xE0U) || (b >= 0xA0U)) && ((lead != 0xEDU) || (b < 0xA0U)) &&
-                 ((lead != 0xF0U) || (b >= 0x90U)) && ((lead != 0xF4U) || (b < 0x90U))));
-        }
-        if (valid)
-        {
-            memcpy(gui.Text + pos - start, src + pos, width);
-            pos += width;
-        }
-        else
-        {
-            gui.Text[pos - start] = '?';
-            ++pos;
-        }
-    }
-    gui.Text[pos - start] = 0;
-    (void)Service_GUI_ReaderApply(pos == start ? SERVICE_GUI_READER_EMPTY : SERVICE_GUI_READER_TEXT, gui.Text);
-}
-
-/**
  * @brief 新架使旧点击和选书结果失效。需求格正忙时下一帧重投，期间可用新选择覆盖。
  * @param[in] input 本圈 GUI 命令，可为空。
  */
@@ -147,7 +87,7 @@ void gui_books_step(const Service_GUI_InputTypeDef *input)
 {
     if (ui_cell_read_if_changed(&books_shelf_cell, &gui.Shelf, &gui.ShelfSeen))
     {
-        gui_books_close();
+        gui_reader_close();
         gui_books_show();
     }
     else if (ui_cell_changed(&books_shelf_cell, gui.ShelfSeen))
@@ -157,32 +97,12 @@ void gui_books_step(const Service_GUI_InputTypeDef *input)
     }
     else if ((input != NULL) && (input->command == SERVICE_GUI_INPUT_BOOK_BACK))
     {
-        gui_books_close();
+        gui_reader_close();
     }
     else if ((input != NULL) && (input->command == SERVICE_GUI_INPUT_BOOK_SELECT) &&
              (input->param < gui.Shelf.Count))
     {
-        gui.Selection.Serial++;
-        gui.Selection.VolumeSequence = gui.Shelf.VolumeSequence;
-        strcpy(gui.Selection.Path, gui.Shelf.Paths[input->param]);
-        gui.Pending = true;
-        (void)Service_GUI_ReaderApply(SERVICE_GUI_READER_OPENING, NULL);
+        gui_reader_open(gui.Shelf.VolumeSequence, gui.Shelf.Paths[input->param], gui.Items[input->param].Title);
     }
-    if (gui.Pending && ui_cell_try_write(&books_selection_cell, &gui.Selection))
-    {
-        gui.Pending = false;
-    }
-    if (ui_cell_read_if_changed(&books_result_cell, &gui.Result, &gui.ResultSeen) &&
-        (gui.Selection.Path[0] != 0) && (gui.Result.VolumeSequence == gui.Shelf.VolumeSequence) &&
-        (gui.Result.Serial == gui.Selection.Serial))
-    {
-        if (gui.Result.Available)
-        {
-            gui_books_text(&gui.Result);
-        }
-        else
-        {
-            (void)Service_GUI_ReaderApply(SERVICE_GUI_READER_ERROR, NULL);
-        }
-    }
+    gui_reader_step(input);
 }

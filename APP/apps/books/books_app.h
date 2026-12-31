@@ -33,7 +33,9 @@ typedef struct
 typedef struct
 {
     uint32_t VolumeSequence;
-    uint32_t Serial;
+    uint32_t Serial;         /**< 选书会话，换书递增。 */
+    uint32_t Revision;       /**< 会话内每次请求原文块递增，重排时不接收旧块。 */
+    uint64_t Offset;         /**< 本次请求的原文字节起点。 */
     char Path[SERVICE_FILESYSTEM_PATH_MAX_BYTES + 1U];
 } Books_SelectionTypeDef;
 
@@ -41,7 +43,8 @@ typedef struct
 typedef struct
 {
     uint32_t VolumeSequence;
-    uint32_t Serial;
+    uint32_t Serial;         /**< 选书会话，换书递增。 */
+    uint32_t Revision;       /**< 会话内每次请求原文块递增，重排时不接收旧块。 */
     bool Available;           /**< 成功时 Length 可以为零，失败时不展示任何字节。 */
     uint64_t Size;            /**< 原文件总字节数。 */
     uint64_t Offset;          /**< 当前块首字节在原文中的位置，含跳过的书首空行。 */

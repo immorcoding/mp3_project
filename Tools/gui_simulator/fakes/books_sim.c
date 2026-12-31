@@ -209,6 +209,23 @@ Service_StatusTypeDef Service_Filesystem_GetFileSize(Service_Filesystem_FileHand
 }
 
 /**
+ * @brief 模拟同一书籍内的逆翻绝对定位。
+ * @param[in] file 当前文件。
+ * @param[in] offset 原文字节位置。
+ * @return 越界或换卷时报错。
+ */
+Service_StatusTypeDef Service_Filesystem_SeekFile(Service_Filesystem_FileHandleTypeDef file, uint64_t offset)
+{
+    uint64_t size;
+    if ((Service_Filesystem_GetFileSize(file, &size) != SERVICE_OK) || (offset > size))
+    {
+        return SERVICE_ERROR;
+    }
+    position = (uint32_t)offset;
+    return SERVICE_OK;
+}
+
+/**
  * @brief 让东港文本在 BOM 后第一个字中间短读，记录应用实际请求和收到的字节数。
  * @param[in] file 文件令牌。
  * @param[out] buffer 前台提供的字节缓冲区。
