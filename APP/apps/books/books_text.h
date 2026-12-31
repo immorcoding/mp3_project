@@ -8,6 +8,13 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+typedef enum
+{
+    BOOKS_ENCODING_UNKNOWN = 0, /**< ASCII 共通前缀或证据不足，探测尚未结束。 */
+    BOOKS_ENCODING_UTF8,
+    BOOKS_ENCODING_GBK
+} Books_EncodingTypeDef;
+
 typedef struct
 {
     uint32_t Codepoint;
@@ -16,6 +23,8 @@ typedef struct
     char Text[4];
 } Books_CharTypeDef;
 
-Books_CharTypeDef books_decode(const uint8_t *src, uint32_t length, bool eof);
+Books_CharTypeDef books_decode(Books_EncodingTypeDef encoding, const uint8_t *src, uint32_t length, bool eof);
+Books_EncodingTypeDef books_probe_encoding(const uint8_t *src, uint32_t length, bool eof, uint32_t *shared);
+uint32_t books_boundary(Books_EncodingTypeDef encoding, const uint8_t *src, uint32_t length, uint32_t offset, bool eof);
 
 #endif /* BOOKS_TEXT_H */

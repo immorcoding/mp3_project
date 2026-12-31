@@ -16,6 +16,9 @@
 #define BOOKS_LINE_GLYPHS    96U            /* 限制无宽度字符，保证单行连同预读不足一个原文块。 */
 #define BOOKS_PAGE_BYTES     4096U          /* 含显式换行和终止符的 UTF-8 页缓冲。 */
 
+/* books_text.c */
+#define BOOKS_ENCODING_PROBE_BYTES 64U      /* 两种编码均能解码首字时最多比较的原文字节。 */
+
 /* gui_reader.c */
 #define BOOKS_CHECKPOINTS    16384U         /* 每个原文字节区间保存首个页界的前一页。 */
 #define BOOKS_RECENT_PAGES   256U           /* 近期页界直接逆翻。 */

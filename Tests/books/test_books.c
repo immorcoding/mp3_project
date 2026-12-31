@@ -10,6 +10,7 @@
 #include "Service/filesystem/filesystem_file.h"
 #include "Tests/stubs/freertos/freertos_stub.h"
 #include "Tests/stubs/lock_env/lock_env_stub.h"
+#include "Tests/books/text_samples.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -384,6 +385,139 @@ static void show_page(Service_GUI_InputCommandTypeDef command)
     assert(visible == SERVICE_GUI_READER_TEXT && text[0] != 0);
 }
 
+/** @brief 三种编码显示同一内容，穷举断块位置并比对各自的原文页界。 */
+static void test_equivalent_text_pages(void)
+{
+    const Service_GUI_ReaderMetricsTypeDef metrics = {32, 2, glyph_width};
+    for (unsigned i = 0; i < sizeof(books_test_texts) / sizeof(books_test_texts[0]); ++i)
+    {
+        const Books_TestTextTypeDef *fixture = &books_test_texts[i];
+        const uint8_t *source = (const uint8_t *)fixture->Source;
+        assert(strlen(fixture->Source) == fixture->End);
+        for (uint32_t split = fixture->Start; split <= fixture->End; ++split)
+        {
+            Books_PageTypeDef page = {.Start = fixture->Start, .End = fixture->Start, .Encoding = fixture->Encoding};
+            if (!books_page_feed(&page, &metrics, source + page.Start, split - (uint32_t)page.Start, false))
+            {
+                assert(books_page_feed(&page, &metrics, source + page.End, fixture->End - (uint32_t)page.End, true));
+            }
+            assert(page.End == fixture->NextPage && strcmp(page.Text, "ASCII\n第一章") == 0);
+            page = (Books_PageTypeDef){.Start = page.End, .End = page.End, .Encoding = fixture->Encoding};
+            assert(books_page_feed(&page, &metrics, source + page.Start, fixture->End - (uint32_t)page.Start, true));
+            assert(page.End == fixture->End && strcmp(page.Text, "东港\nThe end.") == 0);
+        }
+    }
+}
+
+/** @brief 任一原文落点向前归到合法边界，跨块的尾字节不会被误认为起点。 */
+static void test_restore_character_boundaries(void)
+{
+    const uint8_t utf8[] = {0, 1, 2, 3, 4, 5, 7, 10, 13, 16, 18, 21, 24, 26, 27, 28, 29, 30, 31, 32, 33, 34};
+    const uint8_t gbk[] = {0, 1, 2, 3, 4, 5, 7, 9, 11, 13, 15, 17, 19, 21, 22, 23, 24, 25, 26, 27, 28, 29};
+    for (unsigned i = 0; i < sizeof(books_test_texts) / sizeof(books_test_texts[0]); ++i)
+    {
+        const Books_TestTextTypeDef *fixture = &books_test_texts[i];
+        const uint8_t *src = (const uint8_t *)fixture->Source + fixture->Start;
+        const uint8_t *expected = fixture->Encoding == BOOKS_ENCODING_GBK ? gbk : utf8;
+        uint32_t length = fixture->End - fixture->Start;
+        for (uint32_t target = 0, index = 0; target <= length; ++target)
+        {
+            if (expected[index] < target && expected[index + 1] == target)
+            {
+                ++index;
+            }
+            assert(books_boundary(fixture->Encoding, src, length, target, true) == expected[index]);
+        }
+    }
+    const uint8_t split_pair[] = {0x81, 'A', 'B'};
+    assert(books_boundary(BOOKS_ENCODING_GBK, split_pair, 1, 1, false) == 0);
+    assert(books_boundary(BOOKS_ENCODING_GBK, split_pair, 3, 1, true) == 0);
+    assert(books_boundary(BOOKS_ENCODING_GBK, split_pair, 3, 2, true) == 2);
+}
+
+/** @brief 长 ASCII 开头不等待扫描，随后跨块章名正确显示，整段能顺翻逆翻。 */
+static void test_equivalent_reader_books(void)
+{
+    const Service_GUI_InputTypeDef back = {SERVICE_GUI_INPUT_BOOK_BACK, 0};
+    const uint32_t prefix = BOOKS_BLOCK_BYTES * 4U - 8U;
+    for (unsigned i = 0; i < sizeof(books_test_texts) / sizeof(books_test_texts[0]); ++i)
+    {
+        const Books_TestTextTypeDef *fixture = &books_test_texts[i];
+        static char book[BOOKS_BLOCK_BYTES * 4U + 64U];
+        memcpy(book, fixture->Source, fixture->Start);
+        memset(book + fixture->Start, 'a', prefix);
+        strcpy(book + fixture->Start + prefix, fixture->Source + fixture->Start);
+        content = book;
+        file_size = prefix + fixture->End;
+        bytes_read = 0;
+        for (unsigned page = 0; page < prefix / 32U; ++page)
+        {
+            show_page(page == 0 ? SERVICE_GUI_INPUT_BOOK_SELECT : SERVICE_GUI_INPUT_BOOK_NEXT);
+            assert(strcmp(text, "aaaaaaaaaaaaaaaa\naaaaaaaaaaaaaaaa") == 0);
+            if (page == 0)
+            {
+                assert(bytes_read == BOOKS_BLOCK_BYTES);
+            }
+        }
+        show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+        assert(strcmp(text, "aaaaaaaaaaaaaaaa\naaaaaaaaASCII") == 0);
+        show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+        assert(strcmp(text, "第一章\n东港") == 0);
+        show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+        assert(strcmp(text, "The end.") == 0 && bytes_read == file_size);
+        show_page(SERVICE_GUI_INPUT_BOOK_PREVIOUS);
+        assert(strcmp(text, "第一章\n东港") == 0);
+        show_page(SERVICE_GUI_INPUT_BOOK_PREVIOUS);
+        assert(strcmp(text, "aaaaaaaaaaaaaaaa\naaaaaaaaASCII") == 0);
+        show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+        assert(strcmp(text, "第一章\n东港") == 0);
+        gui_books_step(&back);
+        assert(books_foreground_step() == UINT32_MAX && !opened);
+    }
+}
+
+/** @brief 共享字节先按后续证据判断，无额外证据时显示 UTF-8。 */
+static void test_ambiguous_book(void)
+{
+    const Service_GUI_InputTypeDef back = {SERVICE_GUI_INPUT_BOOK_BACK, 0};
+    content = "\xc2\xa9\r\n\xb5\xda\xd2\xbb\xd5\xc2";
+    file_size = strlen(content);
+    show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
+    assert(strcmp(text, "漏\n第一章") == 0);
+    gui_books_step(&back);
+    assert(books_foreground_step() == UINT32_MAX && !opened);
+
+    content = "\xc2\xa9";
+    file_size = strlen(content);
+    show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
+    assert(strcmp(text, "©") == 0);
+    gui_books_step(&back);
+    assert(books_foreground_step() == UINT32_MAX && !opened);
+}
+
+/** @brief 畸形 GBK 逐字节推进，书首裁空行后仍用 BOM 指定的 UTF-8。 */
+static void test_decode_failures(void)
+{
+    const Service_GUI_InputTypeDef back = {SERVICE_GUI_INPUT_BOOK_BACK, 0};
+    content = "\xb6\xab" "a\x81\r\n\xff\x81\x30\xb8\xdb\x81";
+    file_size = strlen(content);
+    show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
+    assert(strcmp(text, "东a?\n??0港?") == 0);
+    gui_books_step(&back);
+    assert(books_foreground_step() == UINT32_MAX && !opened);
+
+    char book[BOOKS_BLOCK_BYTES * 2U + 16U];
+    memset(book, '\n', BOOKS_BLOCK_BYTES * 2U - 1U);
+    memcpy(book, BOOKS_TEST_UTF8_BOM, 3);
+    strcpy(book + BOOKS_BLOCK_BYTES * 2U - 1U, "\xb5\xda\r\nOK");
+    content = book;
+    file_size = strlen(content);
+    show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
+    assert(strcmp(text, "??\nOK") == 0);
+    gui_books_step(&back);
+    assert(books_foreground_step() == UINT32_MAX && !opened);
+}
+
 /**
  * @brief 核对整本长行的逐页可见文字，跨块的汉字和末页不得丢失，逆翻原路返回。
  */
@@ -664,6 +798,11 @@ int main(void)
     assert(visible == SERVICE_GUI_READER_TEXT && strcmp(text, "风???A?") == 0);
     gui_books_step(&back);
     test_turns();
+    test_equivalent_text_pages();
+    test_restore_character_boundaries();
+    test_equivalent_reader_books();
+    test_ambiguous_book();
+    test_decode_failures();
     test_checkpoint_replay();
     test_trailing_blank_lines();
     assert(ui_cell_read_if_changed(&books_result_cell, &result, &result_seen));
