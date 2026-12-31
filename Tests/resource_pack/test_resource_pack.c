@@ -283,10 +283,10 @@ static void test_rejects_overlapping_regions(void)
 #define TEST_FONT_XY_BITS         5U
 #define TEST_FONT_WH_BITS         4U
 #define TEST_FONT_HEADER_BYTES    3U
-#define TEST_FONT_MIB             0x100000U
+#define TEST_FONT_BITMAP_LIMIT    0x200000U
 #define TEST_FONT_RESOURCE_ID  5U
 
-static uint8_t test_font_bin[TEST_FONT_MIB + 0x2000U];
+static uint8_t test_font_bin[TEST_FONT_BITMAP_LIMIT + 0x2000U];
 
 /**
  * @brief 把低 count 位的 value 按 MSB 优先写入位流。
@@ -625,22 +625,21 @@ static void test_font_rejects_metadata_that_disagrees_with_bin(void)
 }
 
 /**
- * @brief 验证位图总量恰为 1 MiB 被拒绝、少 1 B 被接受；空盒子字形不计入总量。
+ * @brief 位图总量达到 2 MiB 拒绝，少 1 B 接受；整套 bin 的长度可以大于 2 MiB。
  */
 static void test_font_bitmap_total_limit(void)
 {
-    static const uint32_t over[] = {TEST_FONT_MIB / 2U, TEST_FONT_MIB / 2U, 3U};
-    static const uint32_t exact[] = {TEST_FONT_MIB / 2U, TEST_FONT_MIB / 2U};
-    static const uint32_t under[] = {TEST_FONT_MIB / 2U, TEST_FONT_MIB / 2U - 1U};
-    static const uint32_t blank_glyphs[] = {TEST_FONT_MIB - 1U, 0U, 0U, 0U};
+    static const uint32_t over[] = {TEST_FONT_BITMAP_LIMIT / 2U, TEST_FONT_BITMAP_LIMIT / 2U + 1U};
+    static const uint32_t exact[] = {TEST_FONT_BITMAP_LIMIT / 2U, TEST_FONT_BITMAP_LIMIT / 2U};
+    static const uint32_t under[] = {TEST_FONT_BITMAP_LIMIT / 2U, TEST_FONT_BITMAP_LIMIT / 2U - 1U, 0U};
     uint8_t metadata_bytes[TEST_FONT_METADATA_SIZE];
     ResourcePack_EntryTypeDef entry;
     ResourcePack_EntryViewTypeDef view;
     ResourcePack_FontMetadataTypeDef metadata;
     uint32_t bin_length;
 
-    bin_length = test_build_font_bin(over, 4U, 1U);
-    test_write_font_metadata(metadata_bytes, 4U);
+    bin_length = test_build_font_bin(over, 3U, 1U);
+    test_write_font_metadata(metadata_bytes, 3U);
     test_make_font_entry(metadata_bytes, bin_length, &entry, &view);
     assert(ResourcePack_DecodeFontMetadata(&entry, &view, &metadata) == RESOURCE_PACK_FORMAT_ERROR);
 
@@ -649,14 +648,10 @@ static void test_font_bitmap_total_limit(void)
     test_make_font_entry(metadata_bytes, bin_length, &entry, &view);
     assert(ResourcePack_DecodeFontMetadata(&entry, &view, &metadata) == RESOURCE_PACK_FORMAT_ERROR);
 
-    bin_length = test_build_font_bin(under, 3U, 1U);
-    test_write_font_metadata(metadata_bytes, 3U);
-    test_make_font_entry(metadata_bytes, bin_length, &entry, &view);
-    assert(ResourcePack_DecodeFontMetadata(&entry, &view, &metadata) == RESOURCE_PACK_OK);
-
     /* 空盒子字形（空格）的占位字节不计入位图总量。 */
-    bin_length = test_build_font_bin(blank_glyphs, 5U, 1U);
-    test_write_font_metadata(metadata_bytes, 5U);
+    bin_length = test_build_font_bin(under, 4U, 1U);
+    assert(bin_length > TEST_FONT_BITMAP_LIMIT);
+    test_write_font_metadata(metadata_bytes, 4U);
     test_make_font_entry(metadata_bytes, bin_length, &entry, &view);
     assert(ResourcePack_DecodeFontMetadata(&entry, &view, &metadata) == RESOURCE_PACK_OK);
 }

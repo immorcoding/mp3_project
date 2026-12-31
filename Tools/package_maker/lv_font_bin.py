@@ -15,8 +15,8 @@ LOCA_FIXED_SIZE = 12
 MAX_HEADER_BITS = 128
 MAX_BOX_BITS = 16
 
-# LV_FONT_FMT_TXT_LARGE = 0 时字形位图索引只有 20 位，位图总量必须小于 1 MiB。
-BITMAP_LIMIT_BYTES = 1 << 20
+# 产品单套位图上限（不含），与 RESOURCE_PACK_FONT_BITMAP_LIMIT_BYTES 一致。
+BITMAP_LIMIT_BYTES = 2 << 20
 
 
 @dataclass(frozen=True)
@@ -61,7 +61,7 @@ def parse_lv_font_bin(data: bytes) -> LvFontBinInfo:
     """解析 bin 的 head、cmap、loca、glyf 分段，返回字形数、字号、行高与位图总量。
 
     Raises:
-        ValueError: bin 结构不完整或不一致，或位图总量不小于 1 MiB。
+        ValueError: bin 结构不完整或不一致，或位图总量不小于 2 MiB。
     """
 
     head_offset, head_length = find_section(data, 0, b"head")
@@ -129,7 +129,7 @@ def parse_lv_font_bin(data: bytes) -> LvFontBinInfo:
 
             if bitmap_bytes >= BITMAP_LIMIT_BYTES:
                 raise ValueError(
-                    f"字体位图总量不得达到 {BITMAP_LIMIT_BYTES} B（1 MiB）：LV_FONT_FMT_TXT_LARGE = 0 时位图索引只有 20 位"
+                    f"字体位图总量必须小于 {BITMAP_LIMIT_BYTES} B（2 MiB）"
                 )
 
     return LvFontBinInfo(

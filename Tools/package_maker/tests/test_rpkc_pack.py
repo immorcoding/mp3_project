@@ -354,14 +354,18 @@ class FontResourceTests(unittest.TestCase):
         entry = struct.unpack_from("<IHHQIIIIII", package, 0x40)
         self.assertEqual(struct.unpack_from("<I", package, entry[7] + 0x10)[0], 3)
 
-    def test_font_bitmap_total_must_stay_below_one_mebibyte(self) -> None:
-        self.build_font_package(build_synthetic_font_bin([MEBIBYTE // 2, MEBIBYTE // 2 - 1]))
+    def test_font_bitmap_total_must_stay_below_two_mebibytes(self) -> None:
+        # 两个空盒子字形与各分段让整个 bin 大于 2 MiB，但不增大位图。
+        font_bin = build_synthetic_font_bin([MEBIBYTE, MEBIBYTE - 1, 0, 0])
+        self.assertGreater(len(font_bin), 2 * MEBIBYTE)
+        package, _ = self.build_font_package(font_bin)
+        entry = struct.unpack_from("<IHHQIIIIII", package, 0x40)
+        self.assertEqual(entry[5], len(font_bin))
+        self.assertEqual(entry[6], binascii.crc32(font_bin))
 
-        with self.assertRaisesRegex(ValueError, "位图总量"):
-            self.build_font_package(build_synthetic_font_bin([MEBIBYTE // 2, MEBIBYTE // 2]))
-
-        # 空盒子字形的头字节不计入位图总量。
-        self.build_font_package(build_synthetic_font_bin([MEBIBYTE - 1, 0, 0]))
+        for excess in (0, 1):
+            with self.subTest(excess=excess), self.assertRaisesRegex(ValueError, "位图总量"):
+                self.build_font_package(build_synthetic_font_bin([MEBIBYTE, MEBIBYTE + excess]))
 
     def test_rejects_truncated_or_unknown_font_bin(self) -> None:
         font_bin = build_synthetic_font_bin([9, 7])

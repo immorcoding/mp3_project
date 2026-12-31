@@ -282,7 +282,7 @@ static uint8_t resource_pack_font_scan_bin(
  * @param[in] entry 对应 FONT Entry。
  * @param[in] view 对应包内 View，Data 必须覆盖 entry 声明的完整 bin。
  * @param[out] metadata 接收已解码 Metadata。
- * @return 类型解码状态：Metadata 与 bin 不一致、bin 结构非法或位图总量不小于 1 MiB 时返回格式错误。
+ * @return 类型解码状态：Metadata 与 bin 不一致、bin 结构非法或位图总量不小于 2 MiB 时返回格式错误。
  */
 ResourcePack_StatusTypeDef ResourcePack_DecodeFontMetadata(
     const ResourcePack_EntryTypeDef *entry,

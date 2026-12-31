@@ -438,21 +438,21 @@ SECTIONS
   /*
    * GUI 字体解码区（字形描述、cmap、字距与重排位图）；唯一所有者 Service/gui 字体子模块。
    * NOLOAD，由 GUI Task 在 Service_GUI_Init() 中、曲名 Label 创建前写入；只经 CPU 读写，
-   * 不作 DMA 源或目标。容量 = 当前字体所需 636,240 B（Cortex-M7 32 位指针口径，估算）加 51,888 B 余量（比 Pack v3 扩 64 KiB）；
-   * 主机 64 位口径为 636,944 B，模拟器用同样大小也放得下。
+   * 不作 DMA 源或目标。LVGL 大字体模式下，当前字体在 Cortex-M7 需要 697,200 B（32 位指针口径），
+   * 留 56,464 B 余量；模拟器用同样容量。
    */
   .sdram_gui_font (NOLOAD) :
   {
     . = ALIGN(32);
     __gui_font_decode_start__ = .;
-    . += 0xA8000;
+    . += 0xB8000;
     __gui_font_decode_end__ = .;
     . = ALIGN(32);
   } >SDRAM
 
-  ASSERT((__gui_font_decode_end__ - __gui_font_decode_start__) == 0xA8000,
+  ASSERT((__gui_font_decode_end__ - __gui_font_decode_start__) == 0xB8000,
         "GUI font decode region size mismatch")
-  ASSERT((__gui_font_decode_end__ - __gui_font_decode_start__) >= 636240,
+  ASSERT((__gui_font_decode_end__ - __gui_font_decode_start__) >= 697200,
         "GUI font decode region smaller than the committed font needs")
 
   /*
