@@ -1,7 +1,7 @@
 /**
  ******************************************************************************
  * @file    test_volume_flash.c
- * @brief   Flash 启动任务的启动流程主机测试：挂载成功才发卷就绪，无文件系统按 AUTO_FORMAT 格式化，
+ * @brief   Flash 启动任务的启动流程主机测试：挂载成功才发卷就绪，无文件系统也不得格式化，
  *          任何失败都不发事件、只记日志；发布的是 Flash 的字，不动 SD 的字。
  *
  * @details
@@ -32,11 +32,9 @@ typedef struct
 {
     Service_StatusTypeDef init_status;
     Service_StatusTypeDef mount_status;
-    Service_StatusTypeDef format_status;
     uint32_t mount_advance_ticks;    /**< MountFlash 在假时间里“花”了多少 tick。 */
     char calls[16];                  /**< 调用顺序：I 初始化 M 挂载 F 格式化并挂载。 */
     uint32_t calls_count;
-    uint32_t sequence_seen_at_format;
 } Fake;
 
 static Fake fake;
@@ -74,14 +72,13 @@ Service_StatusTypeDef Service_Filesystem_MountFlash(void)
 }
 
 /**
- * @brief 假 FormatAndMountFlash：记下此刻 Flash 的卷序号（还没发卷就绪时应为 0）。
- * @return 脚本里的结果。
+ * @brief 假 FormatAndMountFlash：启动过程中只要调用即为误清盘。
+ * @return 固定失败，记录调用供断言。
  */
 Service_StatusTypeDef Service_Filesystem_FormatAndMountFlash(void)
 {
     note_call('F');
-    fake.sequence_seen_at_format = volume_status(VOLUME_ID_FLASH).Sequence;
-    return fake.format_status;
+    return SERVICE_ERROR;
 }
 
 /**
@@ -92,7 +89,6 @@ static void begin_scenario(void)
     memset(&fake, 0, sizeof(fake));
     fake.init_status = SERVICE_OK;
     fake.mount_status = SERVICE_OK;
-    fake.format_status = SERVICE_OK;
     freertos_stub_reset();
     lock_env_log_reset();
     freertos_stub_set_tick(500U);
@@ -138,42 +134,22 @@ static void test_successful_mount_publishes_flash_ready(void)
 }
 
 /**
- * @brief 没有文件系统，AUTO_FORMAT 打开：格式化并挂载成功后才发卷就绪；格式化那一刻卷序号还是原值。
+ * @brief 新基址无卷头或卷里无 FAT 都不能授权清盘，启动只报告失败且不发布任一卷的事件。
  */
-static void test_no_filesystem_formats_then_publishes_ready(void)
+static void test_no_filesystem_leaves_both_volumes_untouched(void)
 {
     const uint32_t before = volume_status(VOLUME_ID_FLASH).Sequence;
+    const uint32_t sd_before = volume_status(VOLUME_ID_SD).Sequence;
 
     begin_scenario();
     fake.mount_status = SERVICE_NO_FILESYSTEM;
-
-    assert(volume_flash_boot());
-
-    assert(strcmp(fake.calls, "IMF") == 0);
-    assert(fake.sequence_seen_at_format == before);
-    assert(volume_status(VOLUME_ID_FLASH).Sequence == before + 1U);
-    assert(volume_status(VOLUME_ID_FLASH).Mounted);
-    assert(has_log("FLASH", "Formatting Flash volume..."));
-    assert(has_log("VOLUME", "flash ready path=format"));
-}
-
-/**
- * @brief 格式化失败：不发事件，只记日志。
- */
-static void test_format_failure_publishes_nothing(void)
-{
-    const uint32_t before = volume_status(VOLUME_ID_FLASH).Sequence;
-
-    begin_scenario();
-    fake.mount_status = SERVICE_NO_FILESYSTEM;
-    fake.format_status = SERVICE_ERROR;
 
     assert(!volume_flash_boot());
-
-    assert(strcmp(fake.calls, "IMF") == 0);
+    assert(strcmp(fake.calls, "IM") == 0);
     assert(volume_status(VOLUME_ID_FLASH).Sequence == before);
-    assert(has_log("FLASH", "Flash volume format failed."));
-    assert(has_log("VOLUME", "flash boot failed path=format"));
+    assert(volume_status(VOLUME_ID_SD).Sequence == sd_before);
+    assert(has_log("FLASH", "explicit format required"));
+    assert(has_log("VOLUME", "flash boot failed path=mount"));
 }
 
 /**
@@ -238,8 +214,7 @@ static void test_log_lines_fit_the_service_log_message_size(void)
 int main(void)
 {
     test_successful_mount_publishes_flash_ready();
-    test_no_filesystem_formats_then_publishes_ready();
-    test_format_failure_publishes_nothing();
+    test_no_filesystem_leaves_both_volumes_untouched();
     test_other_mount_failures_do_not_format_and_publish_nothing();
     test_init_failure_stops_before_mounting();
     test_log_lines_fit_the_service_log_message_size();

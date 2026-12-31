@@ -4,12 +4,15 @@
  */
 
 #include "Components/flash_ftl/flash_ftl.h"
+#include "Platform/flash/platform_flash.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
 
 #define BLOCKS 64U
 static uint8_t nor[BLOCKS * FLASH_FTL_BLOCK_BYTES];
+static uint8_t *raw_base = nor;
+static uint32_t raw_size = sizeof(nor);
 static uint32_t map[BLOCKS];
 static uint64_t versions[BLOCKS];
 static uint8_t states[BLOCKS];
@@ -45,15 +48,15 @@ static bool cut_now(void)
 static FlashFTL_HandleTypeDef disk;
 
 /**
- * @brief 提供内存 Fake NOR 的固定原始几何。
+ * @brief 提供内存 Fake NOR 当前分区的原始几何。
  * @param[in] c 未使用，保留 RawOps Context 签名。
- * @param[out] g 有效输出，接收数组容量、4096 B 擦除块和 256 B 页。
+ * @param[out] g 有效输出，接收分区容量、4096 B 擦除块和 256 B 页。
  * @return 固定返回 FLASH_FTL_RAW_OK，不访问实际设备。
  */
 static FlashFTL_RawStatusTypeDef geometry(void *c, FlashFTL_RawGeometryTypeDef *g)
 {
     (void)c;
-    *g = (FlashFTL_RawGeometryTypeDef){sizeof(nor), 4096, 256};
+    *g = (FlashFTL_RawGeometryTypeDef){raw_size, 4096, 256};
     return FLASH_FTL_RAW_OK;
 }
 
@@ -69,8 +72,8 @@ static FlashFTL_RawStatusTypeDef geometry(void *c, FlashFTL_RawGeometryTypeDef *
 static FlashFTL_RawStatusTypeDef read_start(void *c, uint32_t a, uint8_t *p, uint32_t n)
 {
     (void)c;
-    assert(a <= sizeof(nor) && n <= sizeof(nor) - a);
-    memcpy(p, nor + a, n);
+    assert(a <= raw_size && n <= raw_size - a);
+    memcpy(p, raw_base + a, n);
     ++reads;
     return FLASH_FTL_RAW_OK;
 }
@@ -88,13 +91,13 @@ static FlashFTL_RawStatusTypeDef program_start(void *c, uint32_t a, const uint8_
 {
     (void)c;
     assert(n && n <= 256 && a / 256 == (a + n - 1) / 256);
-    assert(a <= sizeof(nor) && n <= sizeof(nor) - a);
+    assert(a <= raw_size && n <= raw_size - a);
     bool cut = cut_now();
     uint32_t length = cut && tear_bytes < n ? tear_bytes : n;
     for (uint32_t i = 0; i < length; i++)
     {
-        assert((nor[a + i] & p[i]) == p[i]);
-        nor[a + i] &= p[i];
+        assert((raw_base[a + i] & p[i]) == p[i]);
+        raw_base[a + i] &= p[i];
     }
     ++programs;
     return cut ? FLASH_FTL_RAW_TIMEOUT : FLASH_FTL_RAW_OK;
@@ -110,16 +113,16 @@ static FlashFTL_RawStatusTypeDef program_start(void *c, uint32_t a, const uint8_
 static FlashFTL_RawStatusTypeDef erase_start(void *c, uint32_t a)
 {
     (void)c;
-    assert(a % 4096 == 0 && a < sizeof(nor));
+    assert(a % 4096 == 0 && a < raw_size);
     if (silent_partial_erase)
     {
         silent_partial_erase = false;
-        memset(nor + a, 255, 256);
+        memset(raw_base + a, 255, 256);
         ++erases;
         return FLASH_FTL_RAW_OK;
     }
     bool cut = cut_now();
-    memset(nor + a, 255, cut && tear_bytes < 4096 ? tear_bytes : 4096);
+    memset(raw_base + a, 255, cut && tear_bytes < 4096 ? tear_bytes : 4096);
     ++erases;
     return cut ? FLASH_FTL_RAW_TIMEOUT : FLASH_FTL_RAW_OK;
 }
@@ -546,7 +549,8 @@ static void fatfs_user_diskio_file_survives_remount(void)
     const TCHAR drive[] = {'1', ':', 0};
     const TCHAR filename[] = {'1', ':', '/', 't', 'e', 's', 't', '.', 'b', 'i', 'n', 0};
     format_fresh();
-    assert(FATFS_LinkDriver(&USER_Driver, placeholder) == 0);
+    /* 0: 模拟 SD，分配独立 LUN；每个 BSP 入口都断言只访问 1: 对应的 LUN 0。 */
+    assert(FATFS_LinkDriverEx(&USER_Driver, placeholder, 1) == 0);
     assert(FATFS_LinkDriver(&USER_Driver, path) == 0);
     assert(path[0] == '1');
     assert(f_mkfs(drive, FM_FAT | FM_SFD, 0, mkfs, sizeof(mkfs)) == FR_OK);
@@ -572,6 +576,168 @@ static void fatfs_user_diskio_file_survives_remount(void)
     assert(f_mount(NULL, drive, 0) == FR_OK);
     puts("FatFs -> USER DiskIO -> BSP -> FTL: remount content verified");
 }
+#ifndef FTL_TEST_FILE_BENCHMARK
+#define LEGACY_FTL_OFFSET 0x007FF000U
+#define FTL_END           0x01FFF000U
+static uint8_t board_nor[0x02000000U];
+
+/**
+ * @brief 切换实际大小的 FTL 分区并重建句柄，保留整片镜像，模拟更换固件。
+ * @param[in] offset 旧或新布局的 FTL 首字节。
+ */
+static void bind_image(uint32_t offset)
+{
+    static uint32_t image_map[6144];
+    static uint64_t image_versions[6144];
+    static uint8_t image_states[6144];
+    FlashFTL_MemoryTypeDef memory = {image_map, image_versions, image_states, 6144, 6144, work, scratch};
+    raw_base = board_nor + offset;
+    raw_size = FTL_END - offset;
+    assert(FlashFTL_Init(&disk, &ops, NULL, &memory) == FLASH_FTL_OK);
+}
+
+/**
+ * @brief 模拟新布局首次启动，只许读，不许改变任何块。
+ * @param[in] expected 扫描前已知的介质分类。
+ */
+static void check_new_boot(FlashFTL_StatusTypeDef expected)
+{
+    const uint32_t written = programs;
+    const uint32_t erased = erases;
+    bind_image(PLATFORM_FLASH_FTL_BASE_ADDRESS);
+    assert(FlashFTL_OpenStart(&disk) == FLASH_FTL_OK);
+    assert(finish() == expected);
+    assert(written == programs && erased == erases);
+}
+
+/**
+ * @brief 导出一个完整的连续镜像片段，不覆盖上次生成的文件。
+ * @param[in] path 固定名称，包含烧录顺序和目标映射地址。
+ * @param[in] data 在主机内存中已经重挂载验证的空卷片段。
+ * @param[in] size 片段字节数，包含所有擦除值区间。
+ * @return 写完且关闭成功返回 0，打开或写入失败返回 1。
+ */
+static int export_image(const char *path, const uint8_t *data, size_t size)
+{
+    FILE *image = fopen(path, "wbx");
+    if (image == NULL)
+    {
+        perror(path);
+        return 1;
+    }
+    size_t written = fwrite(data, 1, size, image);
+    if (fclose(image) != 0 || written != size)
+    {
+        fprintf(stderr, "Incomplete output, discard %s\n", path);
+        return 1;
+    }
+    printf("%s 0x%08lX bytes\n", path, (unsigned long)size);
+    return 0;
+}
+
+/**
+ * @brief 只在隔离 NOR 上重建空盘，核对新旧布局和重启读回。可显式提取验证过的空盘用于一次性初始化。
+ * @param[in] export_empty 仅显式命令行请求时为真，常规测试只在内存里验证。
+ * @return 测试通过且导出成功返回 0，拒绝覆盖或文件写入失败返回 1。
+ */
+static int verify_flash_layout(bool export_empty)
+{
+    static uint8_t empty[PLATFORM_FLASH_FTL_SIZE_BYTES];
+    const TCHAR drive[] = {'1', ':', 0};
+    const TCHAR name[] = {'1', ':', '/', 'b', 'o', 'o', 'k', 0};
+    uint8_t mkfs[4096], sector[512] = {0xFA}, actual[512];
+    FATFS fs, *mounted;
+    FIL file;
+    DWORD free_clusters;
+    UINT bytes;
+    FlashFTL_InfoTypeDef info;
+
+    assert(PLATFORM_FLASH_RESOURCE_OFFSET == 0x00401000U);
+    assert(PLATFORM_FLASH_RESOURCE_SIZE_BYTES == 0x007FE000U);
+    assert(PLATFORM_FLASH_FTL_BASE_ADDRESS == 0x00BFF000U);
+    assert(PLATFORM_FLASH_FTL_SIZE_BYTES == 0x01400000U);
+
+    memset(board_nor, 0x5A, sizeof(board_nor));
+    memset(board_nor + LEGACY_FTL_OFFSET, 0xFF, FTL_END - LEGACY_FTL_OFFSET);
+    check_new_boot(FLASH_FTL_UNFORMATTED);
+    bind_image(LEGACY_FTL_OFFSET);
+    assert(FlashFTL_FormatStart(&disk) == FLASH_FTL_OK && finish() == FLASH_FTL_OK);
+    assert(FlashFTL_WriteStart(&disk, 0, sector, 1) == FLASH_FTL_OK && finish() == FLASH_FTL_OK);
+    check_new_boot(FLASH_FTL_UNFORMATTED);
+    bind_image(LEGACY_FTL_OFFSET);
+    assert(FlashFTL_OpenStart(&disk) == FLASH_FTL_OK && finish() == FLASH_FTL_OK);
+    assert(FlashFTL_ReadStart(&disk, 0, actual, 1) == FLASH_FTL_OK && finish() == FLASH_FTL_OK);
+    assert(memcmp(actual, sector, sizeof(actual)) == 0);
+
+    /* 模拟授权后写顶格包，再单独重建新卷。前后的保留区都是哨兵。 */
+    memset(board_nor + PLATFORM_FLASH_RESOURCE_OFFSET, 0xA6, PLATFORM_FLASH_RESOURCE_SIZE_BYTES);
+    check_new_boot(FLASH_FTL_UNFORMATTED);
+    assert(FlashFTL_FormatStart(&disk) == FLASH_FTL_OK && finish() == FLASH_FTL_OK);
+    assert(FlashFTL_GetInfo(&disk, &info) == FLASH_FTL_OK);
+    assert(info.DataBlockCount == 5118U && info.ReserveBlocks == 512U && info.SectorCount == 32242U);
+    assert(f_mkfs(drive, FM_FAT | FM_SFD, 0, mkfs, sizeof(mkfs)) == FR_OK);
+    assert(f_mount(&fs, drive, 1) == FR_OK);
+    assert(f_getfree(drive, &free_clusters, &mounted) == FR_OK && mounted == &fs);
+    const uint32_t available = free_clusters * fs.csize * 512U;
+    printf("FTL sectors=%lu FAT type=%u cluster=%u free=%lu stage_spare=%lu\n",
+           (unsigned long)info.SectorCount, fs.fs_type, fs.csize * 512U,
+           (unsigned long)available, (unsigned long)(available - PLATFORM_FLASH_RESOURCE_SIZE_BYTES));
+    assert(fs.fs_type == FS_FAT16 && available == 16474112U);
+    assert(available - PLATFORM_FLASH_RESOURCE_SIZE_BYTES == 8093696U);
+    assert(f_mount(NULL, drive, 0) == FR_OK);
+    memcpy(empty, raw_base, sizeof(empty));
+
+    /* 两卷头都受损时，启动不得自动重建；恢复经过验证的完整镜像后再写文件。 */
+    memset(raw_base, 0xC3, 8192U);
+    check_new_boot(FLASH_FTL_UNFORMATTED);
+    /* 首次切换前排除已有新卷。正文只写一半、双头无效或仅写完 PREPARING 时都不得挂载。 */
+    const uint32_t headers = 2U * FLASH_FTL_BLOCK_BYTES;
+    memset(raw_base + headers, 0x11, raw_size - headers);
+    memcpy(raw_base + headers, empty + headers, raw_size / 2);
+    check_new_boot(FLASH_FTL_UNFORMATTED);
+    memcpy(raw_base + headers, empty + headers, raw_size - headers);
+    check_new_boot(FLASH_FTL_UNFORMATTED);
+    memcpy(raw_base, empty, 256U);
+    check_new_boot(FLASH_FTL_INCOMPLETE);
+    memcpy(raw_base, empty, headers);
+    check_new_boot(FLASH_FTL_OK);
+    assert(f_mount(&fs, drive, 1) == FR_OK);
+    assert(f_open(&file, name, FA_CREATE_NEW | FA_WRITE) == FR_OK);
+    assert(f_write(&file, sector, sizeof(sector), &bytes) == FR_OK && bytes == sizeof(sector));
+    assert(f_close(&file) == FR_OK && f_mount(NULL, drive, 0) == FR_OK);
+    check_new_boot(FLASH_FTL_OK);
+    assert(f_mount(&fs, drive, 1) == FR_OK);
+    assert(f_open(&file, name, FA_READ) == FR_OK);
+    memset(actual, 0, sizeof(actual));
+    assert(f_read(&file, actual, sizeof(actual), &bytes) == FR_OK && bytes == sizeof(actual));
+    assert(memcmp(actual, sector, sizeof(actual)) == 0);
+    assert(f_close(&file) == FR_OK);
+    assert(f_open(&file, name, FA_CREATE_ALWAYS | FA_WRITE) == FR_OK);
+    memset(mkfs, 0x5A, sizeof(mkfs));
+    for (uint32_t n = 0; n < PLATFORM_FLASH_RESOURCE_SIZE_BYTES; n += sizeof(mkfs))
+    {
+        assert(f_write(&file, mkfs, sizeof(mkfs), &bytes) == FR_OK && bytes == sizeof(mkfs));
+    }
+    assert(f_close(&file) == FR_OK);
+    assert(f_getfree(drive, &free_clusters, &mounted) == FR_OK);
+    assert(free_clusters * mounted->csize * 512U == 8093696U);
+    assert(f_mount(NULL, drive, 0) == FR_OK);
+    for (uint32_t i = 0; i < 0x00BFF000U; i++)
+    {
+        assert(board_nor[i] == (i < 0x00401000U ? 0x5A : 0xA6));
+    }
+    for (uint32_t i = FTL_END; i < sizeof(board_nor); i++)
+    {
+        assert(board_nor[i] == 0x5A);
+    }
+    if (export_empty)
+    {
+        return export_image("ftl-1-data-90C01000.bin", empty + headers, sizeof(empty) - headers) ||
+               export_image("ftl-2-headers-90BFF000.bin", empty, headers);
+    }
+    return 0;
+}
+#endif
 #endif
 
 /**
@@ -672,11 +838,22 @@ int test_flash_file_benchmark(void);
 
 /**
  * @brief 运行 FTL 行为回归，并按编译开关运行真实 FatFs 或 APP 文件基准测试。
- * @return 全部断言通过返回 0；任一断言失败则终止进程。
+ * @param[in] argc 参数数量，默认只有程序名。
+ * @param[in] argv 仅 FatFs 集成测试另接受 --export-empty，向当前目录导出空盘。
+ * @return 全部断言通过返回 0；导出或参数失败返回非零，断言失败终止进程。
  * @note 仅操作内存 Fake NOR，不代表真实 QSPI、任务调度或掉电验收。
  */
-int main(void)
+int main(int argc, char **argv)
 {
+#if defined(FTL_TEST_FATFS) && !defined(FTL_TEST_FILE_BENCHMARK)
+    if (argc != 1 && (argc != 2 || strcmp(argv[1], "--export-empty") != 0))
+    {
+        return 2;
+    }
+#else
+    (void)argc;
+    (void)argv;
+#endif
 #ifdef FTL_TEST_FILE_BENCHMARK
     format_fresh();
     return test_flash_file_benchmark();
@@ -697,6 +874,12 @@ int main(void)
     bounds_busy_and_cross_group_io_preserve_neighbors();
     maintenance_is_bounded_and_stops_at_high_watermark();
     volume_erase_must_be_verified_before_preparing();
+#ifdef FTL_TEST_FATFS
+    if (verify_flash_layout(argc == 2) != 0)
+    {
+        return 1;
+    }
+#endif
     puts("flash_ftl: all behavior tests passed");
     return 0;
 #endif
