@@ -1,6 +1,6 @@
 # 文件系统 Service
 
-本 Module 持有 SD/Flash FatFs 卷生命周期，并同步执行块访问与卷感知文件/目录操作。完成通知不绑定任何任务（每卷一个静态二值信号量，见“请求与事件路径”）。文件接口是线程安全的：每卷一把卷锁在公开函数入口拿，另有一把只罩 `f_open`、`f_opendir` 和按定位符打开的窄表锁；GUI 与播放任务不得调用（入口断言停机）。规则与持锁上界见“并发模型”（ARC-21、[ADR-0024](../../docs/adr/0024-file-interface-concurrency.md)）。SD 一侧的调用者有四个任务：卷任务（启动、刷新、暂停与恢复、挂载与卸载）、音频读取任务（读音频文件，#215）、前台任务（读曲目标签，#218）和后台任务（曲库扫描读目录，#220）；Flash 一侧是 Flash 启动任务（初始化、挂载、格式化）和后台任务（回收，#220；Storage Task 已删除），所以锁第一次真的会被争用；真实并发由第 3 次上板验证。SD 另有一道“闸”和三个卷任务用的入口（启动、刷新、暂停与恢复），见“SD 闸与卷生命周期入口”。仍是一个 Filesystem Module；`sd/` 和 `flash/` 是私有实现分区。公开 Interface 按调用者切开，没有总揽头；卷与路径上限在 `filesystem_types.h`，供文件、目录和生命周期头共用。卡检测、消抖、启动和回收时机由 APP 决定。
+本 Module 持有 SD/Flash FatFs 卷生命周期，并同步执行块访问与卷感知文件/目录操作。完成通知不绑定任何任务（每卷一个静态二值信号量，见“请求与事件路径”）。文件接口是线程安全的：每卷一把卷锁在公开函数入口拿，另有一把只罩 `f_open`、`f_opendir` 和按定位符打开的窄表锁；GUI 与播放任务不得调用（入口断言停机）。规则与持锁上界见“并发模型”（ARC-21、[ADR-0024](../../docs/adr/0024-file-interface-concurrency.md)）。SD 一侧的调用者有四个任务：卷任务（启动、刷新、暂停与恢复、挂载与卸载）、音频读取任务（读音频文件，#215）、前台任务（读曲目标签，#218）和后台任务（曲库扫描读目录，#220）；Flash 一侧是 Flash 启动任务（初始化、挂载）和后台任务（回收，#220；Storage Task 已删除），所以锁第一次真的会被争用；真实并发由第 3 次上板验证。SD 另有一道“闸”和三个卷任务用的入口（启动、刷新、暂停与恢复），见“SD 闸与卷生命周期入口”。仍是一个 Filesystem Module；`sd/` 和 `flash/` 是私有实现分区。公开 Interface 按调用者切开，没有总揽头；卷与路径上限在 `filesystem_types.h`，供文件、目录和生命周期头共用。卡检测、消抖、启动和回收时机由 APP 决定。
 
 当前文件与目录语义见 [ADR-0014](../../docs/adr/0014-filesystem-volume-aware-file-interface.md)。公开接缝切开与 `Reclaim` 命名见 [ADR-0012](../../docs/adr/0012-filesystem-public-seams.md)。当前产品不提供 USB MSC，见 [ADR-0013](../../docs/adr/0013-usb-msc-product-scope.md)。SD 为曲库主介质、Flash FTL 为机内盘与资源安装暂存，见 [ADR-0015](../../docs/adr/0015-volume-roles-and-resource-install.md)。
 
@@ -15,7 +15,7 @@
 - `filesystem_text.h`：文本编码查表。`GbkToUnicode(gbk_code)` 把 GBK 双字节码（首字节在高 8 位）转 Unicode 码点，0 表示无映射；内部调用 FatFs `ff_convert(code, 1)`，只读 CP936 表（Resource Service 在任务启动前就绪），不访问介质、不阻塞，可在任何任务上下文调用。由前台任务读标签时（`catalog_track_text_read()`）作为 GBK 查表回调注入曲目文本函数，FatFs 类型不出本 Module（ARC-12）。
 - `filesystem_flash_access.h`：启动诊断的同步包装。`ReadFlashArray/ReadFlashDiagnostic/EraseFlashDiagnostic/ProgramFlashDiagnostic`。这是唯一允许包含 `platform_flash.h` 的公开头，以便使用 Platform 诊断区域枚举。
 
-`FormatAndMountFlash` 显式注销卷、格式化 FTL、建立 FAT12/16 superfloppy，成功返回时 Flash 文件系统必须已经重新挂载。本 Service **不会**在启动或 `MountFlash` 失败时自行调用它。Flash 启动任务（`APP/tasks/volume/flash/`）在 `SERVICE_NO_FILESYSTEM` 时是否调用，由 `VOLUME_FLASH_AUTO_FORMAT` 决定。
+`FormatAndMountFlash` 显式注销卷、格式化 FTL、建立 FAT12/16 superfloppy，成功返回时 Flash 文件系统必须已经重新挂载。本 Service **不会**在启动或 `MountFlash` 失败时自行调用它。Flash 启动任务遇到 `SERVICE_NO_FILESYSTEM` 也不调用。新布局首次建卷采用[显式离线初始化](../../Tools/external_loader/README.md)。
 `RecoverAndMountFlash` 注销旧卷、恢复硬件并重扫，成功返回时卷已经挂载；旧文件/目录对象不可沿用。
 `ReclaimFlash` 给 FTL 一次最多回收一块的机会，水位和目标仍归 FTL，可能什么都不擦。
 

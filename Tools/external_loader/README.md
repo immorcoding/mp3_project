@@ -47,30 +47,45 @@ gcc -std=c11 -Wall -Wextra -Werror -I include tests/loader_geometry_test.c src/l
 
 CubeProgrammer 会缓存已经装载的算法。替换 `.stldr` 后必须重启 CubeProgrammer，仅覆盖磁盘文件不足以让当前会话使用新版本。
 
-### 当前资源包的已验证烧录参数
+### 布局切换与回滚
 
-| 项目 | 值 |
-| --- | --- |
-| 文件 | `../../build/external-resources/resource_pack.bin` |
-| 映射起始地址 | `0x90401000` |
-| 芯片物理偏移 | `0x00401000` |
-| 文件长度 | `0x110000`，即 1114112 B |
-| 映射结束地址（含） | `0x90510FFF` |
-| 映射结束地址（不含） | `0x90511000` |
-| 文件头魔数 | `52 50 4B 43`，即 `RPKC`（RPKC1） |
-| PackageVersion | `0x90401028` 起 8 B 小端，应读出 `4` |
+**第一次写新包就会覆盖旧机内盘的双卷头。** [ADR-0025](../../docs/adr/0025-resource-pack-and-ftl-resize.md) 的首次切换只适用于获准清空机内盘的指定开发板，限集中板测一次。其他设备先停在只读核对，保全需要的文件和可恢复的旧布局副本，另行决定迁移或清空。本流程不做数据迁移。旧卷未挂载、没有有效卷头、板子能开机，都不能作为清空许可。
 
-以上为资源包 v4（`package_version` 4；v3 新增 ResourceID 5 的中文字体 FONT 条目，v4 起该条目版本为 2，字集补 Latin-1 与两个标点），与打包器输出的 `resource_pack_manifest.json` 一致。物理区间 `0x00401000`–`0x00510FFF` 不超过资源区上限（长度上限 `0x003FE000`），也低于默认 24 MiB FTL 分区的起点 `0x007FF000`；换用其他 FTL 容量或资源变大时，按实际 PackSize 重新核对（RES-7）。烧录完成后，从 `0x90401000` 回读应得到以下资源摘要：
+[布局表](../../docs/shape/sources/storage-media.md)使用物理偏移。下表均为加上 `0x90000000` 后的映射地址，范围含端点。
 
-| 资源 | 长度 | CRC32 |
-| --- | ---: | --- |
-| `cp936_uni2oem` | 87172 B | `0xFBAAB4D2` |
-| `cp936_oem2uni` | 87172 B | `0x60F7F8F0` |
-| 默认壁纸 | 230400 B | `0xBBB21D5D` |
-| 唱盘图（144 px） | 62208 B | `0x213F345F` |
-| 中文字体（`noto_sans_cjk_sc_12_4bpp`，ID 5） | 623520 B | `0x847F08C2` |
+| 顺序 | 文件 | 起点 | 长度 | 最后一个字节 |
+| --- | --- | --- | --- | --- |
+| 1 | `resource_pack.bin` | `0x90401000` | `0x00400000` 到 `0x007FE000`，以清单为准 | 最高 `0x90BFEFFF` |
+| 2 | `ftl-1-data-90C01000.bin` | `0x90C01000` | `0x013FE000` | `0x91FFEFFF` |
+| 3 | `ftl-2-headers-90BFF000.bin` | `0x90BFF000` | `0x00002000` | `0x90C00FFF` |
 
-CubeProgrammer 的 32 位数据显示为小端整数，因此文件开头可能显示成 `434B5052`；内存中的实际字节仍为 `52 50 4B 43`。v2 已于 2026-09-11 经本 Loader 写入板上；v3、v4 尚未写入，写入后以置顶 issue「板上状态」记录的 NOR 版本为准。ID 1–4 的长度与 CRC32 在 v3、v4 中与 v2 相同，只有 ID 5 与包长度、PackageVersion 变化。
+**准备。** 在仓库根运行 `python Tools/package_maker/main.py`。核对 `build/external-resources/resource_pack_manifest.json` 的 `pack_size` 等于文件长度、`deployment.mapped_address` 与 `mapped_end_inclusive` 符合表中起止范围、`ftl_mapped_address` 为 `0x90BFF000`。每个部署包至少 4 MiB，含尾部 FF。独立协议样本、早期小包不能直接烧录。准备同一提交的普通固件，关闭破坏性诊断和压力钩子。
+
+只有首次切换需要第 2、3 行的文件。按[隔离镜像测试](../../Tests/flash_ftl/README.md)运行主机测试，再在**新建的空目录**中执行下列命令导出。此操作只写电脑文件，不访问设备。任一命令失败就停止，不能混用不同批次的片段。
+
+```powershell
+# 从仓库根启动，使用 FULL 已构建的主机程序
+$tool = (Resolve-Path ./build/host/flash_ftl/flash_ftl_fatfs_tests.exe).Path
+$dir = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))
+Push-Location $dir.FullName
+try {
+    & $tool --export-empty
+    if ($LASTEXITCODE -ne 0) { throw "空卷导出失败" }
+    Get-ChildItem -File | Select-Object FullName,Length
+    Get-ChildItem -File | Get-FileHash -Algorithm SHA256
+} finally { Pop-Location }
+```
+
+**首次切换。**
+
+1. 拔出 SD 卡，核实板号和授权，先用 ST-LINK 只读保存原始 NOR 快照及其校验值。按原布局核实 `0x907FF000` 旧卷起点和 `0x90BFF000` 新起点。若新位置两块中任一块的页 0 或页 1 已有 `VOL1`、已有新盘文件、布局或历史不明，停止并查明状态。不得将此流程用于修复损坏的新卷。
+2. **先写并校验内部新固件**，只用 DFU 写内部 Flash。保留旧包试启动时核对 `BOOT: FW` 为目标提交。新固件能读合法旧包，旧卷在新位置找不到时只报告 `flash boot failed path=mount`，没有自动格式化。此时不应有新卷就绪事件。如旧包损坏无法启动，必须通过内部程序回读校验确认固件版本后才可继续。
+3. 保持应用停止，用 ST-LINK 和本 Loader 按表逐行写 BIN 文件，每行都开启 **Verify programming**，只擦对应扇区，关闭 **Full chip erase** 和 **Run after programming**。禁用跳过擦除，完整覆盖 FF 区间。逐行回读全长到文件并比对 SHA256，相同才可进行下一行。写包后再核对 `0x90401000` 的 `RPKC`、`0x9040100C` 的小端 PackSize 和 `0x90401028` 的 8 B PackageVersion。数据文件完整校验后才写双头，不能提前暴露 READY。两个 FTL 文件合计恰好 20 MiB。
+4. 对照快照核实 `0x90000000–0x90400FFF` 的首自检区与固件双槽、`0x91FFF000–0x91FFFFFF` 的尾自检区完全未变。复位后核对资源初始化成功和 `flash ready path=mount`，保存一份记录，断电重启后核对内容。以后同布局更新只写有变化的固件或合规资源包，**不重放第 2、3 行**。
+
+**中断与回滚边界。** 旧固件以 `0x003FE000` 为窗口上限，遇到新部署包会在 `ResourcePack_Open` 失败，由 `app_init` 进入错误处理，无法启动卷任务，因而不会从旧基址擦写资源区。该保护依赖包头仍在。写包中断时旧头可能尚有效，重写旧小包也会撤销保护；此时旧固件仍可能误格式化。只允许同布局固件回退，不能换回旧包或启动旧固件、旧槽。需旧版资源内容时用新打包器重新生成受保护包。裸 SWD 或整套旧固件加旧包无法由应用本身拦截，后续 Bootloader 须在跳转前检查布局。
+
+任一步中断都保持应用停止，核对内部固件和已写区间，保留现场。包不完整时只用已核验的新布局固件与受保护包恢复。数据文件未完整校验不得写双头；双头写入中断可能只剩 PREPARING，也可能已有一份有效 READY，不能把启动结果当成全长写入成功。重新回读比对并确认仍处于本次初始化，才补完未完成的步骤；已经投入使用的盘禁止重放初始化镜像。
 
 ### 读取失败排查
 

@@ -34,7 +34,7 @@ Task 是 APP 创建后的运行时执行上下文：任务通过 Service/Platfor
 | Log Task | 2（#218：1 → 2） | 512 | `xTaskCreate` | 日志消费 |
 | Monitor Task | 2（#218：1 → 2） | 256 | `xTaskCreate` | 结温与板级监控 |
 | Background Task | 1 | 1536 | `xTaskCreateStatic`，栈在 AXI `.app_axi_ram` | 每圈把后台作业各调一次，取最小返回值当睡眠时长，任何通知（叫醒、卷事件）提前叫醒；作业：Flash 回收（内置，100 ms 周期、一次一块）、音乐的曲库扫描及 Books 书架扫描（注册表 `background_step`）、默认关闭的 Flash 压力钩子，见 [后台任务](background/README.md) |
-| Flash Boot Task（一次性） | 1（#220：2 → 1） | 1024（约 4 KiB） | `xTaskCreateStatic`，栈在 AXI `.app_axi_ram` | Flash 基准、挂载、无文件系统时格式化、发 Flash 卷就绪，打栈水位后自删；卷任务创建、不等它；与后台任务同级轮转，开机前约 8 s 不再抢走曲库扫描的 CPU |
+| Flash Boot Task（一次性） | 1（#220：2 → 1） | 1024（约 4 KiB） | `xTaskCreateStatic`，栈在 AXI `.app_axi_ram` | Flash 基准、挂载，成功才发 Flash 卷就绪，失败不格式化，打栈水位后自删；卷任务创建、不等它；与后台任务同级轮转，开机前约 8 s 不再抢走曲库扫描的 CPU |
 | Boot（Create Task） | 0 | 192（#220：128 → 192） | `xTaskCreate` | 创建其余任务后自删 |
 
 排序依据（[#71](https://github.com/immorcoding/mp3_project/issues/71) A6、B1、B2；[#62](https://github.com/immorcoding/mp3_project/issues/62)）：
