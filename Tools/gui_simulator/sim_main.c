@@ -15,7 +15,7 @@
   *          后端按拔卡停止，当圈发代次 0 的空窗）；G 模拟重扫（代次 +1，不重发窗口，
   *          已显示窗口保留到下一次要窗）；E 重扫得到空库/恢复；S 挂起/恢复假后端的命令处理；B 让假后端之后一次开启为坏
   *          文件；R 让假后端以下一个非 NONE 停止原因停止；A 打印 LVGL 运行中动画数
-  *          （核对唱盘与状态行闪烁不叠加）；L 淡出回到 Lock（核对 Lock 呼吸随屏幕
+  *          （核对唱盘与状态行闪烁不叠加）；H 打印 LVGL 堆余量；L 淡出回到 Lock（核对 Lock 呼吸随屏幕
   *          重启）；Esc 退出。脚本参数见 sim_script.h；曲名与窗口应答的开关（某首名字取不到、
   *          应答延迟若干圈）只有脚本参数 --name-fail / --name-delay / --window-delay。
   *          模拟器测不到“新需求覆盖旧需求”（假后端保持一次答一个的节奏），那由 Tests/music_foreground 和上板负责。
@@ -52,7 +52,7 @@ static uint8_t sim_theme = SERVICE_GUI_THEME_STARTUP;
  */
 static void sim_handle_key(char key)
 {
-    if ((key >= '0') && (key <= '6'))
+    if ((key >= '0') && (key <= '8'))
     {
         books_sim_card((unsigned)(key - '0'));
         return;
@@ -92,6 +92,14 @@ static void sim_handle_key(char key)
     if ((key == 'r') || (key == 'R'))
     {
         playback_sim_stop_next_reason();
+        return;
+    }
+    if ((key == 'h') || (key == 'H'))
+    {
+        lv_mem_monitor_t heap;
+        lv_mem_monitor(&heap);
+        printf("[heap] total=%u free=%u largest=%u\n", (unsigned)heap.total_size,
+               (unsigned)heap.free_size, (unsigned)heap.free_biggest_size);
         return;
     }
     if ((key == 'a') || (key == 'A'))
@@ -252,7 +260,7 @@ int main(int argc, char *argv[])
     }
     printf("[sim] running. T: toggle theme, C: card remove/mount, G: rescan, "
            "S: suspend/resume playback, B: next open bad, R: stop with next reason, "
-           "A: anim count, L: back to Lock, Esc: quit\n");
+           "A: anim count, H: LVGL heap, L: back to Lock, Esc: quit\n");
     start_ms = sim_clock_now();
 
     while (sim_pump_events())

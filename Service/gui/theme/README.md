@@ -10,6 +10,7 @@
 - **共享 style**：每个（颜色属性 × 角色）一个只含一项颜色的 `lv_style_t`，属性为 text、bg、
   border、outline、arc，共 5 × 5 个。`view/` 与 Queue 行用 `service_gui_theme_style_add()`
   按角色挂到对象的 part/state 上；Opa、宽度等其他属性仍写在对象上。
+- **书籍封面**由文件名独立选定 12 套插画配色之一。每套共享一份纸面与文字样式，另有日轮、中景、剪影三种画色。更换外观时仅书架的系统控件换色。
 - **切外观**：只刷新这些 style 的颜色并 `lv_obj_report_style_change(NULL)`，不扫对象改 style；
   同时设置各 Screen 根对象：有壁纸外观显示壁纸、打透明 Ground，Solid 反之。Music Tab 的毛玻璃
   或薄层由 `main/background` 负责。
@@ -20,6 +21,7 @@
   `service_gui_theme_get_current()`、`service_gui_theme_role_color(role)`、
   `service_gui_theme_uses_wallpaper()`、`service_gui_theme_uses_glass()`。
 - `gui_service_theme_style.h`（LVGL）：
+  - `service_gui_theme_cover(seed)` 取已初始化的封面配色，按架内控件绑定，调用方不修改共享样式。
   - `service_gui_theme_style_init()`：以当前外观初始化共享 style；必须先于 `view/` 创建对象。
   - `service_gui_theme_style_add(obj, prop, role, selector)`：给对象挂角色颜色。
   - `service_gui_theme_style_replace(obj, prop, role, selector)`：运行时换角色（例如 Queue 当前行曲名 Accent ↔ Ink）。
