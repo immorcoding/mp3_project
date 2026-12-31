@@ -1,6 +1,6 @@
 /**
  * @file books_app.h
- * @brief Books 应用私有步骤与面向 GUI 的整架快照。
+ * @brief Books 应用私有步骤、书架快照与阅读需求和结果。
  */
 #ifndef BOOKS_APP_H
 #define BOOKS_APP_H
@@ -37,12 +37,16 @@ typedef struct
     char Path[SERVICE_FILESYSTEM_PATH_MAX_BYTES + 1U];
 } Books_SelectionTypeDef;
 
-/** @brief 前台核对结果，只对同卷同序号的选书生效。 */
+/** @brief 前台读到的原文块，只对同卷同序号的选书生效。 */
 typedef struct
 {
     uint32_t VolumeSequence;
     uint32_t Serial;
-    bool Available;
+    bool Available;           /**< 成功时 Length 可以为零，失败时不展示任何字节。 */
+    uint64_t Size;            /**< 原文件总字节数。 */
+    uint64_t Offset;          /**< 当前块首字节在原文中的位置，含跳过的书首空行。 */
+    uint32_t Length;          /**< Bytes 的有效字节数，含可能的 BOM 或半个字符。 */
+    uint8_t Bytes[BOOKS_BLOCK_BYTES];
 } Books_ResultTypeDef;
 
 extern UiCellTypeDef books_shelf_cell;

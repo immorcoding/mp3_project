@@ -39,7 +39,8 @@ typedef enum
     SERVICE_GUI_INPUT_MUSIC_SEEK_DRAG,           /**< 进度条拖动中；param 为千分比。 */
     SERVICE_GUI_INPUT_MUSIC_SEEK_RELEASE,        /**< 进度条松手；param 为千分比。 */
     SERVICE_GUI_INPUT_MUSIC_SEEK_CANCEL,         /**< 进度条触摸丢失；param 为 0。 */
-    SERVICE_GUI_INPUT_BOOK_SELECT                /**< 选书；param 为当前书架中的零基下标。 */
+    SERVICE_GUI_INPUT_BOOK_SELECT,               /**< 选书；param 为当前书架中的零基下标。 */
+    SERVICE_GUI_INPUT_BOOK_BACK                  /**< 离开阅读，返回书架。 */
 } Service_GUI_InputCommandTypeDef;
 
 typedef struct
@@ -59,7 +60,17 @@ typedef struct
 
 Service_StatusTypeDef Service_GUI_BooksApply(const Service_GUI_BookTypeDef *items,
                                             uint16_t count, const char *summary, const char *message);
-Service_StatusTypeDef Service_GUI_BookSelect(uint16_t index, bool available, const char *caption);
+/** @brief 仅在 GUI 任务更新阅读层，TEXT 同步接收 UTF-8 正文，其余状态忽略正文。 */
+typedef enum
+{
+    SERVICE_GUI_READER_CLOSED,
+    SERVICE_GUI_READER_OPENING,
+    SERVICE_GUI_READER_TEXT,
+    SERVICE_GUI_READER_EMPTY,
+    SERVICE_GUI_READER_ERROR
+} Service_GUI_ReaderStateTypeDef;
+
+Service_StatusTypeDef Service_GUI_ReaderApply(Service_GUI_ReaderStateTypeDef state, const char *body);
 
 Service_StatusTypeDef Service_GUI_Init(uint32_t notify_index);
 Service_StatusTypeDef Service_GUI_ThemeApply(uint8_t id);

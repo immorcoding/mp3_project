@@ -78,6 +78,8 @@ $platformLcdImpact = Get-HarnessImpact -ChangedPath @('Platform/lcd/platform_lcd
 Assert-HarnessEqual -Expected $true -Actual $platformLcdImpact.RequiresGuiScenarios -Message '模拟器编译的 Platform LCD 头变化必须跑场景回归'
 $serviceHeaderImpact = Get-HarnessImpact -ChangedPath @('Service/service.h')
 Assert-HarnessEqual -Expected $true -Actual $serviceHeaderImpact.RequiresGuiScenarios -Message 'Service 状态头变化必须跑场景回归'
+$booksGuiImpact = Get-HarnessImpact -ChangedPath @('Service/gui/gui_service.h')
+Assert-HarnessEqual -Expected $true -Actual ($booksGuiImpact.HostModules -contains 'books') -Message '阅读接口变化须运行 Books 主机测试'
 $booksImpact = Get-HarnessImpact -ChangedPath @('APP/apps/books/books_background.c')
 Assert-HarnessSequence -Expected @('books') -Actual $booksImpact.HostModules -Message '书架扫描变化须运行 Books 主机测试'
 Assert-HarnessEqual -Expected $true -Actual $booksImpact.RequiresGuiScenarios -Message '模拟器运行真实书架扫描，须跑 GUI 场景'
@@ -348,12 +350,12 @@ Assert-HarnessSequence -Expected @('audio_reader', 'background_task', 'books', '
     -Actual $serviceHeaderHostImpact.HostModules -Message 'Service 聚合头变化必须选择所有编译它的主机测试'
 
 $platformHeaderHostImpact = Get-HarnessImpact -ChangedPath @('Platform/platform.h')
-Assert-HarnessSequence -Expected @('background_task', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_font', 'gui_task', 'gui_theme', 'music_catalog', 'playback_service', 'resource_pack', 'touch', 'volume') `
+Assert-HarnessSequence -Expected @('background_task', 'books', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_font', 'gui_task', 'gui_theme', 'music_catalog', 'playback_service', 'resource_pack', 'touch', 'volume') `
     -Actual $platformHeaderHostImpact.HostModules -Message 'Platform 聚合头变化必须选择所有编译它的主机测试'
 
 $platformLcdHostImpact = Get-HarnessImpact -ChangedPath @('Platform/lcd/platform_lcd.h')
-Assert-HarnessSequence -Expected @('background_task', 'foreground_task', 'gui_task', 'gui_theme') -Actual $platformLcdHostImpact.HostModules `
-    -Message 'Platform LCD 头变化必须选择前台任务与后台任务（注册表头经 GUI Service 头带入它们）、GUI Task 与主题主机测试'
+Assert-HarnessSequence -Expected @('background_task', 'books', 'foreground_task', 'gui_task', 'gui_theme') -Actual $platformLcdHostImpact.HostModules `
+    -Message 'Platform LCD 头变化必须选择 Books、前台任务与后台任务（注册表头经 GUI Service 头带入它们）、GUI Task 与主题主机测试'
 
 $platformAudioHostImpact = Get-HarnessImpact -ChangedPath @('Platform/audio/platform_audio.h')
 Assert-HarnessSequence -Expected @('playback_service') -Actual $platformAudioHostImpact.HostModules `
@@ -364,7 +366,7 @@ Assert-HarnessSequence -Expected @('background_task', 'filesystem_locator', 'fla
     -Message 'Platform Flash/SD 头变化必须选择资源包分区测试、FTL 与后台任务（钩子读 FTL 诊断）、音乐曲库（扫描失败诊断读 SD 状态，#225）、卷任务（挂载失败日志读 SD 状态，#225）主机测试'
 
 $dcacheConfigHostImpact = Get-HarnessImpact -ChangedPath @('Adapters/cortex/cache/cortex_m7_dcache_adapter_config.h')
-Assert-HarnessSequence -Expected @('background_task', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_font', 'gui_task', 'gui_theme', 'music_catalog', 'playback_service', 'resource_pack', 'touch', 'volume') `
+Assert-HarnessSequence -Expected @('background_task', 'books', 'filesystem_locator', 'flash_ftl', 'foreground_task', 'gui_font', 'gui_task', 'gui_theme', 'music_catalog', 'playback_service', 'resource_pack', 'touch', 'volume') `
     -Actual $dcacheConfigHostImpact.HostModules -Message 'DCache 配置头变化必须选择所有编译它的主机测试'
 
 $logHeaderHostImpact = Get-HarnessImpact -ChangedPath @('Service/log/log_service.h', 'Service/log/log_service_config.h', 'APP/app_config.h')

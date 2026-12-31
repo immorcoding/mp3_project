@@ -287,6 +287,10 @@
             Name = 'books'
             PathPatterns = @(
                 '^APP/apps/books/'
+                '^Service/gui/gui_service\.h$'
+                '^Platform/platform\.h$'
+                '^Platform/lcd/platform_lcd\.h$'
+                '^Adapters/cortex/cache/cortex_m7_dcache_adapter_config\.h$'
                 '^APP/ui_cell/'
                 '^APP/tasks/(?:foreground/foreground|background/background)_task(?:_config)?\.h$'
                 '^APP/tasks/volume/volume_event\.h$'

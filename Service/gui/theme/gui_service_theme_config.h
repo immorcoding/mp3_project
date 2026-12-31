@@ -21,6 +21,11 @@
 #define SERVICE_GUI_THEME_SOLID_WASH    0xE4E4E7U  /* Solid Wash #E4E4E7 浅灰。 */
 #define SERVICE_GUI_THEME_SOLID_GROUND  0x18181BU  /* Solid Ground #18181B 近黑。 */
 
+#define SERVICE_GUI_THEME_READER_PAPER  0xF5F0E3U  /* 日间纸色。 */
+#define SERVICE_GUI_THEME_READER_TEXT   0x342F29U  /* 日间墨色。 */
+#define SERVICE_GUI_THEME_READER_PANEL  0xFFFCF4U  /* 日间菜单。 */
+#define SERVICE_GUI_THEME_READER_LINK   0x166E73U  /* 日间操作。 */
+
 /* main/background/gui_service_main_background.c */
 #define SERVICE_GUI_THEME_SOLID_TABS_WASH_OPA  (40U)  /* Solid 下 Music Tab 半透明 Wash，不算模糊。 */
 

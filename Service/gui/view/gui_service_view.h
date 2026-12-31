@@ -23,10 +23,21 @@ typedef struct
     lv_obj_t *orbit_ring;  /**< 启动环 Arc。 */
 } Service_GUI_ViewBootTypeDef;
 
+/** @brief 共用状态栏；USER_1 使用阅读纸色，离开时恢复系统主题。 */
+typedef struct
+{
+    lv_obj_t *bar;
+    lv_obj_t *time;
+    lv_obj_t *date;
+    lv_obj_t *battery;
+    lv_obj_t *charge;
+} Service_GUI_ViewStatusTypeDef;
+
 /** @brief Main Screen 外壳句柄。 */
 typedef struct
 {
     lv_obj_t *screen;          /**< Main Screen 根对象。 */
+    Service_GUI_ViewStatusTypeDef status;
     lv_obj_t *page_container;  /**< 横向循环分页视口。 */
     lv_obj_t *settings_page;   /**< 设置页，初始位于左槽。 */
     lv_obj_t *music_page;      /**< 音乐页，初始位于中槽。 */
@@ -64,6 +75,16 @@ typedef struct
     lv_obj_t *caption[SERVICE_GUI_BOOKS_MAX];
 } Service_GUI_ViewBooksTypeDef;
 
+/** @brief Main 内的阅读层，覆盖内容页与圆点，不遮挡状态栏。 */
+typedef struct
+{
+    lv_obj_t *surface;
+    lv_obj_t *body;
+    lv_obj_t *notice;
+    lv_obj_t *navigation;
+    lv_obj_t *back;
+} Service_GUI_ViewReaderTypeDef;
+
 /** @brief 全部 Screen 的句柄集合。 */
 typedef struct
 {
@@ -73,6 +94,7 @@ typedef struct
     Service_GUI_ViewMainTypeDef main;
     Service_GUI_ViewMusicTypeDef music;
     Service_GUI_ViewBooksTypeDef books;
+    Service_GUI_ViewReaderTypeDef reader;
 } Service_GUI_ViewTypeDef;
 
 Service_StatusTypeDef service_gui_view_create(void);

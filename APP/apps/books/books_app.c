@@ -9,6 +9,7 @@
 #include <string.h>
 
 _Static_assert(sizeof(Books_ShelfTypeDef) <= 8192U, "bookshelf exceeds ui_cell copy budget");
+_Static_assert(sizeof(Books_ResultTypeDef) <= 8192U, "reader exceeds ui_cell copy budget");
 
 UiCellTypeDef books_shelf_cell;
 UiCellTypeDef books_selection_cell;

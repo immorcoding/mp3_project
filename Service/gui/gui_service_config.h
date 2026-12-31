@@ -50,4 +50,11 @@
 #define SERVICE_GUI_BOOKS_PITCH_X     75   /* 列起点间距，像素。 */
 #define SERVICE_GUI_BOOKS_PITCH_Y     116  /* 行起点间距，含目录名，像素。 */
 
+/* view/gui_service_view_reader.c、main/books/gui_service_reader.c */
+#define SERVICE_GUI_READER_WIDTH       208   /* 16 px 时每行可排十三个全角字。 */
+#define SERVICE_GUI_READER_HEIGHT      304   /* Main 顶部 16 px 状态栏以外的区域。 */
+#define SERVICE_GUI_READER_PADDING       7   /* 上下留白，像素。 */
+#define SERVICE_GUI_READER_LINE_GAP      5   /* 相邻字框的间距，像素。 */
+#define SERVICE_GUI_READER_DEFAULT      16U  /* 默认阅读字号。 */
+
 #endif /* GUI_SERVICE_CONFIG_H */
