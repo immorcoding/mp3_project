@@ -22,6 +22,8 @@
 
 ## 编译期依赖和运行路径
 
+启动时按 Platform 公布的 0x00401000 起点和 0x007FE000 字节上限打开包。此上限不含 FTL。合法旧包可继续加载；切换布局后只部署超过旧上限的受保护包，避免旧固件误启动，见[烧录说明](../../Tools/external_loader/README.md)。
+
 Service 包含 ResourcePack Component、Platform Flash、Log Component 和无状态 Cortex-M7 Cache、周期计数器 Adapter 的公开 Interface。它不包含 W25Qxx、QSPI HAL 或链接器脚本实现，也不直接解释 RPKC1 字节字段。
 
 运行路径为 APP → Resource Service → Platform Flash 映射与 ResourcePack 解析。复制目标是链接器预留的五个 SDRAM `NOLOAD` 区域；原有 FatFs CP936 查表和 LVGL 壁纸描述符仍引用这些地址，唱盘底图由 `main/vinyl/` 按同一槽位构造描述符。字体是唯一经查询接口发布的资源：`Service/gui` 的字体子模块在 GUI Task 中调用 `Service_Resource_GetFont()`，只读 FONT 区并解码到自己的区。

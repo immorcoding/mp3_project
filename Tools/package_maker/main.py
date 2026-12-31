@@ -133,6 +133,8 @@ def generate_project_package(
     )
 
     configuration = json.loads(configuration_path.read_text(encoding="utf-8"))
+    if "deployment" not in configuration:
+        raise ValueError("工程包必须指定 W25Q256 部署位置")
     append_scanned_images(configuration, extracted.images)
     stage_committed_resources(configuration, project_root, generated_directory)
 

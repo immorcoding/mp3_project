@@ -5,9 +5,9 @@
   "metadata_alignment": 4,
   "vendor_id": 1,
   "product_id": 1,
-  "package_version": 4,
+  "package_version": 5,
   "scanned_image_first_id": 3,
-  "maximum_pack_size": "0x003FE000",
+  "maximum_pack_size": "0x007FE000",
   "deployment": {
     "nor_chip_offset": "0x00401000",
     "mapped_base": "0x90000000"

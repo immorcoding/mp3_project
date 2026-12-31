@@ -24,9 +24,6 @@
 /* volume_event.c */
 #define VOLUME_SUBSCRIBER_MAX            4U    /* 卷事件订阅者上限；最终形态是音频读取、前台、后台三个，留一个余量。超出时登记失败。 */
 
-/* volume_flash.c */
-#define VOLUME_FLASH_AUTO_FORMAT         1U    /* MountFlash 得到无文件系统时是否 FormatAndMountFlash（仅 Flash 启动任务的启动路径使用）。 */
-
 /* volume_sd.c（假抖动测试钩子，说明见文件头） */
 #ifndef VOLUME_HOOK_FAKE_BOUNCE
 #define VOLUME_HOOK_FAKE_BOUNCE          0U    /* 钩子开关，默认关；构建时 -D 或 CMake 变量 MP3_HOOK_FAKE_BOUNCE=1 打开，发布构建不开。 */
