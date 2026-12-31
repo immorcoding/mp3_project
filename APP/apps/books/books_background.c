@@ -1,9 +1,10 @@
 /**
  * @file books_background.c
- * @brief 后台单步扫描 SD 卡 Books，挂载期间只占一个目录槽。
+ * @brief 后台先扫描 SD 卡 Books，完成后按需恢复或提交机内盘阅读记录。
  */
 #include "APP/apps/books/books_app.h"
 #include "APP/tasks/background/background_task.h"
+#include "APP/apps/books/books_resume.h"
 #include "APP/tasks/volume/volume_event.h"
 #include "Service/filesystem/filesystem_directory.h"
 
@@ -42,6 +43,7 @@ static Books_ScanTypeDef scan __attribute__((section(BOOKS_DATA_SECTION)));
 void books_background_init(void)
 {
     memset(&scan, 0, sizeof(scan));
+    books_resume_init();
 }
 
 /**
@@ -168,7 +170,7 @@ static bool books_accept(void)
  * @brief 每步先看卷序号，再最多执行一次同步目录调用。卷任务卸载时使旧句柄失效。
  * @return 未完成返回零，槽位忙约 10 ms 后重试，完成后等卷事件。
  */
-uint32_t books_background_step(void)
+static uint32_t books_scan_step(void)
 {
     Volume_StatusTypeDef sd = volume_status(VOLUME_ID_SD);
     Service_StatusTypeDef status;
@@ -257,4 +259,20 @@ uint32_t books_background_step(void)
         default:
             return BACKGROUND_WAIT_FOREVER;
     }
+}
+
+/**
+ * @brief 后台先推进 SD 卷切换和扫描，目录步骤结束后才给机内盘一次机会。
+ * @return 仍有作业时按各自约定重试，否则等通知。
+ */
+uint32_t books_background_step(void)
+{
+    bool scanning = (scan.Phase != BOOKS_IDLE) || (scan.Shelf.VolumeSequence != volume_status(VOLUME_ID_SD).Sequence);
+    uint32_t wait = books_scan_step();
+    if (wait != BACKGROUND_WAIT_FOREVER)
+    {
+        return wait;
+    }
+    /* 扫描最后一次 Close 也独占本步，下一圈再碰 Flash。 */
+    return scanning ? 0U : books_resume_step(&scan.Shelf);
 }

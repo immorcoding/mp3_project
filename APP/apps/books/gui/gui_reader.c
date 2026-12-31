@@ -3,6 +3,7 @@
  * @brief GUI 任务持有阅读位置。向前台提交绝对字节位置，每圈至多排一页。
  */
 #include "APP/apps/books/gui/gui_reader.h"
+#include "APP/apps/books/gui/gui_resume.h"
 #include "APP/apps/books/books_app.h"
 #include "APP/apps/books/books_page.h"
 
@@ -29,6 +30,7 @@ typedef struct
     uint32_t Length;
     uint64_t Size;
     uint64_t First;
+    uint64_t Anchor;
     uint64_t Stride;
     GuiReader_RangeTypeDef Current;
     GuiReader_RangeTypeDef Recent[BOOKS_RECENT_PAGES];
@@ -125,7 +127,7 @@ static void receive_block(void)
 {
     const Books_ResultTypeDef *result = &session.Result;
     const Books_SelectionTypeDef *request = &session.Request;
-    if (!ui_cell_read_if_changed(&books_result_cell, &session.Result, &session.Seen) ||
+    if (!ui_cell_read_if_changed(&books_result_cell, &session.Result, &session.Seen) || result->Identify ||
         (result->VolumeSequence != request->VolumeSequence) || (result->Serial != request->Serial) ||
         (result->Revision != request->Revision))
     {
@@ -168,7 +170,13 @@ static void receive_block(void)
     session.Length += result->Length;
     if (request->Revision == 0U)
     {
-        begin_page(session.First);
+        /* 书架已核验时第一帧直接排已保存位置，不短暂绘制书首。 */
+        uint64_t anchor;
+        if (gui_resume_anchor(session.Size, &anchor) && (anchor > session.First) && (anchor < session.Size))
+        {
+            session.Anchor = anchor;
+        }
+        begin_page(session.Anchor ? session.Anchor : session.First);
     }
 }
 
@@ -186,7 +194,16 @@ static uint64_t previous_start(uint64_t start)
             return session.Recent[i].Start;
         }
     }
+    if ((session.Anchor != 0) && (start <= session.Anchor))
+    {
+        /* 尚未访问的前缀没有本会话检查点，只能从可信起点重排。 */
+        return session.First;
+    }
     uint32_t bucket = (uint32_t)(start / session.Stride);
+    if ((session.Anchor != 0) && (bucket == session.Anchor / session.Stride))
+    {
+        return session.Anchor;
+    }
     return bucket == session.First / session.Stride ? session.First : previous[bucket];
 }
 
@@ -218,7 +235,13 @@ static void layout_step(void)
     Books_PageTypeDef *page = &session.Page;
     uint32_t used = (uint32_t)(page->End - session.Offset);
     bool eof = session.Offset + session.Length == session.Size;
-    if (!books_page_feed(page, &session.Metrics, session.Window + used, session.Length - used, eof))
+    uint32_t available = session.Length - used;
+    if ((page->End < session.Anchor) && (session.Anchor <= session.Offset + session.Length))
+    {
+        available = (uint32_t)(session.Anchor - page->End);
+        eof = true;
+    }
+    if (!books_page_feed(page, &session.Metrics, session.Window + used, available, eof))
     {
         /* 窗尾一块含未完成的行、跨块 CR 或半个字符，也允许立即逆翻而不再寻址。 */
         if (session.Length > BOOKS_BLOCK_BYTES)
@@ -259,6 +282,7 @@ static void layout_step(void)
     }
     session.Active = false;
     session.Current = range;
+    gui_resume_visible(range.Start, session.Size);
     (void)Service_GUI_ReaderApply(SERVICE_GUI_READER_TEXT, page->Text);
 }
 
@@ -272,12 +296,22 @@ void gui_reader_step(const Service_GUI_InputTypeDef *input)
         ((input->command == SERVICE_GUI_INPUT_BOOK_PREVIOUS) || (input->command == SERVICE_GUI_INPUT_BOOK_NEXT)) &&
         (session.Count < BOOKS_PENDING_TURNS))
     {
+        gui_resume_moved();
         session.Turns[(session.Head + session.Count) % BOOKS_PENDING_TURNS] = input->command == SERVICE_GUI_INPUT_BOOK_NEXT;
         ++session.Count;
     }
     if (session.Waiting && !session.Pending)
     {
         receive_block();
+    }
+    uint64_t anchor;
+    if (!session.Waiting && !session.Active && (session.Current.End != 0) && (session.Request.Path[0] != 0) &&
+        gui_resume_anchor(session.Size, &anchor) && (anchor > session.First) && (anchor < session.Size))
+    {
+        session.Anchor = anchor;
+        memset(session.Recent, 0, sizeof(session.Recent));
+        session.Stop = 0;
+        begin_page(anchor);
     }
     if (!session.Active && (session.Count != 0U))
     {
@@ -290,5 +324,10 @@ void gui_reader_step(const Service_GUI_InputTypeDef *input)
     if (session.Pending && ui_cell_try_write(&books_selection_cell, &session.Request))
     {
         session.Pending = false;
+        gui_resume_interrupt();
+    }
+    else if (!session.Pending && !session.Waiting && !session.Active)
+    {
+        gui_resume_idle();
     }
 }

@@ -6,6 +6,7 @@
 #include "APP/tasks/volume/volume_event.h"
 #include "Service/filesystem/filesystem_directory.h"
 #include "Service/filesystem/filesystem_file.h"
+#include "Tests/stubs/books_flash/books_flash.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -37,11 +38,11 @@ void books_sim_toggle_mount(void)
 /**
  * @brief 提供脚本控制的卷状态。
  * @param[in] volume 目标卷。
- * @return SD 当前状态，Flash 始终未挂载。
+ * @return SD 当前状态，Flash 在场景内持续挂载。
  */
 Volume_StatusTypeDef volume_status(Volume_IdTypeDef volume)
 {
-    return volume == VOLUME_ID_SD ? card : (Volume_StatusTypeDef){false, 0U};
+    return volume == VOLUME_ID_SD ? card : (Volume_StatusTypeDef){true, 1U};
 }
 
 /**
@@ -55,6 +56,10 @@ Service_StatusTypeDef Service_Filesystem_OpenDirectory(Service_Filesystem_Volume
                                                        const char *path,
                                                        Service_Filesystem_DirectoryHandleTypeDef *directory)
 {
+    if (volume == SERVICE_FILESYSTEM_VOLUME_FLASH)
+    {
+        return books_flash_root(path, directory);
+    }
     if (!((volume == SERVICE_FILESYSTEM_VOLUME_SD) && card.Mounted))
     {
         return SERVICE_NOT_READY;
@@ -79,6 +84,10 @@ Service_StatusTypeDef Service_Filesystem_OpenDirectory(Service_Filesystem_Volume
 Service_StatusTypeDef Service_Filesystem_ReadDirectory(Service_Filesystem_DirectoryHandleTypeDef directory,
                                                        Service_Filesystem_DirectoryEntryTypeDef *entry)
 {
+    if (directory.Token == BOOKS_FLASH_TOKEN)
+    {
+        return books_flash_next(entry);
+    }
     static const char *const names[] = {"West", "East", "readme.pdf", "山径手记.TXT", "夜航日志.txt",
                                         "明天的花园.tXt", "渡口.txt", "潮汐来信.txt", "慢车向北.txt"};
     unsigned i = cursor++;
@@ -144,6 +153,10 @@ Service_StatusTypeDef Service_Filesystem_ReadDirectory(Service_Filesystem_Direct
  */
 Service_StatusTypeDef Service_Filesystem_CloseDirectory(Service_Filesystem_DirectoryHandleTypeDef directory)
 {
+    if (directory.Token == BOOKS_FLASH_TOKEN)
+    {
+        return SERVICE_OK;
+    }
     return (directory.Token == card.Sequence) ? SERVICE_OK : SERVICE_INVALID_HANDLE;
 }
 
@@ -172,6 +185,10 @@ Service_StatusTypeDef Service_Filesystem_OpenFile(Service_Filesystem_VolumeTypeD
                                                   const char *path, Service_Filesystem_FileModeTypeDef mode,
                                                   Service_Filesystem_FileHandleTypeDef *file)
 {
+    if (volume == SERVICE_FILESYSTEM_VOLUME_FLASH)
+    {
+        return books_flash_open(path, mode, file);
+    }
     printf("[books] select %s\n", path);
     if ((volume != SERVICE_FILESYSTEM_VOLUME_SD) || !card.Mounted || (mode != SERVICE_FILESYSTEM_FILE_MODE_READ))
     {
@@ -216,6 +233,10 @@ Service_StatusTypeDef Service_Filesystem_GetFileSize(Service_Filesystem_FileHand
  */
 Service_StatusTypeDef Service_Filesystem_SeekFile(Service_Filesystem_FileHandleTypeDef file, uint64_t offset)
 {
+    if (file.Token == BOOKS_FLASH_TOKEN)
+    {
+        return books_flash_seek(offset);
+    }
     uint64_t size;
     if ((Service_Filesystem_GetFileSize(file, &size) != SERVICE_OK) || (offset > size))
     {
@@ -236,6 +257,10 @@ Service_StatusTypeDef Service_Filesystem_SeekFile(Service_Filesystem_FileHandleT
 Service_StatusTypeDef Service_Filesystem_ReadFile(Service_Filesystem_FileHandleTypeDef file, void *buffer,
                                                   uint32_t requested, uint32_t *transferred)
 {
+    if (file.Token == BOOKS_FLASH_TOKEN)
+    {
+        return books_flash_read(buffer, requested, transferred);
+    }
     *transferred = 0U;
     if (file.Token != card.Sequence)
     {
@@ -271,6 +296,10 @@ Service_StatusTypeDef Service_Filesystem_ReadFile(Service_Filesystem_FileHandleT
  */
 Service_StatusTypeDef Service_Filesystem_CloseFile(Service_Filesystem_FileHandleTypeDef file)
 {
+    if (file.Token == BOOKS_FLASH_TOKEN)
+    {
+        return books_flash_close();
+    }
     file_text = NULL;
     return file.Token == card.Sequence ? SERVICE_OK : SERVICE_INVALID_HANDLE;
 }

@@ -3,6 +3,7 @@
  * @brief 从选中书籍读取有界原文块。文件令牌始终由前台任务持有。
  */
 #include "APP/apps/books/books_app.h"
+#include "APP/apps/books/books_resume.h"
 #include "APP/tasks/foreground/foreground_task.h"
 #include "APP/tasks/volume/volume_event.h"
 #include "Service/filesystem/filesystem_file.h"
@@ -22,6 +23,7 @@ typedef struct
     uint32_t Seen;
     TickType_t Started;
     bool Closing;
+    bool Seeking;
 } Books_ReadTypeDef;
 
 static Books_ReadTypeDef reader __attribute__((section(BOOKS_DATA_SECTION)));
@@ -105,12 +107,27 @@ static Service_StatusTypeDef books_read(void)
     }
     if ((result->Length == 0U) && (result->Offset != reader.Position))
     {
-        Service_StatusTypeDef status = Service_Filesystem_SeekFile(reader.File, result->Offset);
+        /* FatFs 回退会重走簇链。长距离先回零，再按前向预算逐步逼近，期间可换书。 */
+        uint64_t target = result->Offset;
+        if ((target < reader.Position) && (target > BOOKS_SEEK_STEP))
+        {
+            target = 0;
+        }
+        else if (target > reader.Position + BOOKS_SEEK_STEP)
+        {
+            target = reader.Position + BOOKS_SEEK_STEP;
+        }
+        Service_StatusTypeDef status = Service_Filesystem_SeekFile(reader.File, target);
         if (status != SERVICE_OK)
         {
             return status;
         }
-        reader.Position = result->Offset;
+        reader.Position = target;
+        if (target != result->Offset)
+        {
+            reader.Seeking = true;
+            return SERVICE_OK;
+        }
     }
     if (result->Size == 0U)
     {
@@ -125,7 +142,8 @@ static Service_StatusTypeDef books_read(void)
         return result->Offset == result->Size ? SERVICE_OK : SERVICE_ERROR;
     }
     uint64_t remaining = result->Size - result->Offset;
-    uint32_t limit = remaining < BOOKS_BLOCK_BYTES ? (uint32_t)remaining : BOOKS_BLOCK_BYTES;
+    uint32_t capacity = result->Identify ? BOOKS_IDENT_BYTES : BOOKS_BLOCK_BYTES;
+    uint32_t limit = remaining < capacity ? (uint32_t)remaining : capacity;
     uint32_t count;
     Service_StatusTypeDef status = Service_Filesystem_ReadFile(reader.File, result->Bytes + result->Length,
                                                              limit - result->Length, &count);
@@ -137,7 +155,21 @@ static Service_StatusTypeDef books_read(void)
         }
         reader.Position += count;
         result->Length += count;
-        if ((reader.Selection.Offset == 0U) && (result->Length == limit))
+        if (result->Identify && (result->Length == limit))
+        {
+            if (result->Offset == 0U)
+            {
+                result->HeadCrc = books_crc32(result->Bytes, limit);
+                if (result->Size > limit)
+                {
+                    result->Offset = result->Size - limit;
+                    result->Length = 0U;
+                    return SERVICE_OK;
+                }
+            }
+            result->TailCrc = books_crc32(result->Bytes, limit);
+        }
+        else if (!result->Identify && (reader.Selection.Offset == 0U) && (result->Length == limit))
         {
             books_skip_blank_lines(result);
         }
@@ -182,6 +214,7 @@ uint32_t books_foreground_step(void)
         result->Serial = selection->Serial;
         result->Revision = selection->Revision;
         result->Offset = selection->Offset;
+        result->Identify = selection->Identify;
         reader.Closing = false;
     }
     if (selection->Path[0] == 0)
@@ -204,13 +237,14 @@ uint32_t books_foreground_step(void)
     }
     if (!reader.Closing)
     {
+        reader.Seeking = false;
         Service_StatusTypeDef status = books_read();
         if (status == SERVICE_BUSY)
         {
             return BOOKS_BUSY_RETRY_MS;
         }
-        if ((status == SERVICE_OK) && (result->Offset + result->Length < result->Size) &&
-            (result->Length < BOOKS_BLOCK_BYTES))
+        if (reader.Seeking || ((status == SERVICE_OK) && (result->Offset + result->Length < result->Size) &&
+            (result->Length < BOOKS_BLOCK_BYTES)))
         {
             return 0U;
         }
@@ -229,7 +263,7 @@ uint32_t books_foreground_step(void)
     if (volume_status(VOLUME_ID_SD).Sequence == sd.Sequence)
     {
         ui_cell_write(&books_result_cell, result);
-        if (result->Available && (selection->Revision == 0U))
+        if (result->Available && !selection->Identify && (selection->Revision == 0U))
         {
             /* 只在成功发布首块后汇总一次，计入短读、槽位等待和清理，不含绘制。 */
             char line[64];

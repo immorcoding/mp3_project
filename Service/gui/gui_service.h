@@ -60,6 +60,7 @@ typedef struct
 
 #define SERVICE_GUI_BOOKS_MAX 30U  /* 书架最多保留的控件组。 */
 
+Service_StatusTypeDef Service_GUI_ReadingNotice(const char *message);
 Service_StatusTypeDef Service_GUI_BooksApply(const Service_GUI_BookTypeDef *items,
                                             uint16_t count, const char *summary, const char *message);
 /** @brief 仅在 GUI 任务更新阅读层，TEXT 同步接收显式断行正文，OPENING 接收菜单书名。 */

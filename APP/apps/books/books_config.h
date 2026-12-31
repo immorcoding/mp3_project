@@ -25,4 +25,14 @@
 #define BOOKS_PENDING_DIRS   128U           /* 同时待访问的子目录数，非遍历深度。 */
 #define BOOKS_BUSY_RETRY_MS  10U            /* 文件系统槽位忙时的重试间隔。 */
 
+/* books_resume.c */
+#define BOOKS_IDENT_BYTES    256U           /* 文件首尾分别取样，短文件允许重叠。 */
+#define BOOKS_SEEK_STEP      262144U        /* 一步最多沿 FAT 簇链前移 256 KiB。 */
+#define BOOKS_SAVED_COUNT    512U           /* 每份存档最多 512 个 512 B 槽，含全局偏好。 */
+#define BOOKS_PREF_SIZE      1U             /* 字号由本次用户操作修改。 */
+#define BOOKS_PREF_NIGHT     2U             /* 主题由本次用户操作修改。 */
+#define BOOKS_WARNING_MS     3500U          /* 保存提示持续时间。 */
+#define BOOKS_WAIT_SAVE_MS   10000U         /* 长时间还未完成时提示进度未保存。 */
+#define BOOKS_SETTLE_MS      1500U          /* 末次显示后停稳再合并保存。 */
+
 #endif /* BOOKS_CONFIG_H */

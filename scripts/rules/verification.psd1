@@ -300,6 +300,7 @@
                 '^Adapters/cortex/cycle_counter/cortex_m7_cycle_counter_adapter\.h$'
                 '^Tests/stubs/freertos/'
                 '^Tests/stubs/lock_env/'
+                '^Tests/stubs/books_flash/'
                 '^Tests/books/'
             )
         }
@@ -440,6 +441,7 @@
     # 命中后 CHANGED 额外运行 Tools/gui_simulator/run-scenarios.ps1（界面像素回归）；
     # 与主机模块测试的选择互不影响。
     GuiScenarioPathPatterns = @(
+        '^Tests/stubs/books_flash/'
         '^APP/apps/books/'
         '^APP/tasks/volume/volume_event\.h$'
         '^APP/tasks/background/background_task\.h$'

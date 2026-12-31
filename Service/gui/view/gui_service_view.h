@@ -69,6 +69,7 @@ typedef struct
     lv_obj_t *summary;
     lv_obj_t *message;
     lv_obj_t *grid;
+    lv_obj_t *save_tip[2];    /**< 同步显示在书架和阅读层的非阻塞提示。 */
     lv_obj_t *name_tip;       /**< 长按时临时显示全名，独立于滚动内容。 */
     lv_obj_t *cover[SERVICE_GUI_BOOKS_MAX];
     lv_obj_t *title[SERVICE_GUI_BOOKS_MAX];

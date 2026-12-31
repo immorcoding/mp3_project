@@ -163,3 +163,31 @@ Service_StatusTypeDef Service_GUI_BooksApply(const Service_GUI_BookTypeDef *item
     lv_obj_scroll_to_y(books->grid, 0, LV_ANIM_OFF);
     return SERVICE_OK;
 }
+
+/**
+ * @brief GUI 同步复制保存提示；切换书架和阅读层不会丢掉刚刚出现的错误。
+ * @param[in] message 英文短提示，传空指针收起。
+ * @return 界面尚未建立时返回未就绪。
+ */
+Service_StatusTypeDef Service_GUI_ReadingNotice(const char *message)
+{
+    const Service_GUI_ViewBooksTypeDef *books = &service_gui_view_get()->books;
+    for (unsigned i = 0; i < 2; ++i)
+    {
+        lv_obj_t *tip = books->save_tip[i];
+        if (tip == NULL)
+        {
+            return SERVICE_NOT_READY;
+        }
+        if (message == NULL)
+        {
+            lv_obj_add_flag(tip, LV_OBJ_FLAG_HIDDEN);
+        }
+        else
+        {
+            lv_label_set_text(tip, message);
+            lv_obj_clear_flag(tip, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+    return SERVICE_OK;
+}

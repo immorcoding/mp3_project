@@ -114,3 +114,25 @@ void service_gui_view_books_create(Service_GUI_ViewTypeDef *view, lv_obj_t *page
     lv_obj_add_flag(tip, LV_OBJ_FLAG_HIDDEN);
     books->name_tip = tip;
 }
+
+/**
+ * @brief 等书架和阅读层建好后放置非模态提示，两处均不截取翻页与返回操作。
+ * @param[in,out] view 终生有效的界面句柄。
+ */
+void service_gui_view_books_notices(Service_GUI_ViewTypeDef *view)
+{
+    for (unsigned i = 0; i < 2; ++i)
+    {
+        lv_obj_t *tip = books_label(i == 0 ? view->main.books_page : view->reader.surface,
+                                    &lv_font_montserrat_12, "");
+        lv_obj_set_style_pad_all(tip, 7, LV_PART_MAIN);
+        lv_obj_set_style_radius(tip, 6, LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(tip, LV_OPA_COVER, LV_PART_MAIN);
+        service_gui_theme_style_add(tip, SERVICE_GUI_THEME_BG, SERVICE_GUI_THEME_GROUND, LV_PART_MAIN);
+        service_gui_theme_style_add(tip, SERVICE_GUI_THEME_BORDER, SERVICE_GUI_THEME_ACCENT, LV_PART_MAIN);
+        lv_obj_set_style_border_width(tip, 1, LV_PART_MAIN);
+        lv_obj_align(tip, LV_ALIGN_BOTTOM_MID, 0, i == 0 ? -4 : -44);
+        lv_obj_add_flag(tip, LV_OBJ_FLAG_HIDDEN);
+        view->books.save_tip[i] = tip;
+    }
+}

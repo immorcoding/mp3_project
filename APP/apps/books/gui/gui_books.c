@@ -5,6 +5,7 @@
 #include "APP/apps/books/gui/gui_books.h"
 #include "APP/apps/books/books_app.h"
 #include "APP/apps/books/gui/gui_reader.h"
+#include "APP/apps/books/gui/gui_resume.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -29,6 +30,7 @@ void gui_books_init(void)
 {
     memset(&gui, 0, sizeof(gui));
     gui_reader_init();
+    gui_resume_init(&gui.Shelf);
 }
 
 /**
@@ -88,6 +90,7 @@ void gui_books_step(const Service_GUI_InputTypeDef *input)
     if (ui_cell_read_if_changed(&books_shelf_cell, &gui.Shelf, &gui.ShelfSeen))
     {
         gui_reader_close();
+        gui_resume_reset();
         gui_books_show();
     }
     else if (ui_cell_changed(&books_shelf_cell, gui.ShelfSeen))
@@ -97,12 +100,15 @@ void gui_books_step(const Service_GUI_InputTypeDef *input)
     }
     else if ((input != NULL) && (input->command == SERVICE_GUI_INPUT_BOOK_BACK))
     {
+        gui_resume_exit();
         gui_reader_close();
     }
     else if ((input != NULL) && (input->command == SERVICE_GUI_INPUT_BOOK_SELECT) &&
              (input->param < gui.Shelf.Count))
     {
+        gui_resume_select(input->param);
         gui_reader_open(gui.Shelf.VolumeSequence, gui.Shelf.Paths[input->param], gui.Items[input->param].Title);
     }
+    gui_resume_step();
     gui_reader_step(input);
 }
