@@ -9,7 +9,8 @@
 
 #include <string.h>
 
-_Static_assert((BOOKS_LINE_GLYPHS + 1U) * 4U <= BOOKS_BLOCK_BYTES, "incomplete line exceeds carry space");
+_Static_assert((BOOKS_LINE_GLYPHS + 1U) * 4U + BOOKS_ENCODING_PROBE_BYTES <= BOOKS_BLOCK_BYTES,
+               "incomplete line and encoding probe exceed carry space");
 
 typedef struct
 {
@@ -33,6 +34,7 @@ typedef struct
     bool IndexStarted;
     Books_IndexTypeDef Index;
     uint32_t IndexSeen;
+    Books_EncodingTypeDef Encoding;
     uint64_t Stride;
     uint64_t Limit;       /**< 本页不能越过下一章首或本次重排锚点。 */
     uint64_t Anchor;
@@ -136,6 +138,7 @@ static void prepare_heading(const Books_ChapterTypeDef *entry)
         return;
     }
     --metrics.Rows;
+    page->Encoding = BOOKS_ENCODING_UTF8;
     strcpy(session.Heading, entry->Title);
     if (entry->Split)
     {
@@ -215,7 +218,7 @@ static void notice(Service_GUI_ReaderStateTypeDef state)
 }
 
 /**
- * @brief 仅用与最新需求匹配的回复扩充窗口。书首处理 BOM，后续块保留全部原文。
+ * @brief 仅用与最新需求匹配的回复扩充窗口。由书首结果保留零偏移处的 BOM 判定。
  */
 static void receive_block(void)
 {
@@ -239,9 +242,13 @@ static void receive_block(void)
         session.Stride = result->Size / BOOKS_CHECKPOINTS + 1U;
         session.Offset = result->Offset;
         session.First = result->Offset;
-        if ((result->Offset == 0U) && (result->Length >= 3U) && (memcmp(result->Bytes, "\xef\xbb\xbf", 3U) == 0))
+        if (result->Utf8Bom)
         {
-            session.First = 3U;
+            session.Encoding = BOOKS_ENCODING_UTF8;
+            if (result->Offset == 0U)
+            {
+                session.First = 3U;
+            }
         }
         if (session.First == session.Size)
         {
@@ -323,7 +330,18 @@ static void layout_step(void)
     uint32_t length = eof ? (uint32_t)(session.Limit - page->End) : session.Length - used;
     Service_GUI_ReaderMetricsTypeDef metrics = session.Metrics;
     metrics.Rows -= session.HeadingRows;
-    if (!books_page_feed(page, &metrics, session.Window + used, length, eof))
+    const uint8_t *src = session.Window + used;
+    if (session.Encoding == BOOKS_ENCODING_UNKNOWN)
+    {
+        uint32_t shared;
+        session.Encoding = books_probe_encoding(src, length, eof, &shared);
+        if (session.Encoding == BOOKS_ENCODING_UNKNOWN)
+        {
+            length = shared;
+        }
+    }
+    page->Encoding = session.Encoding;
+    if (!books_page_feed(page, &metrics, src, length, eof))
     {
         /* 窗尾一块含未完成的行、跨块 CR 或半个字符，也允许立即逆翻而不再寻址。 */
         if (session.Length > BOOKS_BLOCK_BYTES)
@@ -407,10 +425,16 @@ void gui_reader_step(const Service_GUI_InputTypeDef *input)
     }
     if (session.IndexStarted && (session.Index.State == BOOKS_INDEX_PENDING) &&
         (session.Request.Path[0] != 0) && !session.Active && !session.Waiting && session.Current.End &&
-        books_index_receive(&session.Request, &session.Index, &session.IndexSeen) &&
-        (session.Index.State == BOOKS_INDEX_READY))
+        books_index_receive(&session.Request, &session.Index, &session.IndexSeen))
     {
-        reflow(session.Current.Start);
+        if (session.Encoding == BOOKS_ENCODING_UNKNOWN)
+        {
+            session.Encoding = session.Index.Encoding;
+        }
+        if (session.Index.State == BOOKS_INDEX_READY)
+        {
+            reflow(session.Current.Start);
+        }
     }
     if (!session.Active && (session.Count != 0U))
     {
@@ -422,7 +446,7 @@ void gui_reader_step(const Service_GUI_InputTypeDef *input)
     }
     if ((session.Current.End != 0U) && (session.Request.Path[0] != 0) && !session.IndexStarted)
     {
-        session.IndexStarted = books_index_start(&session.Request, session.First, session.Size);
+        session.IndexStarted = books_index_start(&session.Request, session.First, session.Size, session.Encoding);
     }
     if (session.Pending && ui_cell_try_write(&books_selection_cell, &session.Request))
     {

@@ -24,6 +24,9 @@
 #define BOOKS_TITLE_GLYPHS   54U            /* 独立短行的最大标题长度。 */
 #define BOOKS_SCAN_GLYPHS    96U            /* 容许回目后同一行紧跟正文。 */
 
+/* books_text.c */
+#define BOOKS_ENCODING_PROBE_BYTES 64U      /* 两种编码开头均有效时最多比较的原文字节。 */
+
 /* gui_reader.c */
 #define BOOKS_CHECKPOINTS    16384U         /* 每个原文字节区间保存首个页界的前一页。 */
 #define BOOKS_RECENT_PAGES   256U           /* 近期页界直接逆翻。 */

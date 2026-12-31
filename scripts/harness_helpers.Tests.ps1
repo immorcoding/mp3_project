@@ -83,6 +83,11 @@ Assert-HarnessEqual -Expected $true -Actual ($booksGuiImpact.HostModules -contai
 $booksImpact = Get-HarnessImpact -ChangedPath @('APP/apps/books/books_background.c')
 Assert-HarnessSequence -Expected @('books') -Actual $booksImpact.HostModules -Message '书架扫描变化须运行 Books 主机测试'
 Assert-HarnessEqual -Expected $true -Actual $booksImpact.RequiresGuiScenarios -Message '模拟器运行真实书架扫描，须跑 GUI 场景'
+foreach ($gbkPath in @('Service/filesystem/filesystem_text.c', 'FATFS/Target/ffconf.h')) {
+    $booksGbkImpact = Get-HarnessImpact -ChangedPath @($gbkPath)
+    Assert-HarnessEqual -Expected $true -Actual ($booksGbkImpact.HostModules -contains 'books') -Message 'CP936 查表变化须运行 Books 主机测试'
+    Assert-HarnessEqual -Expected $true -Actual $booksGbkImpact.RequiresGuiScenarios -Message '模拟器链接真实 CP936 查表，其变化须跑场景'
+}
 $guiMusicImpact = Get-HarnessImpact -ChangedPath @('APP/apps/music/gui/gui_music.c')
 $appTableImpact = Get-HarnessImpact -ChangedPath @('APP/apps/app_table.c')
 Assert-HarnessEqual -Expected $true -Actual $appTableImpact.RequiresGuiScenarios -Message '模拟器编译真实应用注册表，其变化必须跑场景回归'
@@ -232,8 +237,9 @@ Assert-HarnessSequence -Expected @('music_catalog') -Actual $id3ReaderImpact.Hos
     -Message 'id3_reader Component 变化必须选择音乐曲库主机测试（它只经曲目文本函数被测）'
 
 $cc936Impact = Get-HarnessImpact -ChangedPath @('Middlewares/Third_Party/FatFs/src/option/cc936.c')
-Assert-HarnessSequence -Expected @('filesystem_locator', 'flash_ftl', 'gui_font', 'music_catalog', 'package_maker') -Actual $cc936Impact.HostModules `
-    -Message 'CP936 表变化必须覆盖文件定位符、Flash、曲库的 GBK 查表与打包器的字表提取'
+Assert-HarnessSequence -Expected @('books', 'filesystem_locator', 'flash_ftl', 'gui_font', 'music_catalog', 'package_maker') -Actual $cc936Impact.HostModules `
+    -Message 'CP936 表变化必须覆盖 Books、文件定位符、Flash、曲库的 GBK 查表与打包器的字表提取'
+Assert-HarnessEqual -Expected $true -Actual $cc936Impact.RequiresGuiScenarios -Message '模拟器链接真实 CP936 表，其变化须跑场景'
 
 $catalogConfigImpact = Get-HarnessImpact -ChangedPath @('APP/apps/music/catalog/catalog_config.h')
 Assert-HarnessSequence -Expected @('music_catalog', 'music_foreground') -Actual $catalogConfigImpact.HostModules `

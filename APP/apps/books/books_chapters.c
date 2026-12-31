@@ -10,7 +10,8 @@ typedef struct
 {
     uint32_t Offset;          /**< 下一字符原文位置，未计入尾端残字。 */
     uint32_t Start;
-    uint8_t Tail[4];
+    Books_EncodingTypeDef Encoding;
+    uint8_t Tail[BOOKS_ENCODING_PROBE_BYTES + 4U];
     uint32_t Held;
     uint32_t Length;
     uint32_t Source[BOOKS_SCAN_GLYPHS];
@@ -33,10 +34,12 @@ static Books_ChapterTypeDef entries[2U * BOOKS_CHAPTERS] __attribute__((section(
 /**
  * @brief 后台接受新书时先收回上次发布的视图。只读 Count 内已完整赋值的条目。
  * @param[in] first 跳过书首 BOM 和空行的首个原文字节。
+ * @param[in] encoding 首屏会话编码，ASCII 前缀时可为未定。
  */
-void books_chapters_begin(uint32_t first)
+void books_chapters_begin(uint32_t first, Books_EncodingTypeDef encoding)
 {
     memset(&scan, 0, sizeof(scan));
+    scan.Encoding = encoding;
     scan.Start = scan.Offset = first;
 }
 
@@ -244,7 +247,7 @@ static bool couplet(const char *line)
             ++line;
             continue;
         }
-        Books_CharTypeDef ch = books_decode((const uint8_t *)line, strlen(line), true);
+        Books_CharTypeDef ch = books_decode(BOOKS_ENCODING_UTF8, (const uint8_t *)line, strlen(line), true);
         if ((ch.Codepoint < 0x3400U) || (ch.Codepoint > 0x9FFFU))
         {
             return false;
@@ -446,6 +449,38 @@ static void consume(Books_CharTypeDef ch)
 }
 
 /**
+ * @brief 与首屏共用探测策略。编码未定时只消费公共前缀，保留歧义样本及可能的跨块 CR。
+ * @param[in] src 从已知字符边界起的原文。
+ * @param[in] length 可用原文字节。
+ * @param[in] eof 是否到文件末尾。
+ * @return 本轮已消费的原文字节数。
+ */
+static uint32_t feed_prefix(const uint8_t *src, uint32_t length, bool eof)
+{
+    if (scan.Encoding == BOOKS_ENCODING_UNKNOWN)
+    {
+        uint32_t shared;
+        scan.Encoding = books_probe_encoding(src, length, eof, &shared);
+        if (scan.Encoding == BOOKS_ENCODING_UNKNOWN)
+        {
+            length = shared;
+        }
+    }
+    uint32_t pos = 0U;
+    while (pos < length)
+    {
+        Books_CharTypeDef ch = books_decode(scan.Encoding, src + pos, length - pos, eof);
+        if (ch.Bytes == 0U)
+        {
+            break;
+        }
+        consume(ch);
+        pos += ch.Bytes;
+    }
+    return pos;
+}
+
+/**
  * @brief 后台在可信边界顺序解码，分块尾部不足一个字时留到下一块，文件结束才交出目录。
  * @param[in] src 本次预取的连续原文字节。
  * @param[in] length 本块实际长度。
@@ -454,40 +489,23 @@ static void consume(Books_CharTypeDef ch)
  */
 Books_IndexTypeDef books_chapters_feed(const uint8_t *src, uint32_t length, bool eof)
 {
-    while ((length != 0U) || (scan.Held != 0U))
+    while (scan.Held && (length || eof))
     {
-        Books_CharTypeDef ch;
-        if (scan.Held != 0U)
-        {
-            if (length != 0U)
-            {
-                scan.Tail[scan.Held++] = *src++;
-                --length;
-            }
-            ch = books_decode(scan.Tail, scan.Held, eof && (length == 0U));
-            if ((ch.Bytes == 0U) && (length == 0U))
-            {
-                break;
-            }
-            scan.Held -= ch.Bytes;
-            memmove(scan.Tail, scan.Tail + ch.Bytes, scan.Held);
-        }
-        else
-        {
-            ch = books_decode(src, length, eof);
-            if (ch.Bytes == 0U)
-            {
-                memcpy(scan.Tail, src, length);
-                scan.Held = length;
-                break;
-            }
-            src += ch.Bytes;
-            length -= ch.Bytes;
-        }
-        if (ch.Bytes != 0U)
-        {
-            consume(ch);
-        }
+        uint32_t free = sizeof(scan.Tail) - scan.Held;
+        uint32_t take = length < free ? length : free;
+        memcpy(scan.Tail + scan.Held, src, take);
+        scan.Held += take;
+        src += take;
+        length -= take;
+        uint32_t used = feed_prefix(scan.Tail, scan.Held, eof && !length);
+        scan.Held -= used;
+        memmove(scan.Tail, scan.Tail + used, scan.Held);
+    }
+    if (length)
+    {
+        uint32_t used = feed_prefix(src, length, eof);
+        scan.Held = length - used;
+        memcpy(scan.Tail, src + used, scan.Held);
     }
     if (!eof)
     {
@@ -507,5 +525,6 @@ Books_IndexTypeDef books_chapters_feed(const uint8_t *src, uint32_t length, bool
         return (Books_IndexTypeDef){.State = BOOKS_INDEX_ERROR};
     }
     uint32_t skip = scan.Count >= 2U * scan.Repeated ? scan.Repeated : 0U;
-    return (Books_IndexTypeDef){scan.Count ? BOOKS_INDEX_READY : BOOKS_INDEX_EMPTY, scan.Count - skip, entries + skip};
+    return (Books_IndexTypeDef){scan.Count ? BOOKS_INDEX_READY : BOOKS_INDEX_EMPTY, scan.Count - skip, entries + skip,
+                                scan.Encoding};
 }

@@ -9,7 +9,8 @@
 #include "APP/apps/books/books_chapters.h"
 
 void books_index_boot(void);
-bool books_index_start(const Books_SelectionTypeDef *book, uint64_t first, uint64_t size);
+bool books_index_start(const Books_SelectionTypeDef *book, uint64_t first, uint64_t size,
+                       Books_EncodingTypeDef encoding);
 bool books_index_receive(const Books_SelectionTypeDef *book, Books_IndexTypeDef *index, uint32_t *seen);
 uint32_t books_prefetch_step(const Books_SelectionTypeDef *book);
 bool books_prefetch_close(void);

@@ -29,9 +29,10 @@ typedef struct
     Books_IndexStateTypeDef State;
     uint32_t Count;
     const Books_ChapterTypeDef *Entries;
+    Books_EncodingTypeDef Encoding; /**< 后台顺读确认的编码，用于长 ASCII 前缀后的跳转。 */
 } Books_IndexTypeDef;
 
-void books_chapters_begin(uint32_t first);
+void books_chapters_begin(uint32_t first, Books_EncodingTypeDef encoding);
 Books_IndexTypeDef books_chapters_feed(const uint8_t *src, uint32_t length, bool eof);
 
 #endif /* BOOKS_CHAPTERS_H */

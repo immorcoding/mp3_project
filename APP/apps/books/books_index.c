@@ -19,6 +19,7 @@ typedef struct
     uint32_t Serial;
     uint64_t First;
     uint64_t Size;
+    Books_EncodingTypeDef Encoding;
 } Books_IndexRequestTypeDef;
 
 typedef struct
@@ -76,11 +77,13 @@ void books_index_boot(void)
  * @param[in] book 当前选书。
  * @param[in] first 排除 BOM 与空行的原文起点。
  * @param[in] size 原文件长度。
+ * @param[in] encoding 首屏选定的编码或未定。
  * @return 格子暂忙返回假，下一圈重试。
  */
-bool books_index_start(const Books_SelectionTypeDef *book, uint64_t first, uint64_t size)
+bool books_index_start(const Books_SelectionTypeDef *book, uint64_t first, uint64_t size,
+                       Books_EncodingTypeDef encoding)
 {
-    Books_IndexRequestTypeDef request = {book->VolumeSequence, book->Serial, first, size};
+    Books_IndexRequestTypeDef request = {book->VolumeSequence, book->Serial, first, size, encoding};
     return ui_cell_try_write(&demand, &request);
 }
 
@@ -232,7 +235,7 @@ void books_index_step(uint32_t volume)
     {
         if (block.Begin)
         {
-            books_chapters_begin((uint32_t)block.Job.First);
+            books_chapters_begin((uint32_t)block.Job.First, block.Job.Encoding);
         }
         Books_IndexTypeDef index = block.Failed ? (Books_IndexTypeDef){.State = BOOKS_INDEX_ERROR} :
             books_chapters_feed(block.Bytes, block.Length, block.Last);

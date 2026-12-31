@@ -55,14 +55,18 @@ static bool books_close(void)
 }
 
 /**
- * @brief 从书首去掉连续空行，避免前几块全是换行时把正文误当作空书。正文行首缩进保留。
+ * @brief 从书首去掉连续空行，保留 BOM 标记与正文行首缩进。
  * @param[in,out] result 仅在原文块满或文件结束时移动有效字节，Offset 始终指向原文件。
  */
 static void books_skip_blank_lines(Books_ResultTypeDef *result)
 {
+    if ((result->Offset == 0U) && (result->Length >= 3U) &&
+        (memcmp(result->Bytes, "\xef\xbb\xbf", 3U) == 0))
+    {
+        result->Utf8Bom = true;
+    }
     uint32_t skip = 0U;
-    uint32_t pos = ((result->Offset == 0U) && (result->Length >= 3U) &&
-                    (memcmp(result->Bytes, "\xef\xbb\xbf", 3U) == 0)) ? 3U : 0U;
+    uint32_t pos = ((result->Offset == 0U) && result->Utf8Bom) ? 3U : 0U;
     while (pos < result->Length)
     {
         uint8_t c = result->Bytes[pos];
