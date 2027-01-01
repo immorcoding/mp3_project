@@ -7,6 +7,7 @@ if (-not (Test-Path -LiteralPath $checkerScript -PathType Leaf)) {
 }
 
 . $checkerScript
+. (Join-Path $PSScriptRoot 'short_root.ps1')
 
 function Assert-Equal {
     param(
@@ -170,6 +171,16 @@ target_include_directories(demo_tests PRIVATE ../.. "${CMAKE_CURRENT_BINARY_DIR}
     Assert-Equal -Expected '1' -Actual $summary.ModuleCount -Message '混有 Python 模块时仍只扫描 CMake 模块且通过'
     # test_demo.c、core.c、core.h、extra.h 与 CMake 生成的 generated.h（构建目录，不计）
     Assert-Equal -Expected '4' -Actual $summary.DependencyCount -Message '依赖应含源文件与传递头文件，且不含构建目录生成物'
+
+    # 模拟 GCC 展开相对 include 时报告真实路径，其他依赖仍经短盘符访问。
+    $physicalHeader = ($repoRoot -replace '\\', '/') + '/Lib/core/core.h'
+    $source = $files['Tests/demo/test_demo.c'].Replace('Lib/core/core.h', $physicalHeader)
+    [System.IO.File]::WriteAllText((Join-Path $repoRoot 'Tests/demo/test_demo.c'), $source, $utf8)
+    $summary = Invoke-HarnessInShortRoot -RepositoryRoot $repoRoot -MaxLength 1 -Action {
+        param($shortRoot)
+        Invoke-TestPathsCheck -RepositoryRoot $shortRoot -Rules $complete
+    }
+    Assert-Equal -Expected '4' -Actual $summary.DependencyCount -Message '映射盘符与真实路径应归到同一仓库'
 }
 finally {
     if (Test-Path -LiteralPath $fixtureBase) {

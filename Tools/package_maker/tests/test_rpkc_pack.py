@@ -79,6 +79,43 @@ def build_synthetic_font_bin(bitmap_bytes: list[int], loca_format: int = 1) -> b
 
 class BuildPackageTests(unittest.TestCase):
 
+    def test_deployment_protects_old_firmware_and_stays_below_ftl(self) -> None:
+        configuration = json.loads(
+            (PACKAGE_MAKER_DIRECTORY / "resource_pack.json").read_text(encoding="utf-8")
+        )
+        configuration["resources"] = [
+            {"id": 1, "name": "sample", "type": "BINARY", "version": 1, "data": "sample.bin"}
+        ]
+        with tempfile.TemporaryDirectory() as folder:
+            work = Path(folder)
+            source, image, manifest = work / "sample.bin", work / "pack.bin", work / "manifest.json"
+            source.write_bytes(b"old")
+            build_package(configuration, work, image, manifest)
+            package = image.read_bytes()
+            self.assertEqual(len(package), 0x400000)
+            self.assertEqual(struct.unpack_from("<I", package, 12)[0], 0x400000)
+            self.assertEqual(package[0x1003:], b"\xff" * (0x400000 - 0x1003))
+            self.assertEqual(struct.unpack_from("<I", package, 0xffc)[0], binascii.crc32(package[:0xffc]))
+
+            source.write_bytes(bytes(0x7fd000))
+            build_package(configuration, work, image, manifest)
+            self.assertEqual(image.stat().st_size, 0x7fe000)
+            deployed = json.loads(manifest.read_text(encoding="utf-8"))["deployment"]
+            self.assertEqual(deployed["mapped_end_inclusive"], "0x90BFEFFF")
+            self.assertEqual(deployed["ftl_mapped_address"], "0x90BFF000")
+            self.assertEqual(deployed["resource_free_bytes"], 0)
+
+            source.write_bytes(bytes(0x7fd001))
+            with self.assertRaises(ValueError):
+                build_package(configuration, work, image, manifest)
+            configuration["maximum_pack_size"] = "0xFFFFFFFF"
+            with self.assertRaises(ValueError):
+                build_package(configuration, work, image, manifest)
+            source.write_bytes(b"small")
+            configuration["deployment"]["nor_chip_offset"] = "0x00402000"
+            with self.assertRaises(ValueError):
+                build_package(configuration, work, image, manifest)
+
     def test_builds_minimal_binary_resource_package(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             working_directory = Path(temporary_directory)
@@ -317,14 +354,18 @@ class FontResourceTests(unittest.TestCase):
         entry = struct.unpack_from("<IHHQIIIIII", package, 0x40)
         self.assertEqual(struct.unpack_from("<I", package, entry[7] + 0x10)[0], 3)
 
-    def test_font_bitmap_total_must_stay_below_one_mebibyte(self) -> None:
-        self.build_font_package(build_synthetic_font_bin([MEBIBYTE // 2, MEBIBYTE // 2 - 1]))
+    def test_font_bitmap_total_must_stay_below_two_mebibytes(self) -> None:
+        # 两个空盒子字形与各分段让整个 bin 大于 2 MiB，但不增大位图。
+        font_bin = build_synthetic_font_bin([MEBIBYTE, MEBIBYTE - 1, 0, 0])
+        self.assertGreater(len(font_bin), 2 * MEBIBYTE)
+        package, _ = self.build_font_package(font_bin)
+        entry = struct.unpack_from("<IHHQIIIIII", package, 0x40)
+        self.assertEqual(entry[5], len(font_bin))
+        self.assertEqual(entry[6], binascii.crc32(font_bin))
 
-        with self.assertRaisesRegex(ValueError, "位图总量"):
-            self.build_font_package(build_synthetic_font_bin([MEBIBYTE // 2, MEBIBYTE // 2]))
-
-        # 空盒子字形的头字节不计入位图总量。
-        self.build_font_package(build_synthetic_font_bin([MEBIBYTE - 1, 0, 0]))
+        for excess in (0, 1):
+            with self.subTest(excess=excess), self.assertRaisesRegex(ValueError, "位图总量"):
+                self.build_font_package(build_synthetic_font_bin([MEBIBYTE, MEBIBYTE + excess]))
 
     def test_rejects_truncated_or_unknown_font_bin(self) -> None:
         font_bin = build_synthetic_font_bin([9, 7])
@@ -451,11 +492,18 @@ class ExtractProjectResourcesTests(unittest.TestCase):
                 )
             )
 
-            # 字体 bin 623520 B 位于 0x77000，向上对齐到 0x1000 后总长 0x110000。
-            self.assertEqual(len(package), 0x110000)
+            self.assertEqual(len(package), 0x54A000)
             self.assertEqual(package[:4], b"RPKC")
-            self.assertEqual(struct.unpack_from("<H", package, 0x14)[0], 5)
-            self.assertEqual(manifest["package_version"], 4)
+            self.assertEqual(struct.unpack_from("<H", package, 0x14)[0], 9)
+            self.assertEqual(manifest["package_version"], 6)
+            for resource_id, px in enumerate((14, 16, 18, 20), start=6):
+                entry = struct.unpack_from("<IHHQIIIIII", package, 0x40 + (resource_id - 1) * 40)
+                self.assertEqual((entry[0], entry[1], entry[3]), (resource_id, 2, 1))
+                payload = package[entry[4]:entry[4] + entry[5]]
+                self.assertEqual(payload, (FONT_DIRECTORY / f"noto_sans_cjk_sc_{px}_4bpp.bin").read_bytes())
+                self.assertEqual(payload[0x25], 4)
+                self.assertEqual(struct.unpack_from("<II", package, entry[7] + 16), (7620, px))
+                self.assertEqual(binascii.crc32(payload), entry[6])
 
             first_entry = struct.unpack_from("<IHHQIIIIII", package, 0x40)
             second_entry = struct.unpack_from("<IHHQIIIIII", package, 0x68)
@@ -493,7 +541,7 @@ class ExtractProjectResourcesTests(unittest.TestCase):
             self.assertEqual(manifest["deployment"]["mapped_address"], "0x90401000")
             self.assertEqual(
                 [resource["id"] for resource in manifest["resources"]],
-                [1, 2, 3, 4, 5],
+                [1, 2, 3, 4, 5, 6, 7, 8, 9],
             )
             self.assertEqual(
                 [resource["name"] for resource in manifest["resources"]],
@@ -503,11 +551,12 @@ class ExtractProjectResourcesTests(unittest.TestCase):
                     "ui_img_wallpaper_indigo_mist_soft_dark_png",
                     "vinyl_original_144px",
                     "noto_sans_cjk_sc_12_4bpp",
+                    *(f"noto_sans_cjk_sc_{px}_4bpp" for px in (14, 16, 18, 20)),
                 ],
             )
             self.assertEqual(
                 [resource["version"] for resource in manifest["resources"]],
-                [1, 1, 1, 1, 2],
+                [1, 1, 1, 1, 2, 1, 1, 1, 1],
             )
 
     def test_project_package_is_deterministic_and_fits_the_resource_area(self) -> None:
@@ -526,8 +575,8 @@ class ExtractProjectResourcesTests(unittest.TestCase):
                 packages.append((output_directory / "resource_pack.bin").read_bytes())
 
         self.assertEqual(packages[0], packages[1])
-        # 资源区起点 0x00401000，上限 0x003FE000；v4 实际 PackSize 0x110000 远小于上限。
-        self.assertLessEqual(len(packages[0]), 0x003FE000)
+        self.assertGreater(len(packages[0]), 0x003FE000)
+        self.assertLessEqual(len(packages[0]), 0x007FE000)
 
 
 if __name__ == "__main__":

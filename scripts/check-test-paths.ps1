@@ -71,28 +71,49 @@ function Split-CompileCommand {
     return @{ Executable = $executable; Arguments = $arguments }
 }
 
+# 短根映射下 GCC 可能同时报告盘符路径和真实路径，两种拼写都应归到仓库。
+function Get-DependencyRepositoryRoot {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$RepositoryRoot)
+
+    $RepositoryRoot
+    if ([System.IO.Path]::GetFullPath($RepositoryRoot) -notmatch '^([A-Za-z]:)\\(.*)$') {
+        return
+    }
+    $drive = $Matches[1]
+    $subdirectory = $Matches[2]
+    foreach ($line in @(Invoke-ExternalCommand -CommandPath 'subst.exe' -CaptureOutput)) {
+        if (($line -match '^([A-Za-z]:)\\: => (.+)$') -and ($Matches[1] -eq $drive)) {
+            [System.IO.Path]::Combine($Matches[2], $subdirectory)
+            return
+        }
+    }
+}
+
 # 依赖路径 -> 仓库相对路径；构建目录下的生成物返回空字符串；两者之外的路径无法归属，直接失败。
 function Get-DependencyRelativePath {
     [CmdletBinding()]
     param(
-        [Parameter(Mandatory)][string]$RepositoryRoot,
+        [Parameter(Mandatory)][string[]]$RepositoryRoot,
         [Parameter(Mandatory)][string]$ExternalRoot,
         [Parameter(Mandatory)][string]$Path
     )
 
     $full = [System.IO.Path]::GetFullPath($Path).Replace('\', '/')
-    $repositoryPrefix = [System.IO.Path]::GetFullPath($RepositoryRoot).Replace('\', '/').TrimEnd('/') + '/'
     $externalPrefix = [System.IO.Path]::GetFullPath($ExternalRoot).Replace('\', '/').TrimEnd('/') + '/'
 
-    if ($full.StartsWith($repositoryPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
-        return $full.Substring($repositoryPrefix.Length)
+    foreach ($root in $RepositoryRoot) {
+        $repositoryPrefix = [System.IO.Path]::GetFullPath($root).Replace('\', '/').TrimEnd('/') + '/'
+        if ($full.StartsWith($repositoryPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+            return $full.Substring($repositoryPrefix.Length)
+        }
     }
 
     if ($full.StartsWith($externalPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
         return ''
     }
 
-    throw "依赖路径无法归属到仓库或构建目录：$Path（仓库 $RepositoryRoot）。"
+    throw "依赖路径无法归属到仓库或构建目录：$Path（仓库 $($RepositoryRoot -join '、')）。"
 }
 
 # 并行运行一批外部进程（每批最多 Throttle 个），返回 Key -> @{ ExitCode; StdOut; StdErr }。
@@ -234,6 +255,7 @@ function Get-HostModuleDependency {
         $dependency[$name] = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
     }
 
+    $repositoryRoots = @(Get-DependencyRepositoryRoot -RepositoryRoot $RepositoryRoot)
     foreach ($scanItem in $scanItems) {
         $result = $scanned[$scanItem.Key]
         if ($result.ExitCode -ne 0) {
@@ -247,7 +269,7 @@ function Get-HostModuleDependency {
 
         foreach ($path in $paths) {
             $rooted = if ([System.IO.Path]::IsPathRooted($path)) { $path } else { Join-Path $scanItem.Directory $path }
-            $relative = Get-DependencyRelativePath -RepositoryRoot $RepositoryRoot -ExternalRoot $BuildRoot -Path $rooted
+            $relative = Get-DependencyRelativePath -RepositoryRoot $repositoryRoots -ExternalRoot $BuildRoot -Path $rooted
             if ($relative -ne '') {
                 [void]$dependency[$scanItem.Module].Add($relative)
             }

@@ -23,7 +23,7 @@ typedef enum
     SERVICE_GUI_FONT_DECODE_FORMAT_ERROR,    /**< 输入被截断，或表长、偏移、字形头等相互矛盾。 */
     SERVICE_GUI_FONT_DECODE_UNSUPPORTED,     /**< 合法 bin 但超出本解码器范围：压缩位图、子像素、非常用 bpp 或 kern 格式。 */
     SERVICE_GUI_FONT_DECODE_CODEPOINT_RANGE, /**< cmap 的码点范围超出 Unicode，或列表项超出其范围。 */
-    SERVICE_GUI_FONT_DECODE_BITMAP_TOO_LARGE,/**< 位图总量不小于 1 MiB，LV_FONT_FMT_TXT_LARGE = 0 时无法索引。 */
+    SERVICE_GUI_FONT_DECODE_BITMAP_TOO_LARGE,/**< 位图总量不小于产品单套上限 2 MiB。 */
     SERVICE_GUI_FONT_DECODE_OUTPUT_TOO_SMALL /**< 输出区容量不足以容纳字形表、cmap、kern 与重排位图。 */
 } Service_GUI_FontDecodeStatusTypeDef;
 

@@ -135,6 +135,14 @@ SECTIONS
       . = ALIGN(4);
   } >FLASH2
 
+  /* 阅读应用随目录、记录与偏好扩展，将其代码和只读表分配至第二个片内 Bank。 */
+  .books_flash2 :
+  {
+      . = ALIGN(4);
+      *APP/apps/books/*.obj(.text .text.* .rodata .rodata.*)
+      . = ALIGN(4);
+  } >FLASH2
+
   /* 图片与字体的只读资源。在匹配到下面的.rodata之前先取走。 */
   .gui_assets :
   {
@@ -438,21 +446,21 @@ SECTIONS
   /*
    * GUI 字体解码区（字形描述、cmap、字距与重排位图）；唯一所有者 Service/gui 字体子模块。
    * NOLOAD，由 GUI Task 在 Service_GUI_Init() 中、曲名 Label 创建前写入；只经 CPU 读写，
-   * 不作 DMA 源或目标。容量 = 当前字体所需 636,240 B（Cortex-M7 32 位指针口径，估算）加 51,888 B 余量（比 Pack v3 扩 64 KiB）；
-   * 主机 64 位口径为 636,944 B，模拟器用同样大小也放得下。
+   * 不作 DMA 源或目标。LVGL 大字体模式下，当前字体在 Cortex-M7 需要 697,200 B（32 位指针口径），
+   * 留 56,464 B 余量；模拟器用同样容量。
    */
   .sdram_gui_font (NOLOAD) :
   {
     . = ALIGN(32);
     __gui_font_decode_start__ = .;
-    . += 0xA8000;
+    . += 0xB8000;
     __gui_font_decode_end__ = .;
     . = ALIGN(32);
   } >SDRAM
 
-  ASSERT((__gui_font_decode_end__ - __gui_font_decode_start__) == 0xA8000,
+  ASSERT((__gui_font_decode_end__ - __gui_font_decode_start__) == 0xB8000,
         "GUI font decode region size mismatch")
-  ASSERT((__gui_font_decode_end__ - __gui_font_decode_start__) >= 636240,
+  ASSERT((__gui_font_decode_end__ - __gui_font_decode_start__) >= 697200,
         "GUI font decode region smaller than the committed font needs")
 
   /*
@@ -470,6 +478,36 @@ SECTIONS
 
   ASSERT((__apps_sdram_end__ - __apps_sdram_start__) <= 0x800000,
         "Apps SDRAM section exceeds 8 MiB")
+
+  /* 阅读字体：启动时 Resource 按档复制并 Clean；GUI 任务只解码当前一档，CPU 独占。 */
+  .sdram_reader_resource (NOLOAD) :
+  {
+    . = ALIGN(32);
+    __external_resource_reader_14_start__ = .;
+    . += 0xC8000;
+    __external_resource_reader_14_end__ = .;
+    __external_resource_reader_16_start__ = .;
+    . += 0xF8000;
+    __external_resource_reader_16_end__ = .;
+    __external_resource_reader_18_start__ = .;
+    . += 0x130000;
+    __external_resource_reader_18_end__ = .;
+    __external_resource_reader_20_start__ = .;
+    . += 0x170000;
+    __external_resource_reader_20_end__ = .;
+  } >SDRAM
+
+  .sdram_gui_reader (NOLOAD) :
+  {
+    . = ALIGN(32);
+    __gui_reader_decode_start__ = .;
+    . += 0x180000;
+    __gui_reader_decode_end__ = .;
+  } >SDRAM
+  ASSERT((__external_resource_reader_20_end__ - __external_resource_reader_14_start__) == 0x460000,
+        "Reader font resource area size mismatch")
+  ASSERT((__gui_reader_decode_end__ - __gui_reader_decode_start__) >= 1516944,
+        "Reader font decode area too small")
 
   /* User_heap_stack section, used to check that there is enough RAM left */
   ._user_heap_stack (NOLOAD) :

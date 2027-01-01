@@ -316,6 +316,16 @@ static void test_create_task_key_is_distinct_from_the_other_registered_tasks(voi
     }
 }
 
+/** @brief 最长渲染和 LVGL 峰值同处一行，极大读数仍在消息正文容量内。 */
+static void test_gui_memory_and_time(void)
+{
+    char line[MONITOR_LOG_LINE_LENGTH];
+    monitor_gui_format(line, sizeof(line), 4800, 480000000, 165432);
+    assert(strcmp(line, "GUI max frame: 4800 cycles = 10.0 us @ 480 MHz lvgl_peak=165432 B") == 0);
+    monitor_gui_format(line, sizeof(line), UINT32_MAX, 1000000, UINT32_MAX);
+    assert(strcmp(line, "GUI max frame: 4294967295 cycles = 4294967295.0 us @ 1 MHz lvgl_peak=4294967295 B") == 0);
+}
+
 /**
  * @brief 运行全部用例。
  * @return 0 表示全部通过（失败由 assert 中止）。
@@ -329,6 +339,7 @@ int main(void)
     test_zero_total_delta_is_unavailable();
     test_small_buffer_is_truncated_visibly();
     test_baseline_store_is_bounded();
+    test_gui_memory_and_time();
     test_health_line_shows_totals_and_deltas();
     test_health_delta_survives_counter_wrap();
     test_health_worst_case_fits_service_log_text();

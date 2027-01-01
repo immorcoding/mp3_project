@@ -15,6 +15,7 @@
         'ui_cell'
         'foreground_task'
         'music_foreground'
+        'books'
         'volume'
         'background_task'
         'playback_service'
@@ -22,6 +23,7 @@
         'monitor_warn'
         'touch'
         'board_test_card'
+        'package_maker'
     )
 
     # 每条规则描述一个主机测试工程真正编译或覆盖的生产路径。
@@ -173,6 +175,19 @@
                 '^Components/resource_pack/'
                 '^Resources/fonts/'
                 '^Tests/gui_font/'
+                '^Middlewares/Third_Party/LVGL/'
+                '^Tools/gui_simulator/config/sim_lv_conf\.h$'
+                '^Tools/package_maker/'
+                '^Resources/imgs/'
+                '^Middlewares/Third_Party/FatFs/src/option/cc936\.c$'
+                '^Service/resource/'
+                '^Service/log/log_service(?:_config)?\.h$'
+                '^Service/service\.h$'
+                '^Components/log/log\.h$'
+                '^Platform/flash/platform_flash\.h$'
+                '^Platform/platform\.h$'
+                '^Adapters/cortex/cache/cortex_m7_dcache_adapter(?:_config)?\.h$'
+                '^Adapters/cortex/cycle_counter/cortex_m7_cycle_counter_adapter\.h$'
             )
         }
         @{
@@ -181,6 +196,10 @@
                 '^Components/resource_pack/'
                 '^Resources/fonts/'
                 '^Tests/resource_pack/'
+                # 新旧固件打开同一包，窗口大小来自板端布局。
+                '^Platform/flash/platform_flash\.h$'
+                '^Platform/platform\.h$'
+                '^Adapters/cortex/cache/cortex_m7_dcache_adapter_config\.h$'
             )
         }
         @{
@@ -262,6 +281,31 @@
                 '^Tests/stubs/freertos/'
                 '^Tests/stubs/lock_env/'
                 '^Tests/foreground_task/'
+            )
+        }
+        @{
+            Name = 'books'
+            PathPatterns = @(
+                '^APP/apps/books/'
+                '^Service/gui/gui_service\.h$'
+                '^Platform/platform\.h$'
+                '^Platform/lcd/platform_lcd\.h$'
+                '^Adapters/cortex/cache/cortex_m7_dcache_adapter_config\.h$'
+                '^APP/ui_cell/'
+                '^APP/tasks/(?:foreground/foreground|background/background)_task(?:_config)?\.h$'
+                '^APP/tasks/volume/volume_event\.h$'
+                '^Service/filesystem/filesystem_(?:directory|file|types)\.h$'
+                '^Service/filesystem/filesystem_text\.[ch]$'
+                '^Middlewares/Third_Party/FatFs/src/(?:ff\.h|integer\.h|option/cc936\.c)$'
+                '^FATFS/Target/ffconf\.h$'
+                '^Service/service\.h$'
+                '^Service/log/log_service(?:_config)?\.h$'
+                '^Adapters/cortex/cycle_counter/cortex_m7_cycle_counter_adapter\.h$'
+                '^Tests/stubs/freertos/'
+                '^Tests/stubs/lock_env/'
+                '^Tests/stubs/books_flash/'
+                '^Tools/board_test_card/card_books\.py$'
+                '^Tests/books/'
             )
         }
         @{
@@ -375,6 +419,16 @@
                 '^Tests/playback_service/fixtures/xing/'
             )
         }
+        @{
+            Name = 'package_maker'
+            Kind = 'Python'
+            TestDirectory = 'Tools/package_maker/tests'
+            PathPatterns = @(
+                '^Tools/package_maker/'
+                '^Resources/(fonts|imgs)/'
+                '^Middlewares/Third_Party/FatFs/src/option/cc936\.c$'
+            )
+        }
     )
 
     # 这些文件不会改变固件或验证器行为，可在 CHANGED 层不跑主机测试。
@@ -391,6 +445,15 @@
     # 命中后 CHANGED 额外运行 Tools/gui_simulator/run-scenarios.ps1（界面像素回归）；
     # 与主机模块测试的选择互不影响。
     GuiScenarioPathPatterns = @(
+        '^Tests/stubs/books_flash/'
+        '^APP/apps/books/'
+        '^APP/tasks/volume/volume_event\.h$'
+        '^APP/tasks/background/background_task\.h$'
+        '^Service/filesystem/filesystem_(?:directory|file)\.h$'
+        '^Service/filesystem/filesystem_text\.[ch]$'
+        '^Middlewares/Third_Party/FatFs/src/(?:ff\.h|integer\.h|option/cc936\.c)$'
+        '^FATFS/Target/ffconf\.h$'
+        '^cmake/host-fatfs-text\.cmake$'
         '^Service/gui/'
         '^Tools/gui_simulator/'
         '^Resources/imgs/'

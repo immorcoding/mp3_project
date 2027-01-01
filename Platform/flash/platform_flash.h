@@ -13,6 +13,12 @@
 
 #include "Platform/platform.h"
 
+/* ADR-0025：板端只读映射与逻辑盘装配共用的物理分区边界，地址从 NOR 起点计算。 */
+#define PLATFORM_FLASH_RESOURCE_OFFSET     0x00401000UL  /* 首自检扇区和两个 2 MiB 固件槽之后。 */
+#define PLATFORM_FLASH_FTL_BASE_ADDRESS    0x00BFF000UL  /* 资源区的排他终点。 */
+#define PLATFORM_FLASH_FTL_SIZE_BYTES      0x01400000UL  /* 20 MiB 物理卷，末端止于尾自检扇区之前。 */
+#define PLATFORM_FLASH_RESOURCE_SIZE_BYTES (PLATFORM_FLASH_FTL_BASE_ADDRESS - PLATFORM_FLASH_RESOURCE_OFFSET)
+
 /** @brief 当前 PCB W25Q256 返回的 JEDEC 三字节芯片标识。 */
 typedef struct
 {

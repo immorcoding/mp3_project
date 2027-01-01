@@ -34,6 +34,7 @@ static lv_obj_t *service_gui_view_main_create_box(lv_obj_t *parent, lv_coord_t w
  * @brief 创建状态栏用的 10 px Ink 文字。
  * @param[in] parent 父对象。
  * @param[in] text 文本。
+ * @return 已挂上系统和阅读配色的标签。
  */
 static lv_obj_t *service_gui_view_main_create_status_label(lv_obj_t *parent, const char *text)
 {
@@ -42,6 +43,7 @@ static lv_obj_t *service_gui_view_main_create_status_label(lv_obj_t *parent, con
     lv_obj_set_size(label, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
     lv_label_set_text(label, text);
     service_gui_theme_style_add(label, SERVICE_GUI_THEME_TEXT, SERVICE_GUI_THEME_INK, LV_PART_MAIN | LV_STATE_DEFAULT);
+    service_gui_theme_style_add(label, SERVICE_GUI_THEME_TEXT, SERVICE_GUI_THEME_PRINT, LV_STATE_USER_1);
     lv_obj_set_style_text_opa(label, LV_OPA_COVER, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_text_font(label, &lv_font_montserrat_10, LV_PART_MAIN | LV_STATE_DEFAULT);
     return label;
@@ -50,8 +52,9 @@ static lv_obj_t *service_gui_view_main_create_status_label(lv_obj_t *parent, con
 /**
  * @brief 创建顶部状态栏：时间、日期、电量。
  * @param[in] screen Main Screen。
+ * @param[out] status 原状态栏对象，阅读期间只切换颜色状态。
  */
-static void service_gui_view_main_create_status_bar(lv_obj_t *screen)
+static void service_gui_view_main_create_status_bar(lv_obj_t *screen, Service_GUI_ViewStatusTypeDef *status)
 {
     lv_obj_t *bar_container;
     lv_obj_t *box;
@@ -60,6 +63,9 @@ static void service_gui_view_main_create_status_bar(lv_obj_t *screen)
     lv_obj_t *label;
 
     bar_container = service_gui_view_main_create_box(screen, lv_pct(100), lv_pct(5));
+    status->bar = bar_container;
+    service_gui_theme_style_add(bar_container, SERVICE_GUI_THEME_BG, SERVICE_GUI_THEME_PAPER, LV_STATE_USER_1);
+    lv_obj_set_style_bg_opa(bar_container, LV_OPA_COVER, LV_STATE_USER_1);
     lv_obj_set_align(bar_container, LV_ALIGN_TOP_MID);
     lv_obj_set_flex_flow(bar_container, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(bar_container, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -67,11 +73,13 @@ static void service_gui_view_main_create_status_bar(lv_obj_t *screen)
     box = service_gui_view_main_create_box(bar_container, lv_pct(20), lv_pct(90));
     lv_obj_set_align(box, LV_ALIGN_CENTER);
     label = service_gui_view_main_create_status_label(box, "10:42");
+    status->time = label;
     lv_obj_set_align(label, LV_ALIGN_LEFT_MID);
 
     box = service_gui_view_main_create_box(bar_container, lv_pct(50), lv_pct(90));
     lv_obj_set_align(box, LV_ALIGN_CENTER);
     label = service_gui_view_main_create_status_label(box, "AUG 24");
+    status->date = label;
     lv_obj_set_align(label, LV_ALIGN_CENTER);
 
     box = service_gui_view_main_create_box(bar_container, lv_pct(20), lv_pct(90));
@@ -100,7 +108,12 @@ static void service_gui_view_main_create_status_bar(lv_obj_t *screen)
     service_gui_theme_style_add(battery, SERVICE_GUI_THEME_BG, SERVICE_GUI_THEME_ACCENT, LV_PART_INDICATOR | LV_STATE_DEFAULT);
     lv_obj_set_style_bg_opa(battery, LV_OPA_COVER, LV_PART_INDICATOR | LV_STATE_DEFAULT);
 
+    status->battery = battery;
+    service_gui_theme_style_add(battery, SERVICE_GUI_THEME_OUTLINE, SERVICE_GUI_THEME_PRINT, LV_STATE_USER_1);
+    service_gui_theme_style_add(battery, SERVICE_GUI_THEME_BG, SERVICE_GUI_THEME_LINK, LV_PART_INDICATOR | LV_STATE_USER_1);
+    lv_obj_set_style_bg_opa(battery, LV_OPA_20, LV_PART_INDICATOR | LV_STATE_USER_1);
     label = service_gui_view_main_create_status_label(battery_box, "84");
+    status->charge = label;
     lv_obj_set_align(label, LV_ALIGN_CENTER);
     lv_obj_clear_flag(label, LV_OBJ_FLAG_SCROLLABLE);
 }
@@ -157,7 +170,7 @@ void service_gui_view_main_create(Service_GUI_ViewTypeDef *view, const lv_img_ds
     lv_obj_set_style_bg_opa(screen, LV_OPA_TRANSP, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_bg_img_src(screen, wallpaper, LV_PART_MAIN | LV_STATE_DEFAULT);
 
-    service_gui_view_main_create_status_bar(screen);
+    service_gui_view_main_create_status_bar(screen, &view->main.status);
 
     /* 唯一的横向滚动视口：保留 Clickable 才能被指针命中；关闭惯性与弹性，吸附由 pager 决定。 */
     container = lv_obj_create(screen);
@@ -179,6 +192,7 @@ void service_gui_view_main_create(Service_GUI_ViewTypeDef *view, const lv_img_ds
     lv_obj_set_style_pad_ver(view->main.music_page, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
     service_gui_view_music_create(view, view->main.music_page);
     view->main.books_page = service_gui_view_main_create_page(container, lv_pct(200));
+    service_gui_view_books_create(view, view->main.books_page);
     view->main.settings_page = service_gui_view_main_create_page(container, lv_pct(0));
 
     dots = service_gui_view_main_create_box(screen, lv_pct(100), lv_pct(10));
@@ -194,4 +208,6 @@ void service_gui_view_main_create(Service_GUI_ViewTypeDef *view, const lv_img_ds
 
     view->main.screen = screen;
     view->main.page_container = container;
+    service_gui_view_reader_create(view);
+    service_gui_view_books_notices(view);
 }

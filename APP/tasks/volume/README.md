@@ -1,6 +1,6 @@
 # 卷任务与 Flash 启动任务
 
-卷任务（Volume Task）接管 SD 的热插拔和挂载：消抖、关闸、对账、卸载与挂载、发布卷事件。用户任何时候拔卡都马上停止，读取中拔卡不再被吞，换卡、轻触卡槽、快速拔插都停在正确状态。Flash 的启动（基准、挂载、无文件系统时格式化）放在一次性的 Flash 启动任务里，所以 `MountFlash`（实测 3.3 至 8.3 s）期间插拔卡照常响应。依据 [ADR-0024](../../../docs/adr/0024-file-interface-concurrency.md) 的“卷生命周期”一节和 [ADR-0023](../../../docs/adr/0023-task-split-and-app-contract.md)；规则 STOR-8、STOR-9、ARC-21；决定来源 [#195](https://github.com/immorcoding/mp3_project/issues/195)、[#189](https://github.com/immorcoding/mp3_project/issues/189)。
+卷任务（Volume Task）接管 SD 的热插拔和挂载：消抖、关闸、对账、卸载与挂载、发布卷事件。用户任何时候拔卡都马上停止，读取中拔卡不再被吞，换卡、轻触卡槽、快速拔插都停在正确状态。Flash 的启动（基准、挂载）放在一次性的 Flash 启动任务里，所以 `MountFlash`（实测 3.3 至 8.3 s）期间插拔卡照常响应。依据 [ADR-0024](../../../docs/adr/0024-file-interface-concurrency.md) 的“卷生命周期”一节和 [ADR-0023](../../../docs/adr/0023-task-split-and-app-contract.md)；规则 STOR-8、STOR-9、ARC-21；决定来源 [#195](https://github.com/immorcoding/mp3_project/issues/195)、[#189](https://github.com/immorcoding/mp3_project/issues/189)。
 
 卷任务只管“卷在不在”，不碰具体的文件读写，也不碰曲库、音频流、界面数据：这些是订阅者的事（目前是音频读取任务、前台任务和后台任务，见 [音频读取任务](../audio_reader/README.md)、[前台任务](../foreground/README.md)、[后台任务](../background/README.md)；Storage Task 随 #220 删除）。加应用时卷任务和卷事件都不改。
 
@@ -13,7 +13,7 @@
 | `volume_event.c/.h` | 卷事件：每卷一个状态字，订阅，发布（先更新再叫醒） | 是 |
 | `volume_reconcile.c/.h` | 纯 C：对账表（5 行加刷新失败）、路径名、静默时间的剩余计算 | 是 |
 | `sd/volume_sd.c/.h` | SD 部分：启动、边沿、关闸、静默、刷新与对账、卸载与挂载、发布、卷路径日志、假抖动钩子、卡检测回调（ISR） | 是（假 Filesystem Service） |
-| `flash/volume_flash.c/.h` | Flash 启动流程：初始化、可选基准、挂载、格式化、发卷就绪 | 是（假 Filesystem Service） |
+| `flash/volume_flash.c/.h` | Flash 启动流程：初始化、可选基准、挂载、成功才发卷就绪 | 是（假 Filesystem Service） |
 | `flash/volume_flash_task.c` | 一次性任务的静态创建、栈水位、自删 | 否（只含任务 API，上板核对） |
 | `benchmark/` | 从 `APP/tasks/storage/benchmark/` 搬来的三个基准，见 [benchmark/README.md](benchmark/README.md) | 其中文件基准在 `Tests/flash_ftl` |
 
@@ -44,7 +44,7 @@ APP 内部接口，按 #202 M 节授权（“卷状态函数”）；没有改 S
 
 **卷任务入口**（`volume_task()`）：先创建 Flash 启动任务（优先级 1，低于本任务，所以只是进入就绪；本任务一旦阻塞在 SD 初始化的 DMA 等待上，它就开始运行），**再**初始化 SD，不等 Flash。`volume_sd_start()`：`Service_Filesystem_StartSD()`（注册卡检测回调、初始化设备）→ 卡在就 `InitSD()` + `MountSD()` → **SD 基准（默认关闭）在发卷就绪之前跑**（别的任务还不会碰这个卷，独占条件成立）→ `volume_publish_ready(SD)`。无卡不发事件、序号保持 0；卡在但没就绪、挂载失败、卡上没有 FAT：不发事件，只记日志，SD 等下一次边沿再试。
 
-**Flash 启动任务**（`volume_flash_boot()`）：`InitFlash()` → 可选物理基准 → `MountFlash()`（持 Flash 卷锁 3.3 至 8.3 s）→ 成功则可选文件基准、发 Flash 卷就绪；`SERVICE_NO_FILESYSTEM` 时按 `VOLUME_FLASH_AUTO_FORMAT`（1）格式化并挂载；**其他失败（损坏、不兼容、忙、超时）不格式化**，保留可诊断状态；挂载或格式化失败**不发事件，只记日志**。结束后任务自己打一行栈水位再 `vTaskDelete(NULL)`。`FormatAndMountFlash` 只有这条启动路径用到；`RecoverAndMountFlash` 目前 APP 没有调用者；运行中的恢复这次不加。
+**Flash 启动任务**（`volume_flash_boot()`）：`InitFlash()` → 可选物理基准 → `MountFlash()`（持 Flash 卷锁 3.3 至 8.3 s）→ 成功则可选文件基准、发 Flash 卷就绪；任何挂载失败（含 `SERVICE_NO_FILESYSTEM`）**只记日志、不格式化、不发卷事件**。新基址没有有效头时原卷可能仍在旧位置。首次建卷见[显式离线初始化](../../../Tools/external_loader/README.md)。结束后任务自己打一行栈水位再 `vTaskDelete(NULL)`。`FormatAndMountFlash` 和 `RecoverAndMountFlash` 目前 APP 没有调用者；运行中的恢复这次不加。
 
 **Flash 启动任务和 SD 初始化的先后**：Flash 启动任务是被卷任务创建的、优先级更低（1，#220 起与后台任务同级，开机前约 8 s 和曲库扫描轮流用 CPU，见 [后台任务](../background/README.md)“和 Flash 启动任务的关系”），所以 SD 初始化（约 186 ms 的卡初始化加挂载）先占着 CPU 和 SD 卷锁，Flash 启动任务在卷任务第一次阻塞（等 DMA 完成信号量）时才开始 `InitFlash`。两者用两把不同的卷锁，互不等待：SD 在 Flash 的 3.3 至 8.3 s 里照常对账（R3.5）。
 
@@ -128,8 +128,8 @@ APP 内部接口，按 #202 M 节授权（“卷状态函数”）；没有改 S
 | `sd settle path=<路径> refresh=<ok\|fail> card=<pri> mount=<ok\|fail\|-> seq=<前>-><后> edges=<n> ref=<ms>ms end=<ms>ms gate=<open\|kept>` | I | 对账结果，见下 |
 | `sd boot path=<路径> card=<pri> mount=<ok\|fail\|-> seq=<前>-><后>` | I | 开机时的启动结果（路径只会是 `mount` 或 `idle`） |
 | `flash boot start` | I | Flash 启动任务开始；`MountFlash` 持锁窗口从这一行起 |
-| `flash ready path=<mount\|format> seq=<前>-><后> ms=<n>` | I | Flash 发了卷就绪，`ms` 是从开始到现在（含 `MountFlash`） |
-| `flash boot failed path=<init\|mount\|format> ms=<n>` | E | Flash 启动失败，不发事件 |
+| `flash ready path=mount seq=<前>-><后> ms=<n>` | I | Flash 发了卷就绪，`ms` 是从开始到现在（含 `MountFlash`） |
+| `flash boot failed path=<init\|mount> ms=<n>` | E | Flash 启动失败，不发事件 |
 | `Flash Boot Task: total=4096 B, min free=… B, peak=…%` | I | Flash 启动任务自删前自打的栈水位（与 Monitor 的栈行同格式） |
 
 `path` 取 `idle`、`gate_only`、`mount`、`unmount`、`remount`（含义见上表）。`card` 三位依次是 present、ready、reinit，成立写 `p`、`r`、`i`，不成立写 `-`（例：`pri` 是卡在、就绪、重新初始化过；`---` 是卡不在）。`seq=a->b` 是这次对账前后的卷序号，**`remount` 是 `a->a+2`**。`ref` 是 `RefreshSD` 花的时间（等在途调用退出，加可能的重新初始化约 186 ms）。**`end` 是从第一个边沿到闸重新打开的时间，即收尾时刻**（spike 参考 +34 至 35 ms：30 ms 静默加几毫秒）。`edges`、`ref`、`end` 超过 9999 都写 9999。`gate=kept` 表示这一轮没有开闸，之后会有下一条 `settle` 行。
@@ -222,7 +222,7 @@ Service Log 消息池当时 30 条（#218 加大到 45 块，最新核算见 [�
 - `volume_reconcile`：5 行表、刷新失败（卡在或不在）、路径名、静默时间含 tick 回绕。纯函数，没有单线程假设。
 - `volume_event`（每个用例一个进程，#215 新增 `published_edge`：边沿时刻随它所属的事件发布，叫醒的那一刻读得到，换卡两个事件共用同一个边沿，没有边沿读不到，tick 0 合法）：序号逐次加 1、两个卷互相独立、通知落在订阅者登记的槽和标志位上、**先更新再叫醒**（桩的通知钩子在叫醒那一刻读状态字）、换卡序号跳 2 且挂载位保持、晚登记靠比对序号不漏、订阅者上限、重复登记幂等。
 - `volume_sd`（默认、SD 基准、假抖动钩子三个配置各编一份）：启动（有卡、无卡、挂载失败、驱动未就绪、卡未就绪、启动失败都不发错事件），5 行表的每条路径的**调用顺序**（刷新 → 卸载 → 发消失 → 挂载 → 发就绪 → 开闸）与每一步调用那一刻的卷状态字，挂载失败不发卷就绪，抖动重新计时且闸只关一次，对账期间来的新边沿让闸保持关闭，穷举 384 种组合的“每次 `PauseSD` 都配 `ResumeSD`”，卷路径日志内容与 127 字符上限，ISR 回调只发通知，钩子默认关闭且打开时按节拍造边沿。
-- `volume_flash`：挂载成功才发卷就绪；无文件系统按 AUTO_FORMAT 格式化；格式化失败、其他挂载失败、初始化失败都不发事件，且其他失败不触发格式化；只动 Flash 的字。
+- `volume_flash`：挂载成功才发卷就绪；无文件系统、其他挂载失败、初始化失败都不发事件，均不格式化；只动 Flash 的字。
 - `sd_removal_chain`（`Tests/flash_ftl`）：真实的 `sd_diskio.c`、BSP、DMA 执行器、Service、FatFs、Platform、Component 与 `volume_sd`，硬件一侧用替身：读时拔卡（超时中止得 `no_media`，或 HAL 先给错误事件）返回 `NO_MEDIA`、对账恰好卸载一次、旧令牌失效、再插卡恰好挂载一次；中止停不住（`stuck`）保持 ERROR，轻触卡槽后卸载，拔插恢复；静默拔出又插回走 `remount`；假抖动不动卷和已打开的文件。
 
 **主机测试是单线程的，通过不等于并发没问题。** 不证明：真实的任务抢占与优先级继承、闸开时多个等待者按优先级怎样醒、订阅者与发布者的真实交错、卡检测 ISR 与中断优先级、边沿到对账的真实时延（R3.1 的收尾时刻）、Flash 启动任务与 SD 初始化真实重叠时的时序（R3.5）、两个新任务的栈余量（R3.6）、`MountFlash` 实际耗时、真实 Abort 与重新初始化。这些靠第 3 次上板（清单 3 的 R3.1 至 R3.6）。

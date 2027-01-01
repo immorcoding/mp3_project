@@ -31,3 +31,5 @@ ADR 说明“为什么选择此方案、哪些替代方案未采用、改变后�
 - [0022-fatfs-open-by-locator-patch.md](0022-fatfs-open-by-locator-patch.md)：给 FatFs `ff.c` 加一个按目录项位置打开的函数（ARC-2 唯一例外）；文件定位符归 Filesystem Service；patch 文件、FAST 检查与重打脚本守护，Vendor 改动由用户提交。
 - [0023-task-split-and-app-contract.md](0023-task-split-and-app-contract.md)：任务直接调用阻塞的文件接口（选项 C），不再有中央 Storage 主循环；任务分工、`ui_cell` 交接、后台作业单步函数、应用是一个目录加注册表一行。
 - [0024-file-interface-concurrency.md](0024-file-interface-concurrency.md)：每卷一把锁只在 Service 入口拿，`Files[]` 用窄表锁，迟到 DMA 用有上界的 Abort；消抖等闸、对账、卷事件是叫醒加卷序号。
+- [0025-resource-pack-and-ftl-resize.md](0025-resource-pack-and-ftl-resize.md)：保留固件双槽与首尾自检区，扩大资源区并缩小机内盘，明确旧卷迁移边界。
+- [0026-reader-font-lifetime.md](0026-reader-font-lifetime.md)：阅读字库按字号完整打包，启动时复制载荷，运行时按需解码，曲名字体独立常驻。

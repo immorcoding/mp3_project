@@ -59,4 +59,7 @@ Service_StatusTypeDef Service_Resource_GetDiagnostics(
     Service_ResourceDiagnosticsTypeDef *diagnostics);
 Service_StatusTypeDef Service_Resource_GetFont(Service_ResourceFontTypeDef *font);
 
+/** @brief 只读查询 14、16、18、20 px 正文载荷，曲名仍由 GetFont 提供。 */
+Service_StatusTypeDef Service_Resource_GetReaderFont(uint8_t pixels, Service_ResourceFontTypeDef *font);
+
 #endif /* RESOURCE_SERVICE_H */

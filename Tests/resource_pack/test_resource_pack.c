@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "Components/resource_pack/resource_pack.h"
+#include "Platform/flash/platform_flash.h"
 
 #define TEST_HEADER_SIZE  0x1000U
 #define TEST_PACKAGE_SIZE 0x3000U
@@ -282,10 +283,10 @@ static void test_rejects_overlapping_regions(void)
 #define TEST_FONT_XY_BITS         5U
 #define TEST_FONT_WH_BITS         4U
 #define TEST_FONT_HEADER_BYTES    3U
-#define TEST_FONT_MIB             0x100000U
+#define TEST_FONT_BITMAP_LIMIT    0x200000U
 #define TEST_FONT_RESOURCE_ID  5U
 
-static uint8_t test_font_bin[TEST_FONT_MIB + 0x2000U];
+static uint8_t test_font_bin[TEST_FONT_BITMAP_LIMIT + 0x2000U];
 
 /**
  * @brief 把低 count 位的 value 按 MSB 优先写入位流。
@@ -624,22 +625,21 @@ static void test_font_rejects_metadata_that_disagrees_with_bin(void)
 }
 
 /**
- * @brief 验证位图总量恰为 1 MiB 被拒绝、少 1 B 被接受；空盒子字形不计入总量。
+ * @brief 位图总量达到 2 MiB 拒绝，少 1 B 接受；整套 bin 的长度可以大于 2 MiB。
  */
 static void test_font_bitmap_total_limit(void)
 {
-    static const uint32_t over[] = {TEST_FONT_MIB / 2U, TEST_FONT_MIB / 2U, 3U};
-    static const uint32_t exact[] = {TEST_FONT_MIB / 2U, TEST_FONT_MIB / 2U};
-    static const uint32_t under[] = {TEST_FONT_MIB / 2U, TEST_FONT_MIB / 2U - 1U};
-    static const uint32_t blank_glyphs[] = {TEST_FONT_MIB - 1U, 0U, 0U, 0U};
+    static const uint32_t over[] = {TEST_FONT_BITMAP_LIMIT / 2U, TEST_FONT_BITMAP_LIMIT / 2U + 1U};
+    static const uint32_t exact[] = {TEST_FONT_BITMAP_LIMIT / 2U, TEST_FONT_BITMAP_LIMIT / 2U};
+    static const uint32_t under[] = {TEST_FONT_BITMAP_LIMIT / 2U, TEST_FONT_BITMAP_LIMIT / 2U - 1U, 0U};
     uint8_t metadata_bytes[TEST_FONT_METADATA_SIZE];
     ResourcePack_EntryTypeDef entry;
     ResourcePack_EntryViewTypeDef view;
     ResourcePack_FontMetadataTypeDef metadata;
     uint32_t bin_length;
 
-    bin_length = test_build_font_bin(over, 4U, 1U);
-    test_write_font_metadata(metadata_bytes, 4U);
+    bin_length = test_build_font_bin(over, 3U, 1U);
+    test_write_font_metadata(metadata_bytes, 3U);
     test_make_font_entry(metadata_bytes, bin_length, &entry, &view);
     assert(ResourcePack_DecodeFontMetadata(&entry, &view, &metadata) == RESOURCE_PACK_FORMAT_ERROR);
 
@@ -648,14 +648,10 @@ static void test_font_bitmap_total_limit(void)
     test_make_font_entry(metadata_bytes, bin_length, &entry, &view);
     assert(ResourcePack_DecodeFontMetadata(&entry, &view, &metadata) == RESOURCE_PACK_FORMAT_ERROR);
 
-    bin_length = test_build_font_bin(under, 3U, 1U);
-    test_write_font_metadata(metadata_bytes, 3U);
-    test_make_font_entry(metadata_bytes, bin_length, &entry, &view);
-    assert(ResourcePack_DecodeFontMetadata(&entry, &view, &metadata) == RESOURCE_PACK_OK);
-
     /* 空盒子字形（空格）的占位字节不计入位图总量。 */
-    bin_length = test_build_font_bin(blank_glyphs, 5U, 1U);
-    test_write_font_metadata(metadata_bytes, 5U);
+    bin_length = test_build_font_bin(under, 4U, 1U);
+    assert(bin_length > TEST_FONT_BITMAP_LIMIT);
+    test_write_font_metadata(metadata_bytes, 4U);
     test_make_font_entry(metadata_bytes, bin_length, &entry, &view);
     assert(ResourcePack_DecodeFontMetadata(&entry, &view, &metadata) == RESOURCE_PACK_OK);
 }
@@ -727,11 +723,40 @@ static void test_locates_committed_font_bin_sections(void)
 }
 
 /**
+ * @brief 同一旧包可继续读取，新布局从最小部署包到顶格都须被旧窗口拒绝，越界一字节双侧拒绝。
+ */
+static void test_layout_prevents_booting_old_firmware_with_deployed_package(void)
+{
+    static uint8_t image[0x007FE001U];
+    const uint32_t sizes[] = {TEST_PACKAGE_SIZE, 0x00400000U, 0x007FE000U, 0x007FE001U};
+    const uint32_t legacy_limit = 0x003FE000U;
+    ResourcePack_HandleTypeDef handle = {0};
+
+    test_build_valid_package();
+    memset(image, 0xFF, sizeof(image));
+    memcpy(image, test_package, sizeof(test_package));
+    /* 头未写完时即便 PackSize 看似旧包，CRC 也不能通过。 */
+    memset(image + TEST_HEADER_SIZE - 4U, 0xFF, 4U);
+    assert(ResourcePack_Open(image, legacy_limit, &handle) != RESOURCE_PACK_OK);
+    assert(ResourcePack_Open(image, PLATFORM_FLASH_RESOURCE_SIZE_BYTES, &handle) != RESOURCE_PACK_OK);
+    for (uint32_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); ++i)
+    {
+        test_write_u32(image + 12U, sizes[i]);
+        test_write_u32(image + TEST_HEADER_SIZE - 4U, test_crc32(image, TEST_HEADER_SIZE - 4U));
+        assert(ResourcePack_Open(image, PLATFORM_FLASH_RESOURCE_SIZE_BYTES, &handle) ==
+               (i == 3U ? RESOURCE_PACK_FORMAT_ERROR : RESOURCE_PACK_OK));
+        assert(ResourcePack_Open(image, legacy_limit, &handle) ==
+               (i == 0U ? RESOURCE_PACK_OK : RESOURCE_PACK_FORMAT_ERROR));
+    }
+}
+
+/**
  * @brief 运行全部 RPKC1 主机行为测试。
  * @return 成功时返回 0。
  */
 int main(void)
 {
+    test_layout_prevents_booting_old_firmware_with_deployed_package();
     test_open_find_and_decode_binary();
     test_open_and_decode_image();
     test_open_and_decode_font();

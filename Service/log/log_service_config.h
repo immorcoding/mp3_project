@@ -7,6 +7,6 @@
 #define LOG_SERVICE_CONFIG_H
 
 /* log_service.h */
-#define LOG_SERVICE_QUEUE_LENGTH  45U  /* free/ready 队列深度，亦为静态消息块个数。0.10.0 前台一次切（#218）从 30 加到 45：最坏同时到达 34 行（保守口径）仍留 11 块，Flash 压力钩子构建 37 行仍留 8 块，核算见 APP/tasks/monitor/README.md 与 Service/log/README.md。 */
+#define LOG_SERVICE_QUEUE_LENGTH  56U  /* 两个指针队列与消息池共用深度。换卡等原预算 34 行，Books 11 行，压力诊断 3 行，余 8 块。 */
 
 #endif /* LOG_SERVICE_CONFIG_H */

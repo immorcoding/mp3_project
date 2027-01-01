@@ -2,8 +2,8 @@
 param(
     [string]$HostCompiler,
 
-    [ValidateSet('external_loader', 'flash_ftl', 'filesystem_locator', 'gui_task', 'music_gui', 'gui_theme', 'gui_canvas', 'gui_font', 'w25qxx', 'resource_pack', 'audio_reader', 'music_catalog', 'ui_cell', 'foreground_task', 'music_foreground', 'volume', 'background_task', 'playback_service', 'playback_task', 'monitor_warn', 'touch', 'board_test_card')]
-    [string[]]$Module = @('external_loader', 'flash_ftl', 'filesystem_locator', 'gui_task', 'music_gui', 'gui_theme', 'gui_canvas', 'gui_font', 'w25qxx', 'resource_pack', 'audio_reader', 'music_catalog', 'ui_cell', 'foreground_task', 'music_foreground', 'volume', 'background_task', 'playback_service', 'playback_task', 'monitor_warn', 'touch', 'board_test_card'),
+    [ValidateSet('external_loader', 'flash_ftl', 'filesystem_locator', 'gui_task', 'music_gui', 'gui_theme', 'gui_canvas', 'gui_font', 'w25qxx', 'resource_pack', 'audio_reader', 'music_catalog', 'ui_cell', 'foreground_task', 'music_foreground', 'books', 'volume', 'background_task', 'playback_service', 'playback_task', 'monitor_warn', 'touch', 'board_test_card', 'package_maker')]
+    [string[]]$Module = @('external_loader', 'flash_ftl', 'filesystem_locator', 'gui_task', 'music_gui', 'gui_theme', 'gui_canvas', 'gui_font', 'w25qxx', 'resource_pack', 'audio_reader', 'music_catalog', 'ui_cell', 'foreground_task', 'music_foreground', 'books', 'volume', 'background_task', 'playback_service', 'playback_task', 'monitor_warn', 'touch', 'board_test_card', 'package_maker'),
 
     # 跳过慢用例（规则里声明 HasSlowTests 的模块，目前是样本卡的整文件确定性用例）：CHANGED 用，FULL 不带此开关、全跑。
     [switch]$SkipSlow
@@ -130,15 +130,17 @@ function Invoke-PythonHostModule {
         $env:PYTHONUTF8 = '1'
         if ($SkipSlow) { $env:MP3_SKIP_SLOW_TESTS = '1' } else { Remove-Item -Path Env:MP3_SKIP_SLOW_TESTS -ErrorAction SilentlyContinue }
 
-        $previous = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
-        try {
-            & $python -c 'import lameenc' 2>&1 | Out-Null
-            $haveLameenc = ($LASTEXITCODE -eq 0)
-        }
-        finally { $ErrorActionPreference = $previous }
-        if (-not $haveLameenc) {
-            Write-NativeUtf8Line -Text "${ModuleName}：未安装 lameenc（pip install lameenc），整文件编码用例将被跳过，只跑不依赖它的合同用例。"
+        if ($ModuleName -eq 'board_test_card') {
+            $previous = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+                & $python -c 'import lameenc' 2>&1 | Out-Null
+                $haveLameenc = ($LASTEXITCODE -eq 0)
+            }
+            finally { $ErrorActionPreference = $previous }
+            if (-not $haveLameenc) {
+                Write-NativeUtf8Line -Text "${ModuleName}：未安装 lameenc（pip install lameenc），整文件编码用例将被跳过，只跑不依赖它的合同用例。"
+            }
         }
         if ($SkipSlow) {
             Write-NativeUtf8Line -Text "${ModuleName}：-SkipSlow，慢用例被跳过（FULL 全跑）。"
@@ -146,7 +148,7 @@ function Invoke-PythonHostModule {
 
         # -I：隔离模式，不读 PYTHONPATH 与当前目录；discover 自己把起始目录放进 sys.path。
         Invoke-ExternalCommand -CommandPath $python -Arguments @(
-            '-I', '-m', 'unittest', 'discover', '-v', '-s', $moduleDirectory, '-p', 'test_*.py')
+            '-I', '-B', '-X', 'utf8', '-m', 'unittest', 'discover', '-v', '-s', $moduleDirectory, '-p', 'test_*.py')
     }
     finally {
         foreach ($name in $saved.Keys) {

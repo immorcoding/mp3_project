@@ -13,7 +13,8 @@
 #ifndef GUI_SERVICE_VIEW_H
 #define GUI_SERVICE_VIEW_H
 
-#include "Service/service.h"
+#include "Service/gui/gui_service.h"
+#include "Service/gui/gui_service_config.h"
 #include "lvgl.h"
 
 /** @brief Boot Screen 句柄；Boot 切走后被删除，句柄回到 NULL。 */
@@ -23,10 +24,21 @@ typedef struct
     lv_obj_t *orbit_ring;  /**< 启动环 Arc。 */
 } Service_GUI_ViewBootTypeDef;
 
+/** @brief 共用状态栏；USER_1 使用阅读纸色，离开时恢复系统主题。 */
+typedef struct
+{
+    lv_obj_t *bar;
+    lv_obj_t *time;
+    lv_obj_t *date;
+    lv_obj_t *battery;
+    lv_obj_t *charge;
+} Service_GUI_ViewStatusTypeDef;
+
 /** @brief Main Screen 外壳句柄。 */
 typedef struct
 {
     lv_obj_t *screen;          /**< Main Screen 根对象。 */
+    Service_GUI_ViewStatusTypeDef status;
     lv_obj_t *page_container;  /**< 横向循环分页视口。 */
     lv_obj_t *settings_page;   /**< 设置页，初始位于左槽。 */
     lv_obj_t *music_page;      /**< 音乐页，初始位于中槽。 */
@@ -52,6 +64,58 @@ typedef struct
     lv_obj_t *next_button;        /**< 下一首。 */
 } Service_GUI_ViewMusicTypeDef;
 
+/** @brief 书架固定标题与纵向滚动区，控件按架内零基下标复用。 */
+typedef struct
+{
+    lv_obj_t *summary;
+    lv_obj_t *message;
+    lv_obj_t *grid;
+    lv_obj_t *card;          /**< 与网格第一本共用同一个选择下标。 */
+    lv_obj_t *mini;
+    lv_obj_t *mini_title;
+    lv_obj_t *card_title;
+    lv_obj_t *chapter;
+    lv_obj_t *percent;
+    lv_obj_t *progress;
+    lv_obj_t *save_tip[2];    /**< 同步显示在书架和阅读层的非阻塞提示。 */
+    lv_obj_t *name_tip;       /**< 长按时临时显示全名，独立于滚动内容。 */
+    lv_obj_t *cover[SERVICE_GUI_BOOKS_MAX];
+    lv_obj_t *title[SERVICE_GUI_BOOKS_MAX];
+    lv_obj_t *caption[SERVICE_GUI_BOOKS_MAX];
+} Service_GUI_ViewBooksTypeDef;
+
+/** @brief Main 内的阅读层，覆盖内容页与圆点，不遮挡状态栏。 */
+typedef struct
+{
+    lv_obj_t *surface;
+    lv_obj_t *body;
+    lv_obj_t *heading;
+    lv_obj_t *notice;
+    lv_obj_t *navigation;
+    lv_obj_t *back;
+    lv_obj_t *menu;
+    lv_obj_t *book_title;
+    lv_obj_t *chapters;
+    lv_obj_t *percent;
+    lv_obj_t *directory;
+    lv_obj_t *return_reader;
+    lv_obj_t *total;
+    lv_obj_t *list;
+    lv_obj_t *items[SERVICE_GUI_READER_LIST_ROWS + 1];
+    lv_obj_t *thumb;
+    lv_obj_t *empty;
+    lv_obj_t *previous[2];   /**< 下标零是阅读菜单，一是目录。 */
+    lv_obj_t *next[2];
+    lv_obj_t *chapter[2];
+    lv_obj_t *progress[2];
+    lv_obj_t *slider[2];
+    lv_obj_t *font;
+    lv_obj_t *night;
+    lv_obj_t *picker;
+    lv_obj_t *sizes[SERVICE_GUI_READER_SIZE_COUNT];
+    lv_obj_t *done;
+} Service_GUI_ViewReaderTypeDef;
+
 /** @brief 全部 Screen 的句柄集合。 */
 typedef struct
 {
@@ -60,6 +124,8 @@ typedef struct
     lv_obj_t *lock;                      /**< 锁屏 Screen。 */
     Service_GUI_ViewMainTypeDef main;
     Service_GUI_ViewMusicTypeDef music;
+    Service_GUI_ViewBooksTypeDef books;
+    Service_GUI_ViewReaderTypeDef reader;
 } Service_GUI_ViewTypeDef;
 
 Service_StatusTypeDef service_gui_view_create(void);

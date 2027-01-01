@@ -4,15 +4,19 @@
 
 它不实现 ST7789 命令、SPI DMA、FT6X36 寄存器协议、FMC/SDRAM 初始化，也不创建 FreeRTOS Task；这些职责分别属于 Platform、下层 Component/Adapter 和 APP。
 
-**内容页按应用分区（ARC-23、ADR-0023，目标）：** Service/gui 的内容页（`main/` 下的 Screen 内容与 `view/` 的手写 view）按应用分区，每个应用一块，不算共用层；共用的是 `canvas/`、`font/`、`theme/`、`boot/` 与输入、休眠。现状是还没有搬动：音乐的 LVGL 部分仍在 `main/` 的按控件分的子目录（`background`、`pager`、`queue`、`title`、`transport`、`vinyl`）里，没有 `main/<app>/` 目录；加第二个应用时再按应用分区，APP 一侧的分区见 [应用接入约定](../../APP/apps/README.md)。
+**内容页按应用分区（ARC-23、ADR-0023，目标）：** Service/gui 的内容页（`main/` 下的 Screen 内容与 `view/` 的手写 view）按应用分区，每个应用一块，不算共用层；共用的是 `canvas/`、`font/`、`theme/`、`boot/` 与输入、休眠。[Books](main/books/README.md) 使用独立分区。音乐的 LVGL 部分仍在 `main/` 的按控件分的子目录（`background`、`pager`、`queue`、`title`、`transport`、`vinyl`）里。APP 一侧的分区见 [应用接入约定](../../APP/apps/README.md)。
 
 ## 公开 Interface
+
+- `Service_GUI_GetHeapPeak()` 允许 Monitor 读取最近公布的 LVGL 堆峰值字节数，首次采样前为零。GUI 线程每五秒在 `Service_GUI_Process()` 内取库报告的历史分配峰值及当次总量减空闲量，保留较大值和历次最大值。仅覆盖 LVGL 自身 256 KiB 堆，重分配等短时变化可能漏采，不含静态 SDRAM 和 RTOS 堆。
+
+[书架](main/books/README.md) 的 `Service_GUI_BooksVisible` 仅告知 Books 是否可见，`Service_GUI_BooksApply` 更新整架，`Service_GUI_ReaderMeasure` 按请求选择字号并返回实际字号和排版度量，`Service_GUI_ReaderNight` 切换独立的阅读配色，`Service_GUI_ReaderApply` 显示或关闭阅读层，均只由完成初始化的 GUI 任务调用。
 
 - `Service_GUI_Init(notify_index)`：仅由 GUI Task 调用一次。`notify_index` 是本任务 `GUI_NotifyIndexTypeDef` 给出的 LCD DMA 完成槽。初始化 LVGL，注册 v8 显示驱动与 Pointer 输入驱动，绑定 LCD DMA 最终回调；以 STARTUP 外观初始化共享颜色 style，由 `view/` 创建全部 Screen 并加载 Boot，再应用 Screen 外观、准备 Main 与 Boot。
 - `Service_GUI_ThemeApply(id)`：仅由同一 GUI Task 在 `Init()` 成功后调用，之前返回 `SERVICE_NOT_READY`；启动序列未结束（Boot 仍存在）时返回 `SERVICE_BUSY`，因为 Boot 可能正显示共享 Canvas 工作帧。首次生成毛玻璃失败时回滚到原外观。切换 Default/Solid 调色板，刷新共享颜色 style 与 BootReveal/Lock/Main 的壁纸或 Ground，再设置 Music Tab 毛玻璃或薄层；首次切到 Default 时按需生成长期模糊壁纸。
 - `uint32_t Service_GUI_Process()`：仅在同一 GUI Task 上下文周期调用。按 FreeRTOS Tick 推进 LVGL 时间，并调用 `lv_timer_handler()` 处理刷新、动画和输入。返回值是调用者本圈结束后该睡的毫秒数（GUI-28），恒为 1 至 `SERVICE_GUI_SLEEP_MAX_MS`（16，等于 `LV_DISP_DEF_REFR_PERIOD`，`gui_service.c` 用 `_Static_assert` 守住）：`lv_timer_handler()` 的返回值减去本圈实际耗时（FreeRTOS Tick），再夹上下限。不能直接按 handler 的返回值睡：`lv_tick` 只在每圈开头推进，handler 运行期间时间不动，返回值接近一整个周期，直接睡会把渲染耗时叠到帧间隔上。输入槽里有尚未取走的命令时只给下限 `SERVICE_GUI_SLEEP_MIN_MS`（1），让下一圈马上 `ConsumeInput`；没有定时器待命（`LV_NO_TIMER_READY`）、handler 已到期或本圈耗时超过返回值，分别落在上限、下限、下限。本函数自己不睡眠，由 GUI Task 在其测量段之外 `vTaskDelay`；忽略返回值（GUI 模拟器每圈固定推进 5 ms）只是不让出 CPU，LVGL 行为不变。新结果到达不提前唤醒 GUI。下限 1 ms 只睡到下一个 Tick，实际 0 至 1 ms。
 - `Service_GUI_QueueApply(titles, artists, length, window_index, current_index)`：仅由同一 GUI Task 调用。把一窗曲名与歌手填进 Queue 可见行：第 i 行曲名 Label 显示 `titles[i]`，歌手 Label 显示 `artists[i]`；`artists` 与 `titles` 平行，`NULL` 表示全部行歌手为空，单项可为 `""`（GUI-25：不替换成 `--`，不解析路径）。`length` 为 0 时全部 Hidden，`titles`/`artists` 可为 NULL。`window_index` 是本窗在播放列表上的起点，用于已有行转 head。`current_index` 是正在播放的播放列表下标；无当前曲时为 `SERVICE_GUI_QUEUE_NO_CURRENT`。不包含 APP 的任何头（`music_cells.h`、`ui_cell.h` 等）。Label 会拷贝文本。
-- `Service_GUI_ConsumeInput(input)`：仅由同一 GUI Task 调用。取走上一圈 `Process()` 记下的一次点击。无点击时 `command` 为 `SERVICE_GUI_INPUT_NONE` 且返回 `SERVICE_OK`，不用 `SERVICE_NOT_READY` 表示空闲。`MUSIC_QUEUE_SELECT` 时 `param` 为播放列表下标；进度条手势 `MUSIC_SEEK_PRESS` / `MUSIC_SEEK_DRAG` / `MUSIC_SEEK_RELEASE` 时为 0..`SERVICE_GUI_SEEK_SCALE`（1000）千分比，`MUSIC_SEEK_CANCEL`（触摸丢失）时为 0。输入是单槽，后一次覆盖未取走的一次，唯一的合并是：未取走的 `SEEK_PRESS` 遇到 `SEEK_DRAG` 时保留按下、比例取拖动的值（LVGL 同一次读触摸先发 PRESSED 再发 PRESSING）。不包含 APP 的任何头（`music_cells.h`、`ui_cell.h` 等）。
+- `Service_GUI_ConsumeInput(input)`：仅由同一 GUI Task 调用。取走上一圈 `Process()` 记下的一次点击。无点击时 `command` 为 `SERVICE_GUI_INPUT_NONE` 且返回 `SERVICE_OK`，不用 `SERVICE_NOT_READY` 表示空闲。`BOOK_SELECT` 时 `param` 为书架下标，`BOOK_BACK` 返回书架，`MUSIC_QUEUE_SELECT` 时 `param` 为播放列表下标；进度条手势 `MUSIC_SEEK_PRESS` / `MUSIC_SEEK_DRAG` / `MUSIC_SEEK_RELEASE` 时为 0..`SERVICE_GUI_SEEK_SCALE`（1000）千分比，`MUSIC_SEEK_CANCEL`（触摸丢失）时为 0。输入是单槽，后一次覆盖未取走的一次，唯一的合并是：未取走的 `SEEK_PRESS` 遇到 `SEEK_DRAG` 时保留按下、比例取拖动的值（LVGL 同一次读触摸先发 PRESSED 再发 PRESSING）。不包含 APP 的任何头（`music_cells.h`、`ui_cell.h` 等）。
 - `Service_GUI_TransportApply(playing)`：仅由同一 GUI Task 调用。把 `MusicPlayPauseIcon` 换成 `LV_SYMBOL_PAUSE` 或 `LV_SYMBOL_PLAY`。
 - `Service_GUI_ProgressApply(percent)`：仅由同一 GUI Task 调用。把 `MusicPlayingSlider` 设为 0..100 百分比（进度条内部量程为千分比，乘 10）；Slider 处于 `PRESSED` 时不覆盖当前拖动。不解码、不发跳转命令。
 - `Service_GUI_SeekEnable(enabled)`：仅由同一 GUI Task 调用。为假时进度条不响应按压：按下当圈吞掉这次按压（`lv_indev_wait_release`，进度条离开 `PRESSED`），不跟手、不 post 手势事件、父对象不滚动，外观不变（不置灰，GUI-19）；若此刻正在拖动，按 `SeekCancel` 结束。Init 后为假，由调用方按播放快照打开（GUI-10：总时长未知含停止态时不响应）。
@@ -34,7 +38,7 @@
 
 - LVGL v8.3.11 的公开入口 `lvgl.h`；
 - `Components/resource_pack` 的公开头（仅 `font/` 用，取 `ResourcePack_LocateFontBin()` 的分段定位与位图上限）；
-- `Service/resource` 的 `Service_Resource_GetFont()`、`Service/log` 的 `Service_Log_Post()` 与 Cortex-M7 周期计数器 Adapter（`font/` 用：查询字体载荷、记启动 INFO/WARN、只读测量解码耗时；`Service_Log_Post()` 另由 `gui_service.c` 记触摸故障）；
+- `Service/resource` 的 `Service_Resource_GetFont()` 与 `Service_Resource_GetReaderFont()`、`Service/log` 的 `Service_Log_Post()` 与 Cortex-M7 周期计数器 Adapter（`font/` 用：查询字体载荷、记启动 INFO/WARN、只读测量解码耗时；`Service_Log_Post()` 另由 `gui_service.c` 记触摸故障）；
 - `Platform/lcd`、`Platform/touch` 的公开 Interface；
 - FreeRTOS 的任务通知和 Tick Interface。
 
@@ -44,7 +48,7 @@
 
 两块完整 RGB565 绘制缓冲由本 Module 静态持有，并通过 `.sdram_framebuffer` 放入外部 SDRAM。缓冲首地址按 `PLATFORM_DCACHE_LINE_SIZE` 对齐；SPI DMA 发起前的 D-Cache Clean 仍由下层 LCD Adapter 负责。
 
-曲名字体的解码区 `.sdram_gui_font`（0xA8000 B）归 `font/` 独占，`Service_GUI_Init()` 在创建 Screen 前写入；只经 CPU 读写，不作 DMA 源或目标。启动顺序、MPU、Cache 与容量的 HWD-2 审查见 [font/README.md](font/README.md)。
+曲名字体的解码区 `.sdram_gui_font`（0xB8000 B）归 `font/` 独占，`Service_GUI_Init()` 在创建 Screen 前写入；只经 CPU 读写，不作 DMA 源或目标。启动顺序、MPU、Cache 与容量的 HWD-2 审查见 [font/README.md](font/README.md)。
 
 ```text
 GUI Task
@@ -89,7 +93,7 @@ Service_GUI_Process()
 
 ## 私有 Modules 与配置
 
-对外仍只有 `Service_GUI_Init()`、`Service_GUI_Process()`、`Service_GUI_QueueScrollLead()`、`Service_GUI_ConsumeInput()`、`Service_GUI_TransportApply()`、`Service_GUI_ProgressApply()`、`Service_GUI_SeekEnable()`、`Service_GUI_SeekCancel()`、`Service_GUI_TimeApply()`、`Service_GUI_StatusApply()`、`Service_GUI_SkipNoticeApply()`、`Service_GUI_StatusFlash()`、`Service_GUI_TitleApply()`、`Service_GUI_VinylApply()`、`Service_GUI_QueueApply()` 与 `Service_GUI_ThemeApply()`；
+对外提供 `Service_GUI_GetHeapPeak()`、`Service_GUI_Init()`、`Service_GUI_Process()`、`Service_GUI_QueueScrollLead()`、`Service_GUI_ConsumeInput()`、`Service_GUI_TransportApply()`、`Service_GUI_ProgressApply()`、`Service_GUI_SeekEnable()`、`Service_GUI_SeekCancel()`、`Service_GUI_TimeApply()`、`Service_GUI_StatusApply()`、`Service_GUI_SkipNoticeApply()`、`Service_GUI_StatusFlash()`、`Service_GUI_TitleApply()`、`Service_GUI_VinylApply()`、`Service_GUI_QueueApply()` 与 `Service_GUI_ThemeApply()`；
 以下是 `Service/gui` 内部的实现拆分，不得被 APP 或其他 Service 直接包含或调用。
 
 ```text
@@ -152,7 +156,7 @@ Service/gui/
   Now Playing 假唱盘独立缓冲。模糊接收调用方给定的图片和半径；假唱盘由 compositor 写入纯色圆。
   隐藏 Canvas 对象挂在 display top layer，不随 Boot Screen 销毁。`gui_service_canvas_compositor.c`
   提供裁剪、毛玻璃区域合成和纯色圆合成；Canvas 不把图片绑到界面对象。
-- `font/gui_service_font_decoder.c`：把资源包 FONT 条目里的 `lv_font_conv` bin 解码成 LVGL `fmt_txt` 字体，只读输入 bin，把字形描述、cmap、字距和重排后的位图写进调用者给定的输出区（先 Measure 取大小，再 Build）；不使用 LVGL 堆。`font/gui_service_font.c` 在 `Service_GUI_Init()` 中（创建 Screen 前）查询 `Service_Resource_GetFont()` 并调用它，结果写进 `.sdram_gui_font`；成功记 INFO（字形数、解码耗时），不可用或失败记 WARN 并让曲名 Label 回退 Montserrat 12，其他 Label 不变。详见 [font/README.md](font/README.md)。
+- `font/gui_service_font_decoder.c`：把资源包 FONT 条目里的 `lv_font_conv` bin 解码成 LVGL `fmt_txt` 字体，只读输入 bin，把字形描述、cmap、字距和重排后的位图写进调用者给定的输出区（Build 先校验并核对容量，再写入）；不使用 LVGL 堆。`font/gui_service_font.c` 在 `Service_GUI_Init()` 中（创建 Screen 前）查询 `Service_Resource_GetFont()` 并调用它，结果写进 `.sdram_gui_font`；成功记 INFO（字形数、解码耗时），不可用或失败记 WARN 并让曲名 Label 回退 Montserrat 12，其他 Label 不变。正文另用单档解码区，按需选择 14、16、18、20 px 并同步换绑。详见 [font/README.md](font/README.md)。
 - `main/gui_service_main.c`：Main Screen 的私有编排入口。它先调用 Pager Module 解析布局、
   定位 MusicPage 至中间物理槽位并绑定循环分页，再让 Queue 打开 QueueTab 滚动，再绑定 Transport
   三键与进度条，再绑假唱盘第一帧，最后调用 Background Module。`service_gui_main_apply_theme()`

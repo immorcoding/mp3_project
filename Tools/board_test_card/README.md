@@ -10,6 +10,10 @@ python Tools/board_test_card/make_card.py <输出目录> --copy-to I:\Music --se
 
 不带 `--set` 时列出全部样本表和子集清单，复制默认用 `all`；带 `--set X` 时只打印该子集的样本表和复制顺序（不再打印其他子集的表与清单），生成的文件仍是全套；例外是 `--set seek` 与 `--set host-fixtures`，它们只生成各自的文件。报告格式由 `python Tools/board_test_card/test_make_card_report.py` 检查（不需要 `lameenc`）。
 
+### Books 阅读样本
+
+在本地运行 `python Tools/board_test_card/card_books.py <新目录> --count 30`。不用编码器，目录已存在会拒绝写入。0、1、30、31 本均有独立清单，生成物不进 Git。见[三版集中板测步骤和停点](books-acceptance.md)。
+
 ### 测试
 
 `Tools/board_test_card/test_*.py` 是主机模块 `board_test_card`（`scripts/rules/verification.psd1`，`Kind = 'Python'`），由 `./scripts/test-host.ps1 -Module board_test_card` 运行（需要 `python` 在 PATH 中）：

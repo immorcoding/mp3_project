@@ -1,15 +1,19 @@
 # 存储介质事实
 
-STOR-2/3/10 的硬件来源材料。分区决定见 [ADR-0009](../../adr/0009-w25q256-firmware-slots-and-diagnostic-reservation.md)，Cache依据见 [ADR-0006](../../adr/0006-cache-range-ownership.md)，设备接口见 [W25Qxx README](../../../Components/w25qxx/README.md) 与 [SD README](../../../Components/sd/README.md)。
+STOR-2/3/10 的硬件来源材料。分区决定见 [ADR-0025](../../adr/0025-resource-pack-and-ftl-resize.md) 和 [ADR-0009](../../adr/0009-w25q256-firmware-slots-and-diagnostic-reservation.md)，Cache依据见 [ADR-0006](../../adr/0006-cache-range-ownership.md)，设备接口见 [W25Qxx README](../../../Components/w25qxx/README.md) 与 [SD README](../../../Components/sd/README.md)。
 
 | W25Q256物理范围，含端点 | 保留用途 |
 | --- | --- |
 | 0x00000000–0x00000FFF | 首自检区 |
 | 0x00001000–0x00200FFF | rollback固件槽 |
 | 0x00201000–0x00400FFF | candidate固件槽 |
-| 0x00401000–FTL基址前一字节 | 原始连续Resource Pack |
-| FTL基址–0x01FFEFFF | FTL物理分区；基址=0x01FFF000−配置容量，默认24 MiB时为0x007FF000 |
+| 0x00401000–0x00BFEFFF | 原始连续 Resource Pack，0x007FE000 B |
+| 0x00BFF000–0x01FFEFFF | FTL 物理分区，20 MiB |
 | 0x01FFF000–0x01FFFFFF | 尾自检区 |
+
+所有区间在 4 KiB 边界首尾相接。按 [FTL v1](storage-format.md)，20 MiB 为 5,120 个擦除块，扣双头后 5,118 块，预留向上取整的 10% 即 512 块。4,606 组 × 7 扇区 × 512 B = 16,507,904 B（32,242 扇区）。[隔离镜像](../../../Tests/flash_ftl/README.md)按工程配置建立 FAT16，簇长 2,048 B，空盘可用 16,474,112 B。写入一个 8,380,416 B 顶格暂存文件后实余 8,093,696 B。已有文件和目录会减少余量，设备侧安装尚未实现。
+
+旧 24 MiB 卷从 0x007FF000 开始，两份卷头都在新资源区内。任何写入扩大的资源包之前先解决旧卷数据保全，并按[布局切换与回滚](../../../Tools/external_loader/README.md)核对固件与包，不能先写包再尝试备份。无人授权时保留原盘。
 
 固件槽与原始资源区不经FTL/FatFs。FTL采用分区相对偏移，Bridge转芯片绝对地址。映射0x90000000–0x91FFFFFF对应物理32 MiB，只读且与间接/自动轮询模式互斥；映射访问不会自动读取WIP或等待写擦。
 

@@ -93,4 +93,6 @@ size_t monitor_health_format(char *buffer,
                              const monitor_health_t *current,
                              const monitor_health_t *previous);
 
+void monitor_gui_format(char *buffer, size_t size, uint32_t cycles, uint32_t frequency_hz, uint32_t peak);
+
 #endif /* MONITOR_STATS_H */

@@ -27,6 +27,8 @@
 
 **样本卡 Python 测试。** `Tools/board_test_card/test_*.py` 登记为主机模块 `board_test_card`（`verification.psd1`，`Kind = 'Python'`，由 `test-host.ps1` 用 `python -m unittest` 运行，需要 `python`）：FULL 全跑；改 `Tools/board_test_card/` 或 Xing 精度夹具时 CHANGED 选中，带 `-SkipSlow` 跳过整文件确定性的慢用例（`MP3_SKIP_SLOW_TESTS=1`）。依赖 `lameenc` 的用例缺包时 skip，输出写明，不算失败。详见 [样本卡 README](../../../Tools/board_test_card/README.md#测试)。
 
+**资源打包 Python 测试。** FULL 运行 `package_maker` 主机模块（`Tools/package_maker/tests`）。CHANGED 按打包器、字体、图片及 CP936 表的变化选中。单独运行用 `./scripts/test-host.ps1 -Module package_maker`。GUI 字体模块还用 Python 3.10+ 运行独立样包的打包、资源校验和 LVGL 解码。
+
 **低优先级。** `verify_changed.ps1`（含 pre-push）与 `verify_full.ps1` 入口先调 `Set-HarnessLowPriority` 把自身降到 BelowNormal；Windows 子进程继承父进程优先级类，其后的 cmake/ninja/gcc/ctest/模拟器同为低优先级，推送时从零编译不再吃满 CPU、卡住编辑器界面（尽力而为，失败不影响验证；自测在 `harness_helpers.Tests.ps1`）。
 
 Hook 成功时只打印汇总与 `HARNESS_STATUS`，失败时输出完整细节（`Invoke-HarnessQuietStep` 缓冲子进程输出）。以 `2>&1` 合并 stderr 调用与重定向到文件等价，由 `capture-verification.MergedStderr.Tests.ps1`（FAST）覆盖，无需 `cmd /c` 变通；构建入口经 `Invoke-ExternalCommand` 调用原生命令，只以退出码判定成败，同一行为由 `build_helpers.Tests.ps1`（FAST）覆盖。

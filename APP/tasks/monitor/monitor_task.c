@@ -27,6 +27,7 @@
 #include "Platform/led/platform_led.h"
 #include "Platform/temp/platform_temp.h"
 #include "Service/log/log_service.h"
+#include "Service/gui/gui_service.h"
 
 #include "Middlewares/Third_Party/FreeRTOS/Source/include/FreeRTOS.h"
 #include "Middlewares/Third_Party/FreeRTOS/Source/include/portable.h"
@@ -40,10 +41,11 @@
 _Static_assert((MONITOR_CPU_TASK_MAX + MONITOR_BATCH_FIXED_LINES) <= LOG_SERVICE_QUEUE_LENGTH,
                "one Monitor batch must fit the Service Log message pool");
 
-/* 最坏同时到达的行数（保守口径，#218 重算，#220 再算）：Monitor 一批（开机后 11 个任务、16 行）加其他任务的最坏 18 行，池里还要至少留 8 块。
+/* 最坏同时到达的行数（保守口径，#218 重算，#220 再算）：Monitor 一批（开机后 11 个任务、16 行）加原有 18 行、Books 11 行和压力诊断 3 行，保留 8 块。
  * 每加一个任务或一种常开日志行就要重算这条（改 MONITOR_TASK_CONCURRENT_MAX、MONITOR_POOL_OTHER_WORST_LINES 或池深），
  * 编译期拦住，而不是等板测发现 `Health log_svc` 在涨。 */
-_Static_assert((MONITOR_TASK_CONCURRENT_MAX + MONITOR_BATCH_FIXED_LINES + MONITOR_POOL_OTHER_WORST_LINES + MONITOR_POOL_SPARE_MIN)
+_Static_assert((MONITOR_TASK_CONCURRENT_MAX + MONITOR_BATCH_FIXED_LINES + MONITOR_POOL_OTHER_WORST_LINES +
+                MONITOR_POOL_BOOKS_LINES + MONITOR_POOL_PRESSURE_LINES + MONITOR_POOL_SPARE_MIN)
                    <= LOG_SERVICE_QUEUE_LENGTH,
                "the worst simultaneous Service Log burst must leave at least MONITOR_POOL_SPARE_MIN blocks free");
 _Static_assert(MONITOR_TASK_CONCURRENT_MAX <= MONITOR_CPU_TASK_MAX,
@@ -334,7 +336,7 @@ static void monitor_log_temperature(void)
 }
 
 /**
-  * @brief  记录 GUI 启动以来的最长一帧耗时。
+  * @brief  记录 GUI 启动以来的最长一帧耗时及 LVGL 堆峰值。
   * @note   周期数来自 gui_task_get_max_frame_cycles()；换算为微秒（保留一位小数）
   *         使用当前核心频率。尚无样本或频率不可用时不输出。
   */
@@ -342,23 +344,13 @@ static void monitor_log_gui_max_frame(void)
 {
     const uint32_t cycles = gui_task_get_max_frame_cycles();
     const uint32_t frequency_hz = CortexM7CycleCounter_GetFrequencyHz();
-    uint64_t us_x10;
-    char message[MONITOR_LOG_MESSAGE_LENGTH];
-
-    if ((cycles == 0U) || (frequency_hz == 0U))
+    if ((cycles == 0U) || (frequency_hz < 1000000U))
     {
         return;
     }
 
-    us_x10 = ((uint64_t)cycles * 10000000ULL) / frequency_hz;
-    (void)snprintf(message,
-                   sizeof(message),
-                   "GUI max frame: %lu cycles = %lu.%lu us @ %lu MHz",
-                   (unsigned long)cycles,
-                   (unsigned long)(us_x10 / 10ULL),
-                   (unsigned long)(us_x10 % 10ULL),
-                   (unsigned long)(frequency_hz / 1000000UL));
-    (void)Service_Log_Post(SERVICE_LOG_LEVEL_INFO, "MONITOR", message);
+    monitor_gui_format(monitor_line, sizeof(monitor_line), cycles, frequency_hz, Service_GUI_GetHeapPeak());
+    (void)Service_Log_Post(SERVICE_LOG_LEVEL_INFO, "MONITOR", monitor_line);
 }
 
 /**

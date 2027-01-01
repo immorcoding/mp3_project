@@ -9,6 +9,7 @@
 #define GUI_SERVICE_CONFIG_H
 
 /* gui_service.c */
+#define SERVICE_GUI_HEAP_SAMPLE_MS         (5000U)  /* GUI 线程每五秒读取一次 LVGL 分配器的历史峰值。 */
 #define SERVICE_GUI_DRAW_BUFFER_LINES      (320U)   /* 单个 LVGL 绘制缓冲包含的屏幕行数。当前为完整 320 行，两块 RGB565 缓冲均位于 SDRAM。 */
 
 /* gui_service.c、gui_service_sleep.c */
@@ -41,5 +42,24 @@
 
 /* view/gui_service_view_music.c、main/transport/gui_service_main_transport.c */
 #define SERVICE_GUI_MUSIC_PLAY_ICON_SHIFT_X    (1)    /* 播放三角形质心偏左约 1.5 px，右移 1 px 光学居中；暂停与两侧键图标不移。 */
+
+/* view/gui_service_view_books.c */
+#define SERVICE_GUI_BOOKS_CARD_GAP    88   /* 续读卡片和下方间隔，像素。 */
+#define SERVICE_GUI_BOOKS_COLUMNS     3    /* 纵向书架每行列数。 */
+#define SERVICE_GUI_BOOKS_WIDTH       64   /* 单本宽度，像素。 */
+#define SERVICE_GUI_BOOKS_HEIGHT      88   /* 封面高度，像素。 */
+#define SERVICE_GUI_BOOKS_TITLE_WIDTH 52   /* 书名最大排版宽度，像素。 */
+#define SERVICE_GUI_BOOKS_PITCH_X     75   /* 列起点间距，像素。 */
+#define SERVICE_GUI_BOOKS_PITCH_Y     116  /* 行起点间距，含目录名，像素。 */
+
+/* view/gui_service_view_reader.c、main/books/gui_service_reader.c */
+#define SERVICE_GUI_READER_WIDTH       208   /* 16 px 时每行可排十三个全角字。 */
+#define SERVICE_GUI_READER_HEIGHT      304   /* Main 顶部 16 px 状态栏以外的区域。 */
+#define SERVICE_GUI_READER_PADDING       7   /* 上下留白，像素。 */
+#define SERVICE_GUI_READER_MENU_HEIGHT 164   /* 书名、章节、进度、切章和工具，像素。 */
+#define SERVICE_GUI_READER_LIST_ROWS     5   /* 可见目录行数，拖动时额外复用一行。 */
+#define SERVICE_GUI_READER_LIST_ROW     44   /* 每行触摸高度，像素。 */
+#define SERVICE_GUI_READER_LIST_TOP     42   /* 目录相对于阅读层的顶部，像素。 */
+#define SERVICE_GUI_READER_ROW_HEIGHT   40   /* 工具和可展开的字号行，像素。 */
 
 #endif /* GUI_SERVICE_CONFIG_H */

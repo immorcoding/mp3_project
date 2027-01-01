@@ -16,7 +16,7 @@
 #include "Service/gui/font/gui_service_font_decoder.h"
 #include "gui_font_test_support.h"
 
-#define TEST_BIN_CAPACITY    (2U * 1024U * 1024U)
+#define TEST_BIN_CAPACITY    (2U * 1024U * 1024U + 4096U)
 #define TEST_GUARD_BYTES     64U
 #define TEST_GUARD_PATTERN   0xA5U
 
@@ -598,7 +598,7 @@ static void test_codepoint_out_of_range_fails(void)
 }
 
 /**
- * @brief 把若干 8 bpp 字形装成 bin，用来逼近 1 MiB 位图上限。
+ * @brief 把若干 8 bpp 字形装成 bin，用来逼近 2 MiB 位图上限。
  * @param[in] widths 各字形的盒子宽。
  * @param[in] heights 各字形的盒子高。
  * @param[in] count 字形数（不含 notdef）。
@@ -629,35 +629,44 @@ static uint32_t test_build_large_bitmap_font(const uint8_t *widths, const uint8_
 }
 
 /**
- * @brief 位图总量 1048575 B 时通过，恰为 1 MiB 时以位图过大失败。
+ * @brief 2 MiB − 1 B 的位图保留高位索引，达到或超过 2 MiB 均失败。
  */
-static void test_bitmap_total_limit_is_one_mebibyte(void)
+static void test_bitmap_limit_and_large_glyph_index(void)
 {
     /* 字形头 28 位，位图自第 28 位起，每个字形在条目里存「宽*高 + 1」B。
-     * 16 个 255x255 共 1040416 B；255x31 存 7906 B；252x1 存 253 B，合计 1048575；253x1 存 254 B，合计 1048576。 */
-    uint8_t widths[18];
-    uint8_t heights[18];
+     * 32 个 255x255 共 2080832 B；255x63 存 16066 B；252x1 存 253 B，合计 2097151 B。 */
+    uint8_t widths[34];
+    uint8_t heights[34];
     GftBinLayout layout;
     TestDecoded decoded;
+    const lv_font_fmt_txt_dsc_t *dsc;
+    uint32_t last_bitmap_index;
     uint32_t length;
 
-    for (int index = 0; index < 16; index++)
+    for (uint32_t index = 0U; index < 32U; index++)
     {
         widths[index] = 255U;
         heights[index] = 255U;
     }
-    widths[16] = 255U;
-    heights[16] = 31U;
-    widths[17] = 252U;
-    heights[17] = 1U;
+    widths[32] = 255U;
+    heights[32] = 63U;
+    widths[33] = 252U;
+    heights[33] = 1U;
 
-    length = test_build_large_bitmap_font(widths, heights, 18U, &layout);
+    length = test_build_large_bitmap_font(widths, heights, 34U, &layout);
+    assert(length > 2097152U);
     test_decode_ok(test_bin, length, &decoded);
-    assert(decoded.Info.BitmapBytes == 1048575U);
+    assert(decoded.Info.BitmapBytes == 2097151U);
+    dsc = (const lv_font_fmt_txt_dsc_t *)decoded.Font.dsc;
+    last_bitmap_index = dsc->glyph_dsc[34U].bitmap_index;
+    assert(last_bitmap_index == 2096898U);
 
-    widths[17] = 253U;
-    length = test_build_large_bitmap_font(widths, heights, 18U, &layout);
-    test_expect_failure(length, SERVICE_GUI_FONT_DECODE_BITMAP_TOO_LARGE);
+    for (uint32_t width = 253U; width <= 254U; width++)
+    {
+        widths[33] = (uint8_t)width;
+        length = test_build_large_bitmap_font(widths, heights, 34U, &layout);
+        test_expect_failure(length, SERVICE_GUI_FONT_DECODE_BITMAP_TOO_LARGE);
+    }
 }
 
 /**
@@ -762,7 +771,7 @@ int main(void)
     test_kern_class_index_beyond_table_fails();
     test_glyph_fields_that_do_not_fit_are_rejected();
     test_codepoint_out_of_range_fails();
-    test_bitmap_total_limit_is_one_mebibyte();
+    test_bitmap_limit_and_large_glyph_index();
     test_unsupported_variants_are_reported();
     test_output_region_is_checked_before_any_write();
     test_input_is_read_only_and_statuses_have_text();

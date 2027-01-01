@@ -2,6 +2,16 @@
 
 测试仅操作进程内 Fake NOR，不访问板卡；通过公开 FTL/RawOps 接口验证行为，真实 FatFs 集成在 BSP 契约处替换硬件与 RTOS 环境。运行方法见 [主机回归操作手册](../README.md)。
 
+## 真实容量的隔离镜像
+
+运行 `./scripts/test-host.ps1 -Module flash_ftl`（FULL 也会执行）。`flash_ftl_fatfs_remount` 除小盘回归外还在 32 MiB Fake NOR 上切换旧、新布局，调用真实 FTL、USER DiskIO 和 FatFs。默认只操作内存。显式加 `--export-empty` 导出已验证的空盘，或加 `--export-books-test` 导出预置 BOOKTEST.TXT 的首次验收卷。两者均分两份写入当前目录，已有同名文件则失败。使用限制与切换顺序见[烧录说明](../../Tools/external_loader/README.md#布局切换与回滚)。
+
+- 旧 24 MiB 卷写一个扇区，在新基址尝试启动后仍能按原布局读回。空盘、旧数据残片、双头损坏、正文写一半或全写完但未写头、只有 PREPARING 时均不能挂载，扫描的擦写次数不增加。
+- 新盘格式化后实测 32,242 个逻辑扇区，FAT16 空间 16,474,112 B；按数据、双头的顺序恢复镜像后创建文件，丢弃 RAM 映射再打开，内容不变。用最大资源包长度的文件覆盖并关闭后 `f_getfree` 为 8,093,696 B。自检区、两槽和顶格资源区的哨兵逐字节不变。SD 位置使用独立 LUN，BSP 入口若收到该 LUN 就断言失败。
+- [卷任务测试](../volume/README.md)另验证失败不发事件、不格式化。[资源测试](../resource_pack/README.md)验证旧窗口拒绝新包。这里没有执行外部写入、HAL 或旧固件，不证明真实断电时序。
+
+[Books 集中验收](../../Tools/board_test_card/books-acceptance.md)使用 `--verify-books-test <本地 FTL 回读文件>`，按当前 FTL 映射和 FAT 目录读取标记，核对全部 20 B，并检查没有产生任何编程和擦除操作。非零退出即停止。此路径不执行常规回归或格式化。`books_probe` 在临时目录测试两种导出、已有文件、长度错误、双头损坏、内容破坏和空盘拒绝。导出时另在内存副本写入无关文件再重挂载，验证物理数据变化后标记仍可读。
+
 ## 范围
 
 - FTL 基本读写、部分/跨组更新、首尾和溢出边界、忙时拒绝、未映射 0xFF、持久化后重建 RAM。

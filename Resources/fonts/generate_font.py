@@ -1,4 +1,4 @@
-"""生成唱盘页曲名使用的中文字体 bin。
+"""生成曲名或 Books 正文使用的中文字体 bin。
 
 输入固定为 Noto Sans CJK SC Regular 2.004 OTF（校验 SHA-256）与
 ``lv_font_conv`` 1.5.3；输出为未压缩的 lv_font_conv bin，入库后由
@@ -27,6 +27,7 @@ from pathlib import Path
 
 OTF_SHA256 = "2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b"
 LV_FONT_CONV_VERSION = "1.5.3"
+FONT_PIXEL_SIZES = (12, 14, 16, 18, 20)
 FONT_PIXEL_SIZE = 12
 FONT_BITS_PER_PIXEL = 4
 
@@ -41,8 +42,6 @@ GB2312_FIRST_BYTE_RANGE = range(0xA1, 0xF8)
 GB2312_SECOND_BYTE_RANGE = range(0xA1, 0xFF)
 GB2312_SYMBOL_LAST_FIRST_BYTE = 0xA9
 GB2312_HANZI_FIRST_FIRST_BYTE = 0xB0
-
-OUTPUT_PATH = Path(__file__).resolve().parent / "noto_sans_cjk_sc_12_4bpp.bin"
 
 
 def gb2312_characters() -> tuple[str, str]:
@@ -117,7 +116,7 @@ def install_lv_font_conv(prefix: Path) -> Path:
     return package_directory / "lv_font_conv.js"
 
 
-def generate(otf: Path, output: Path) -> None:
+def generate(otf: Path, output: Path, pixel_size: int = FONT_PIXEL_SIZE) -> None:
     """校验 OTF 后调用 lv_font_conv 生成未压缩 bin。"""
 
     actual = sha256_of(otf)
@@ -136,7 +135,7 @@ def generate(otf: Path, output: Path) -> None:
             [
                 node, str(entry),
                 "--font", str(otf),
-                "--size", str(FONT_PIXEL_SIZE),
+                "--size", str(pixel_size),
                 "--bpp", str(FONT_BITS_PER_PIXEL),
                 "--format", "bin",
                 "--no-compress",
@@ -153,23 +152,27 @@ def main() -> int:
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--otf", type=Path, required=True, help="Noto Sans CJK SC Regular 2.004 OTF")
-    parser.add_argument("--output", type=Path, default=OUTPUT_PATH, help="输出 bin 路径")
+    parser.add_argument("--size", type=int, choices=FONT_PIXEL_SIZES, default=FONT_PIXEL_SIZE, help="字形像素尺寸")
+    parser.add_argument("--output", type=Path, help="输出 bin 路径，默认按字号存到脚本所在目录")
     parser.add_argument("--check", action="store_true", help="重新生成并与 --output 比对，不覆盖")
     arguments = parser.parse_args()
+    output = arguments.output or Path(__file__).resolve().with_name(
+        f"noto_sans_cjk_sc_{arguments.size}_{FONT_BITS_PER_PIXEL}bpp.bin"
+    )
 
     if arguments.check:
         with tempfile.TemporaryDirectory() as temporary_directory:
             regenerated = Path(temporary_directory) / "font.bin"
-            generate(arguments.otf, regenerated)
-            if regenerated.read_bytes() != arguments.output.read_bytes():
+            generate(arguments.otf, regenerated, arguments.size)
+            if regenerated.read_bytes() != output.read_bytes():
                 print("字体 bin 与重新生成的结果不一致", file=sys.stderr)
                 return 1
         print("字体 bin 与重新生成的结果一致")
         return 0
 
-    generate(arguments.otf, arguments.output)
+    generate(arguments.otf, output, arguments.size)
     print(f"字集 {len(charset_codepoints())} 个字符")
-    print(f"已生成 {arguments.output}（{arguments.output.stat().st_size} B，SHA-256 {sha256_of(arguments.output)}）")
+    print(f"已生成 {output}（{output.stat().st_size} B，SHA-256 {sha256_of(output)}）")
     return 0
 
 

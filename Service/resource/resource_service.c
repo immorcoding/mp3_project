@@ -40,6 +40,12 @@ extern uint8_t __external_resource_font_start__[];
 /** @brief 链接器为可选 FONT 载荷预留的 SDRAM 终点。 */
 extern uint8_t __external_resource_font_end__[];
 
+/* 四档正文各有独立的 Cache 行范围，一项失败不影响其余字号。 */
+extern uint8_t __external_resource_reader_14_start__[], __external_resource_reader_14_end__[];
+extern uint8_t __external_resource_reader_16_start__[], __external_resource_reader_16_end__[];
+extern uint8_t __external_resource_reader_18_start__[], __external_resource_reader_18_end__[];
+extern uint8_t __external_resource_reader_20_start__[], __external_resource_reader_20_end__[];
+
 /** @brief 单个启动资源的产品约束和 SDRAM 目标。 */
 typedef struct
 {
@@ -48,7 +54,8 @@ typedef struct
     uint8_t *DestinationStart;
     uint8_t *DestinationEnd;
     bool Required;          /**< 为假时失败只记 WARN 并继续，不写诊断快照。 */
-    bool VerifyAfterCopy;
+    uint8_t FontPixels;     /**< 字体的标称高度，非字体为零。 */
+    Service_ResourceFontTypeDef *Font; /**< 校验成功后发布的只读载荷。 */
 } Service_ResourceTargetTypeDef;
 
 /** @brief 单项资源加载失败的位置；成功时 Stage 为 NONE。 */
@@ -76,6 +83,10 @@ static const Service_ResourceSourceConfigTypeDef resource_source_config = {
     .ProductID = SERVICE_RESOURCE_PRODUCT_ID
 };
 
+/** @brief 五个只读副本的发布状态，曲名常驻，正文按标称字号查询。 */
+static Service_ResourceFontTypeDef resource_font;
+static Service_ResourceFontTypeDef reader_fonts[4];
+
 /**
  * @brief 启动前加载的资源：四项必需资源在前，可选 FONT 在最后。
  * @note  可选项排在最后，必需项任一失败时不会先占用或改写可选项的状态。
@@ -86,32 +97,28 @@ static const Service_ResourceTargetTypeDef resource_targets[] = {
         .ExpectedType = RESOURCE_PACK_TYPE_BINARY,
         .DestinationStart = __external_resource_uni2oem_start__,
         .DestinationEnd = __external_resource_uni2oem_end__,
-        .Required = true,
-        .VerifyAfterCopy = true
+        .Required = true
     },
     {
         .ResourceID = SERVICE_RESOURCE_ID_CP936_OEM2UNI,
         .ExpectedType = RESOURCE_PACK_TYPE_BINARY,
         .DestinationStart = __external_resource_oem2uni_start__,
         .DestinationEnd = __external_resource_oem2uni_end__,
-        .Required = true,
-        .VerifyAfterCopy = true
+        .Required = true
     },
     {
         .ResourceID = SERVICE_RESOURCE_ID_DEFAULT_WALLPAPER,
         .ExpectedType = RESOURCE_PACK_TYPE_IMAGE,
         .DestinationStart = __external_resource_wallpaper_start__,
         .DestinationEnd = __external_resource_wallpaper_end__,
-        .Required = true,
-        .VerifyAfterCopy = true
+        .Required = true
     },
     {
         .ResourceID = SERVICE_RESOURCE_ID_VINYL_DISC,
         .ExpectedType = RESOURCE_PACK_TYPE_IMAGE,
         .DestinationStart = __external_resource_vinyl_start__,
         .DestinationEnd = __external_resource_vinyl_end__,
-        .Required = true,
-        .VerifyAfterCopy = true
+        .Required = true
     },
     {
         .ResourceID = SERVICE_RESOURCE_ID_FONT,
@@ -119,15 +126,49 @@ static const Service_ResourceTargetTypeDef resource_targets[] = {
         .DestinationStart = __external_resource_font_start__,
         .DestinationEnd = __external_resource_font_end__,
         .Required = false,
-        .VerifyAfterCopy = true
+        .FontPixels = SERVICE_RESOURCE_FONT_PIXEL_HEIGHT,
+        .Font = &resource_font
+    },
+    {
+        .ResourceID = SERVICE_RESOURCE_ID_READER_14,
+        .ExpectedType = RESOURCE_PACK_TYPE_FONT,
+        .DestinationStart = __external_resource_reader_14_start__,
+        .DestinationEnd = __external_resource_reader_14_end__,
+        .Required = false,
+        .FontPixels = 14U,
+        .Font = &reader_fonts[0]
+    },
+    {
+        .ResourceID = SERVICE_RESOURCE_ID_READER_16,
+        .ExpectedType = RESOURCE_PACK_TYPE_FONT,
+        .DestinationStart = __external_resource_reader_16_start__,
+        .DestinationEnd = __external_resource_reader_16_end__,
+        .Required = false,
+        .FontPixels = 16U,
+        .Font = &reader_fonts[1]
+    },
+    {
+        .ResourceID = SERVICE_RESOURCE_ID_READER_18,
+        .ExpectedType = RESOURCE_PACK_TYPE_FONT,
+        .DestinationStart = __external_resource_reader_18_start__,
+        .DestinationEnd = __external_resource_reader_18_end__,
+        .Required = false,
+        .FontPixels = 18U,
+        .Font = &reader_fonts[2]
+    },
+    {
+        .ResourceID = SERVICE_RESOURCE_ID_READER_20,
+        .ExpectedType = RESOURCE_PACK_TYPE_FONT,
+        .DestinationStart = __external_resource_reader_20_start__,
+        .DestinationEnd = __external_resource_reader_20_end__,
+        .Required = false,
+        .FontPixels = 20U,
+        .Font = &reader_fonts[3]
     }
 };
 
 /** @brief Service 生命周期内保留的最终状态和最近失败信息；只记录必需资源与包级失败。 */
 static Service_ResourceDiagnosticsTypeDef resource_diagnostics;
-
-/** @brief 可选字体载荷的只读位置；只在 FONT 完整加载后置为可用。 */
-static Service_ResourceFontTypeDef resource_font;
 
 #if SERVICE_RESOURCE_LOG_ENABLE
 /**
@@ -268,14 +309,15 @@ static ResourcePack_StatusTypeDef resource_validate_true_color_alpha_image(
 }
 
 /**
- * @brief 校验当前产品对曲名字体 FONT Metadata 的额外约束。
+ * @brief 校验当前产品对 FONT Metadata 的额外约束。
+ * @param[in] pixels 该资源 ID 的标称像素高度。
  * @param[in] entry 当前 FONT Entry。
  * @param[in] view 当前包内 View。
  * @return Component 风格的约束校验状态。
- * @note  Component 已核对 bin 分段与 Metadata 一致、位图总量小于 1 MiB；这里只要求
- *        曲名使用的标称像素高度。字形表由 GUI 字体子模块解析。
+ * @note  Component 已核对 bin 分段与 Metadata 一致、位图总量小于 2 MiB；这里核对字号与位深。字形表由 GUI 字体子模块解析。
  */
 static ResourcePack_StatusTypeDef resource_validate_font_metadata(
+    uint8_t pixels,
     const ResourcePack_EntryTypeDef *entry,
     const ResourcePack_EntryViewTypeDef *view)
 {
@@ -290,7 +332,10 @@ static ResourcePack_StatusTypeDef resource_validate_font_metadata(
         return status;
     }
 
-    if (metadata.NominalPixelHeight != SERVICE_RESOURCE_FONT_PIXEL_HEIGHT)
+    ResourcePack_FontBinLayoutTypeDef layout;
+    if ((metadata.NominalPixelHeight != pixels) ||
+        (ResourcePack_LocateFontBin(view->Data, entry->DataLength, &layout) != RESOURCE_PACK_OK) ||
+        (layout.BitsPerPixel != 4U))
     {
         return RESOURCE_PACK_FORMAT_ERROR;
     }
@@ -300,9 +345,9 @@ static ResourcePack_StatusTypeDef resource_validate_font_metadata(
 
 /**
  * @brief 依据目标 ID 和类型执行当前产品的 Metadata 约束校验。
- * @param target 当前目标配置。
- * @param entry 匹配 Entry。
- * @param view 匹配包内 View。
+ * @param[in] target 当前目标配置。
+ * @param[in] entry 匹配 Entry。
+ * @param[in] view 匹配包内 View。
  * @return Metadata 校验状态。
  */
 static ResourcePack_StatusTypeDef resource_validate_target_metadata(
@@ -338,9 +383,9 @@ static ResourcePack_StatusTypeDef resource_validate_target_metadata(
             SERVICE_RESOURCE_VINYL_BYTES);
     }
 
-    if (target->ResourceID == SERVICE_RESOURCE_ID_FONT)
+    if (target->Font != NULL)
     {
-        return resource_validate_font_metadata(entry, view);
+        return resource_validate_font_metadata(target->FontPixels, entry, view);
     }
 
     return RESOURCE_PACK_UNSUPPORTED_TYPE;
@@ -366,9 +411,9 @@ static bool resource_load_failed(
 
 /**
  * @brief 查找、校验并加载一项目标资源到链接器预留的 SDRAM。
- * @param handle 当前启动期资源包句柄。
- * @param target 产品目标配置。
- * @param result 接收失败阶段与 Component 状态，成功时接收复制字节数。
+ * @param[in] handle 当前启动期资源包句柄。
+ * @param[in] target 产品目标配置。
+ * @param[out] result 接收失败阶段与 Component 状态，成功时接收复制字节数。
  * @retval true 已复制、校验目标 CRC 并 Clean Cache。
  * @retval false 失败；本函数不写诊断快照，由调用者按必需/可选决定处理方式。
  */
@@ -428,10 +473,9 @@ static bool resource_load_target(
 
     memcpy(target->DestinationStart, view.Data, entry.DataLength);
 
-    if (target->VerifyAfterCopy &&
-        (ResourcePack_VerifyBuffer(target->DestinationStart,
-                                   entry.DataLength,
-                                   entry.DataCRC32) != RESOURCE_PACK_OK))
+    if (ResourcePack_VerifyBuffer(target->DestinationStart,
+                                  entry.DataLength,
+                                  entry.DataCRC32) != RESOURCE_PACK_OK)
     {
         return resource_load_failed(result,
                                     SERVICE_RESOURCE_STAGE_VERIFY_DATA,
@@ -443,6 +487,15 @@ static bool resource_load_target(
         return resource_load_failed(result,
                                     SERVICE_RESOURCE_STAGE_CLEAN_CACHE,
                                     RESOURCE_PACK_INVALID_PARAM);
+    }
+
+    result->Stage = SERVICE_RESOURCE_STAGE_NONE;
+    result->ComponentStatus = RESOURCE_PACK_OK;
+    result->DataLength = entry.DataLength;
+    /* 启动日志核心只保留最后五行，字体合并到加载末尾的一条汇总，避免挤掉原有记录。 */
+    if (target->Font != NULL)
+    {
+        return true;
     }
 
 #if SERVICE_RESOURCE_LOG_ENABLE && SERVICE_RESOURCE_LOG_ENTRY_ENABLE
@@ -457,7 +510,7 @@ static bool resource_load_target(
     const char *time_value = "";
     const char *time_unit = "";
 #if SERVICE_RESOURCE_LOG_TIMING_ENABLE
-    /* 单项耗时含 Metadata 校验、复制、目标 CRC 与 Clean，供板测核对各条目（含 FONT）的启动开销。 */
+    /* 单项耗时含 Metadata 校验、复制、目标 CRC 与 Clean，供板测核对各必需条目的启动开销。 */
     char elapsed_us_text[21] = "?";
     const uint32_t elapsed_cycles = CortexM7CycleCounter_Read() - start_cycles;
     const uint32_t frequency_hz = CortexM7CycleCounter_GetFrequencyHz();
@@ -486,9 +539,6 @@ static bool resource_load_target(
                      time_unit);
 #endif
 
-    result->Stage = SERVICE_RESOURCE_STAGE_NONE;
-    result->ComponentStatus = RESOURCE_PACK_OK;
-    result->DataLength = entry.DataLength;
     return true;
 }
 
@@ -517,7 +567,7 @@ static void resource_skip_optional(
 
 /**
  * @brief 在任务启动前打开 RPKC1，加载当前产品全部必需资源与可选字体。
- * @retval SERVICE_OK 四项必需资源已校验并加载到 SDRAM；可选 FONT 是否可用见 Service_Resource_GetFont()。
+ * @retval SERVICE_OK 四项必需资源已校验并加载到 SDRAM；可选字体按曲名或阅读字号分别查询。
  * @retval SERVICE_ERROR 映射、协议、身份、必需资源或其目标校验失败。
  * @note 初始化成功后不保留或向外发布 NOR 映射 View。可选 FONT 的任何失败只记 WARN，
  *       不改变返回值与诊断快照。
@@ -538,6 +588,7 @@ Service_StatusTypeDef Service_Resource_Init(void)
 
     memset(&resource_diagnostics, 0, sizeof(resource_diagnostics));
     memset(&resource_font, 0, sizeof(resource_font));
+    memset(reader_fonts, 0, sizeof(reader_fonts));
 
 #if SERVICE_RESOURCE_LOG_ENABLE && SERVICE_RESOURCE_LOG_TIMING_ENABLE
     /* 计数器由 app_init() 在调用本函数前启动；这里只读。 */
@@ -628,13 +679,21 @@ Service_StatusTypeDef Service_Resource_Init(void)
             continue;
         }
 
-        if (target->ResourceID == SERVICE_RESOURCE_ID_FONT)
+        if (target->Font != NULL)
         {
-            resource_font.Data = target->DestinationStart;
-            resource_font.Length = result.DataLength;
-            resource_font.IsAvailable = true;
+            target->Font->Data = target->DestinationStart;
+            target->Font->Length = result.DataLength;
+            target->Font->IsAvailable = true;
         }
     }
+
+#if SERVICE_RESOURCE_LOG_ENABLE && SERVICE_RESOURCE_LOG_ENTRY_ENABLE
+    (void)LOG_Printf(LOG_LEVEL_INFO, "RESOURCE",
+                     "Fonts pkg=%s, px=12/14/16/18/20, bytes=%lu/%lu/%lu/%lu/%lu.",
+                     package_version_text, (unsigned long)resource_font.Length,
+                     (unsigned long)reader_fonts[0].Length, (unsigned long)reader_fonts[1].Length,
+                     (unsigned long)reader_fonts[2].Length, (unsigned long)reader_fonts[3].Length);
+#endif
 
     resource_diagnostics.IsReady = true;
     resource_diagnostics.FailedStage = SERVICE_RESOURCE_STAGE_NONE;
@@ -707,4 +766,29 @@ Service_StatusTypeDef Service_Resource_GetFont(Service_ResourceFontTypeDef *font
 
     *font = resource_font;
     return SERVICE_OK;
+}
+
+/**
+ * @brief 按阅读字号查询已校验的 SDRAM 副本，启动后任务期只读，绝不访问映射窗口。
+ * @param[in] pixels 14、16、18 或 20 px。
+ * @param[out] font 不可用时 IsAvailable 为假，数据为空、长度为零。
+ * @return 字号或输出无效时返回 SERVICE_INVALID_PARAM，正常查询返回 SERVICE_OK。
+ */
+Service_StatusTypeDef Service_Resource_GetReaderFont(uint8_t pixels, Service_ResourceFontTypeDef *font)
+{
+    if (font == NULL)
+    {
+        return SERVICE_INVALID_PARAM;
+    }
+    for (size_t i = 0U; i < sizeof(resource_targets) / sizeof(resource_targets[0]); ++i)
+    {
+        const Service_ResourceTargetTypeDef *target = &resource_targets[i];
+        if ((target->Font != NULL) && (target->Font != &resource_font) && (target->FontPixels == pixels))
+        {
+            *font = *target->Font;
+            return SERVICE_OK;
+        }
+    }
+    *font = (Service_ResourceFontTypeDef){0};
+    return SERVICE_INVALID_PARAM;
 }

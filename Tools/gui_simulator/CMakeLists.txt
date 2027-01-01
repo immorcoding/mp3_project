@@ -15,6 +15,7 @@ endif()
 
 set(REPO_ROOT "${CMAKE_CURRENT_LIST_DIR}/../..")
 cmake_path(NORMAL_PATH REPO_ROOT)
+include("${REPO_ROOT}/cmake/host-fatfs-text.cmake")
 
 # ---------------------------------------------------------------------------
 # SDL2：libsdl-org 官方 MinGW 开发包，固定版本与 SHA256（与 GitHub Release 公布值一致）
@@ -74,6 +75,8 @@ file(GLOB RESOURCE_PACK_SOURCES CONFIGURE_DEPENDS
 # fakes/log_sim.c 提供。sim_main.c 和产品 gui_task.c 一样遍历 app_table。
 file(GLOB APP_GUI_MUSIC_SOURCES CONFIGURE_DEPENDS
     "${REPO_ROOT}/APP/apps/app_table.c"
+    "${REPO_ROOT}/APP/apps/books/*.c"
+    "${REPO_ROOT}/APP/apps/books/gui/*.c"
     "${REPO_ROOT}/APP/apps/music/gui/*.c"
 )
 # 假音乐前台流程的曲目显示名经真实的提取纯函数产生（与前台流程同一实现）；格子定义、`ui_cell`（含持锁统计）、
@@ -90,24 +93,27 @@ list(APPEND APP_GUI_MUSIC_SOURCES
 )
 
 # 字体资源：把板上同一份 lv_font_conv bin 在构建期原样生成为字节数组（不入库），
-# 由 fakes/resource_sim.c 拷入与固件同名的 FONT 区，等同 Resource Service 安装完成。
-set(SIM_FONT_BIN "${REPO_ROOT}/Resources/fonts/noto_sans_cjk_sc_12_4bpp.bin")
-set(SIM_FONT_BIN_C "${CMAKE_CURRENT_BINARY_DIR}/generated/sim_font_bin.c")
-add_custom_command(
-    OUTPUT "${SIM_FONT_BIN_C}"
-    COMMAND ${CMAKE_COMMAND}
-        "-DINPUT=${SIM_FONT_BIN}"
-        "-DOUTPUT=${SIM_FONT_BIN_C}"
-        -DSYMBOL=sim_font_bin
-        -P "${CMAKE_CURRENT_LIST_DIR}/cmake/embed_bin.cmake"
-    DEPENDS "${SIM_FONT_BIN}" "${CMAKE_CURRENT_LIST_DIR}/cmake/embed_bin.cmake"
-    COMMENT "Embedding font bin for gui_simulator"
-    VERBATIM
-)
+# 曲名载荷在启动时复制，四档正文直接使用常驻只读数组，均等同 Resource Service 安装完成。
+foreach(px IN ITEMS 12 14 16 18 20)
+    set(font_bin "${REPO_ROOT}/Resources/fonts/noto_sans_cjk_sc_${px}_4bpp.bin")
+    set(font_source "${CMAKE_CURRENT_BINARY_DIR}/generated/sim_font_${px}.c")
+    add_custom_command(
+        OUTPUT "${font_source}"
+        COMMAND ${CMAKE_COMMAND}
+            "-DINPUT=${font_bin}"
+            "-DOUTPUT=${font_source}"
+            "-DSYMBOL=sim_font_${px}"
+            -P "${CMAKE_CURRENT_LIST_DIR}/cmake/embed_bin.cmake"
+        DEPENDS "${font_bin}" "${CMAKE_CURRENT_LIST_DIR}/cmake/embed_bin.cmake"
+        COMMENT "Embedding ${px} px font bin for gui_simulator"
+        VERBATIM
+    )
+    list(APPEND SIM_FONT_SOURCES "${font_source}")
+endforeach()
 
 add_executable(gui_simulator
     sim_main.c
-    "${SIM_FONT_BIN_C}"
+    ${SIM_FONT_SOURCES}
     fakes/cycle_counter_sim.c
     sim_clock.c
     sim_display.c
@@ -116,6 +122,8 @@ add_executable(gui_simulator
     fakes/platform_touch_sim.c
     fakes/freertos_sim.c
     fakes/resource_sim.c
+    fakes/books_sim.c
+    "${REPO_ROOT}/Tests/stubs/books_flash/books_flash.c"
     fakes/music_sim.c
     fakes/playback_sim.c
     fakes/log_sim.c
@@ -134,7 +142,7 @@ target_include_directories(gui_simulator PRIVATE
 )
 target_compile_features(gui_simulator PRIVATE c_std_11)
 target_compile_options(gui_simulator PRIVATE -Wall -Wextra)
-target_link_libraries(gui_simulator PRIVATE lvgl_sim sdl2_sim)
+target_link_libraries(gui_simulator PRIVATE lvgl_sim sdl2_sim host_fatfs_text)
 
 add_custom_command(TARGET gui_simulator POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
