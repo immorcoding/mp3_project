@@ -1,0 +1,21 @@
+/**
+  ******************************************************************************
+  * @file    settings_config.h
+  * @brief   系统设置应用的私有固定配置：内存段、音量分段与防刷屏日志节拍。
+  ******************************************************************************
+  */
+
+#ifndef SETTINGS_CONFIG_H
+#define SETTINGS_CONFIG_H
+
+/* settings_store.c、gui_settings.c */
+#define SETTINGS_AXI_SECTION            ".app_axi_ram"  /* 快照与跨任务短锁状态所在 AXI 段（NOLOAD，boot_init 整块清零）。 */
+#define SETTINGS_SDRAM_SECTION          ".apps_sdram"   /* 应用运行时与后续持久化状态所在 SDRAM 段（NOLOAD，boot_init 整块清零）。 */
+
+/* settings_store.c、gui_settings.c */
+#define SETTINGS_VOLUME_SEGMENTS        (10U)           /* 音量分段柱格数（第 1..10 格对应 10%..100%）。 */
+#define SETTINGS_VOLUME_SEGMENT_PERCENT (10U)           /* 单个音量分段代表的百分比步幅。 */
+#define SETTINGS_LOG_SETTLE_MS          (500U)          /* 连续调音量时的停稳日志合并窗口，单位毫秒（避免连按刷爆消息池）。 */
+#define SETTINGS_LOG_LINE_BYTES         (128U)          /* 单条 SETTINGS 日志文本缓冲容量（含结尾 NUL），与 Service Log 对齐。 */
+
+#endif /* SETTINGS_CONFIG_H */

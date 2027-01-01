@@ -1,0 +1,23 @@
+cmake_minimum_required(VERSION 3.22)
+
+project(settings_host_tests LANGUAGES C)
+
+enable_testing()
+
+# 构建目标名故意取短（set_app_tests）：防 pre-push 临时目录触发 Windows MAX_PATH（260）溢出。
+add_executable(set_app_tests
+    test_settings_app.c
+    ../../APP/apps/settings/settings_app.c
+    ../../APP/apps/settings/settings_background.c
+    ../../APP/apps/settings/settings_foreground.c
+    ../../APP/apps/settings/settings_store.c
+    ../../APP/apps/settings/gui/gui_settings.c
+    ../stubs/freertos/freertos_stub.c
+    ../stubs/lock_env/lock_env_log.c
+)
+
+target_include_directories(set_app_tests BEFORE PRIVATE ../stubs/freertos ../stubs/lock_env ../..)
+target_compile_features(set_app_tests PRIVATE c_std_11)
+target_compile_options(set_app_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+
+add_test(NAME settings_app COMMAND set_app_tests)

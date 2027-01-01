@@ -22,6 +22,7 @@
         'monitor_warn'
         'touch'
         'board_test_card'
+        'settings'
     )
 
     # 每条规则描述一个主机测试工程真正编译或覆盖的生产路径。
@@ -375,6 +376,24 @@
                 '^Tests/playback_service/fixtures/xing/'
             )
         }
+        @{
+            # 设置应用（#252）：只读快照存储与默认值、GUI 分区外观映射/即时切换/音量调节与防刷屏日志、前后台空闲入口。
+            Name = 'settings'
+            PathPatterns = @(
+                '^APP/apps/settings/'
+                '^APP/tasks/foreground/foreground_task_config\.h$'
+                '^APP/tasks/background/background_task_config\.h$'
+                '^Service/gui/gui_service\.h$'
+                '^Service/service\.h$'
+                '^Service/log/log_service(?:_config)?\.h$'
+                '^Platform/platform\.h$'
+                '^Platform/lcd/platform_lcd\.h$'
+                '^Adapters/cortex/cache/cortex_m7_dcache_adapter_config\.h$'
+                '^Tests/stubs/freertos/'
+                '^Tests/stubs/lock_env/'
+                '^Tests/settings/'
+            )
+        }
     )
 
     # 这些文件不会改变固件或验证器行为，可在 CHANGED 层不跑主机测试。
@@ -425,6 +444,8 @@
         '^Service/resource/resource_service\.h$'
         '^Adapters/cortex/cycle_counter/cortex_m7_cycle_counter_adapter\.h$'
         '^Service/filesystem/filesystem_types\.h$'
+        # 模拟器编译真实 Settings 应用（注册表、只读快照、GUI 分区与空闲前后台入口）。
+        '^APP/apps/settings/'
     )
 
     # 无法映射的可执行、构建或 Harness 变化保守回退到全部主机测试。

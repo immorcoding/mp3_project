@@ -1,0 +1,8 @@
+# Settings 无中文字库回退模式：整页上下零缺字、零错位
+--font-unavailable
+--drag 6000:120,290:120,80:250
+--drag 7500:30,160:220,160:200
+--shot 8200:fallback_top
+--drag 8400:120,240:120,40:250
+--drag 9200:120,240:120,40:250
+--shot 10100:fallback_bottom

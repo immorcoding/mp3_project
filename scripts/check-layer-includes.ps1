@@ -91,9 +91,13 @@ function Get-LayerIncludeViolation {
         }
 
         # 应用之间不互相包含；只拦 APP/apps/<别的应用>/ 下的头，注册表头 APP/apps/app_table.h 不受限。
+        # ARC-23 唯一白名单：系统设置公开的只读快照头 APP/apps/settings/settings_snapshot.h。
         if ($target -match '(?i)(^|/)apps/([^/]+)/') {
             $targetApp = $Matches[2]
             if ($targetApp -ne $SourceApp) {
+                if ($target -match '(?i)(^|/)apps/settings/settings_snapshot\.h$') {
+                    return $null
+                }
                 return "禁止包含 '$normalized'。应用 '$SourceApp' 不得包含应用 '$targetApp'；应用之间不互相包含（ARC-23）。"
             }
         }

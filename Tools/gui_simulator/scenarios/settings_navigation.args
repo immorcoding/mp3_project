@@ -1,0 +1,15 @@
+# Settings 进出导航与纵横滑无冲突：Music -> Settings -> 纵滑到底/回顶 -> 横滑回 Music -> 再入 Settings
+--drag 6000:120,290:120,80:250
+--drag 7500:30,160:220,160:200
+--shot 8200:settings_top
+--anims 8250:settings_idle
+--drag 8400:120,240:120,40:250
+--drag 9200:120,240:120,40:250
+--shot 10100:settings_bottom
+--drag 10300:120,60:120,260:250
+--drag 11100:120,60:120,260:250
+--shot 12000:settings_top_again
+--drag 12200:210,160:20,160:200
+--shot 12900:back_to_music
+--drag 13100:30,160:220,160:200
+--shot 13800:settings_reenter
