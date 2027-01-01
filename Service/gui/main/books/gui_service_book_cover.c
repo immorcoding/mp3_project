@@ -9,7 +9,7 @@
 _Static_assert(SERVICE_GUI_BOOKS_WIDTH == 64 && SERVICE_GUI_BOOKS_HEIGHT == 88,
                "Illustration coordinates assume 64 x 88 covers");
 
-static uint32_t cover_seeds[SERVICE_GUI_BOOKS_MAX];
+static uint32_t cover_seeds[SERVICE_GUI_BOOKS_MAX + 1U];
 
 /**
  * @brief 重新绑定架内封面，按 UTF-8 主名与小写扩展名计算 FNV-1a，与排序和目录无关。
@@ -186,6 +186,18 @@ static const Service_GUI_CoverMarkTypeDef mountains[] = {
 };
 
 /**
+ * @brief 常规封面和卡片缩略图共用同一组插画坐标，按目标边长取最近像素。
+ * @param[in] value 原始像素坐标。
+ * @param[in] span 目标宽或高。
+ * @param[in] base 原封面对应边长。
+ * @return 缩放后的局部坐标。
+ */
+static lv_coord_t cover_scale(int value, int span, int base)
+{
+    return (lv_coord_t)((value * span + base / 2) / base);
+}
+
+/**
  * @brief 在 LVGL 当前裁剪区域绘制下半页插画与装订线，使用封面的圆角遮罩。
  * @param[in] event 已绘制纸面、尚未绘制标题的 DRAW_MAIN 事件。
  * @param[in] index 当前架内下标。
@@ -201,6 +213,8 @@ void service_gui_book_cover_draw(lv_event_t *event, uint16_t index)
     lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(event);
     lv_area_t box;
     lv_obj_get_coords(lv_event_get_target(event), &box);
+    const int width = lv_area_get_width(&box);
+    const int height = lv_area_get_height(&box);
     lv_draw_rect_dsc_t fill;
     lv_draw_rect_dsc_init(&fill);
     lv_draw_line_dsc_t line;
@@ -209,6 +223,16 @@ void service_gui_book_cover_draw(lv_event_t *event, uint16_t index)
     for (; mark->shape != COVER_END; ++mark)
     {
         const uint8_t *p = mark->coords;
+        uint8_t scaled[10];
+        if (width != SERVICE_GUI_BOOKS_WIDTH)
+        {
+            for (unsigned i = 0; i < sizeof(scaled); i += 2U)
+            {
+                scaled[i] = cover_scale(p[i], width, SERVICE_GUI_BOOKS_WIDTH);
+                scaled[i + 1U] = cover_scale(p[i + 1U], height, SERVICE_GUI_BOOKS_HEIGHT);
+            }
+            p = scaled;
+        }
         lv_coord_t x = box.x1 + p[0];
         lv_coord_t y = box.y1 + p[1];
         fill.bg_color = colors[mark->color];
@@ -242,8 +266,9 @@ void service_gui_book_cover_draw(lv_event_t *event, uint16_t index)
 
     line.width = 1;
     line.color = palette->ink;
-    lv_point_t from = {box.x1 + 27, box.y1 + 38};
-    lv_point_t to = {box.x1 + 41, box.y1 + 38};
+    lv_coord_t rule_y = box.y1 + cover_scale(38, height, SERVICE_GUI_BOOKS_HEIGHT);
+    lv_point_t from = {box.x1 + cover_scale(27, width, SERVICE_GUI_BOOKS_WIDTH), rule_y};
+    lv_point_t to = {box.x1 + cover_scale(41, width, SERVICE_GUI_BOOKS_WIDTH), rule_y};
     lv_draw_line(ctx, &line, &from, &to);
     from = (lv_point_t){box.x1 + 3, box.y1};
     to = (lv_point_t){box.x1 + 3, box.y2 + 1};

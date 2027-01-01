@@ -38,6 +38,8 @@ typedef struct
     Books_StoredTypeDef Saved[BOOKS_SAVED_COUNT];
     uint16_t Count;
     uint64_t Generation;
+    uint64_t ReadBase; /**< 首次完整载入时固定。后续故障重读不能改变已排队位置的相对次序。 */
+    bool HaveBase;
     uint32_t Sequence;
     Books_LoadTypeDef Phase;
     Service_Filesystem_DirectoryHandleTypeDef Directory;
@@ -61,7 +63,8 @@ UiCellTypeDef books_resume_request;
 UiCellTypeDef books_resume_result;
 _Static_assert(sizeof(Books_ResumeRequestTypeDef) <= 8192U, "save request exceeds ui_cell copy budget");
 _Static_assert(sizeof(Books_ResumeViewTypeDef) <= 8192U, "resume view exceeds ui_cell copy budget");
-_Static_assert(SERVICE_FILESYSTEM_PATH_MAX_BYTES + 1U <= 508U - 48U, "record path exceeds slot");
+_Static_assert(SERVICE_FILESYSTEM_PATH_MAX_BYTES + 1U <= 304U - 48U, "record path exceeds slot");
+_Static_assert(BOOKS_PREVIEW_BYTES <= 408U - 306U, "chapter exceeds slot");
 static Books_StorageTypeDef store __attribute__((section(BOOKS_DATA_SECTION)));
 static Books_ResumeRequestTypeDef request_storage __attribute__((section(BOOKS_DATA_SECTION)));
 static Books_ResumeViewTypeDef view_storage __attribute__((section(BOOKS_DATA_SECTION)));
@@ -152,6 +155,13 @@ static void encode(const Books_RecordTypeDef *record, uint64_t order)
     data[42] = (uint8_t)record->Encoding;
     put_number(data + 44, record->Rewind, 4);
     strcpy((char *)data + 48, record->Path);
+    if (record->Path[0])
+    {
+        /* BKS1 预留区。零表示旧档，1..1001 分别表示 0..1000 千分比。 */
+        put_number(data + 304, record->Preview.Progress + 1U, 2);
+        strcpy((char *)data + 306, record->Preview.Chapter);
+        put_number(data + 408, record->ReadOrder, 8);
+    }
     put_number(data + 508, books_crc32(data, 508), 4);
 }
 
@@ -169,6 +179,11 @@ static uint64_t decode(const uint8_t *data, Books_RecordTypeDef *record)
     {
         return 0;
     }
+    record->ReadOrder = get_number(data + 408, 8);
+    if (record->ReadOrder > get_number(data + 8, 8))
+    {
+        return 0;
+    }
     record->Offset = get_number(data + 16, 8);
     record->Identity.Size = get_number(data + 24, 8);
     record->Identity.Head = (uint32_t)get_number(data + 32, 4);
@@ -178,6 +193,7 @@ static uint64_t decode(const uint8_t *data, Books_RecordTypeDef *record)
     record->Encoding = (Books_EncodingTypeDef)data[42];
     record->Rewind = (uint32_t)get_number(data + 44, 4);
     memcpy(record->Path, data + 48, sizeof(record->Path));
+    memset(&record->Preview, 0, sizeof(record->Preview));
     if (record->Path[0] != 0)
     {
         if ((data[6] != 1U) || (data[42] > BOOKS_ENCODING_GBK) || (strncmp(record->Path, "Books/", 6) != 0) ||
@@ -185,6 +201,31 @@ static uint64_t decode(const uint8_t *data, Books_RecordTypeDef *record)
             (record->Offset >= record->Identity.Size) || (record->Identity.Size > UINT32_MAX))
         {
             return 0;
+        }
+        uint16_t progress = (uint16_t)get_number(data + 304, 2);
+        if (!progress)
+        {
+            record->Preview.Progress = (uint16_t)(record->Offset * 1000U / record->Identity.Size);
+        }
+        else
+        {
+            const uint8_t *title = data + 306;
+            const uint8_t *end = memchr(title, 0, BOOKS_PREVIEW_BYTES);
+            if ((progress > 1001U) || !end)
+            {
+                return 0;
+            }
+            for (const uint8_t *p = title; p < end;)
+            {
+                Books_CharTypeDef ch = books_decode(BOOKS_ENCODING_UTF8, p, (uint32_t)(end - p), true);
+                if ((*p < 32U) || ((*p >= 128U) && (ch.Bytes == 1U)))
+                {
+                    return 0;
+                }
+                p += ch.Bytes;
+            }
+            record->Preview.Progress = progress - 1U;
+            memcpy(record->Preview.Chapter, title, end - title);
         }
     }
     else if ((data[6] != 2U) || (data[40] < 14U) || (data[40] > 20U) || (data[40] % 2U) || (data[41] > 1U))
@@ -288,7 +329,8 @@ static void publish(const Books_ShelfTypeDef *shelf)
             {
                 position->Encoding = record->Encoding;
                 position->Rewind = record->Rewind;
-                position->Order = saved->Order;
+                position->Order = record->ReadOrder ? record->ReadOrder : saved->Order;
+                position->Preview = record->Preview;
                 position->Offset = record->Offset;
             }
         }
@@ -351,6 +393,10 @@ static Service_StatusTypeDef transfer(unsigned side, uint32_t offset, uint32_t l
  */
 static void restart(uint32_t sequence)
 {
+    if ((store.Sequence != sequence) || store.Uncertain)
+    {
+        store.HaveBase = false;
+    }
     store.Sequence = sequence;
     store.Count = 0;
     store.Generation = 0;
@@ -425,6 +471,11 @@ static Service_StatusTypeDef load_step(void)
     {
         if (++store.Side == 2)
         {
+            if (!store.HaveBase && !store.Uncertain)
+            {
+                store.ReadBase = store.Generation;
+                store.HaveBase = true;
+            }
             store.Phase = BOOKS_LOADED;
             store.Changed = true;
             if (store.Damaged)
@@ -482,7 +533,18 @@ static Service_StatusTypeDef save(void)
     {
         return SERVICE_NOT_READY;
     }
-    Books_RecordTypeDef *record = &store.Request.Save;
+    /* 取样可能乱序完成。阅读次序以显示时为准，槽代次仍按落盘顺序递增。
+       忙时会重试同一请求，借用空闲的解码缓冲，不能在原请求上重复累加。 */
+    Books_RecordTypeDef *record = &store.Decoded;
+    *record = store.Request.Save;
+    if (record->Path[0])
+    {
+        if (record->ReadOrder > UINT64_MAX - store.ReadBase)
+        {
+            return SERVICE_NO_SPACE;
+        }
+        record->ReadOrder += store.ReadBase;
+    }
     Books_StoredTypeDef *stored = lookup(record);
     if ((stored == NULL) || (store.Generation == UINT64_MAX))
     {
@@ -493,6 +555,12 @@ static Service_StatusTypeDef save(void)
         record->Offset = stored->Record.Offset;
         record->Rewind = stored->Record.Rewind;
         record->Encoding = stored->Record.Encoding;
+        record->Preview = stored->Record.Preview;
+    }
+    else if (record->Path[0] && !record->Preview.Chapter[0] && (record->Offset == stored->Record.Offset))
+    {
+        /* 重开同一页又立即离开，索引尚未完成时保留已核验过的章名。 */
+        strcpy(record->Preview.Chapter, stored->Record.Preview.Chapter);
     }
     if (!record->Path[0] && stored->Order)
     {
@@ -516,6 +584,10 @@ static Service_StatusTypeDef save(void)
         }
     }
     uint64_t order = store.Generation + 1U;
+    if (order < record->ReadOrder)
+    {
+        order = record->ReadOrder;
+    }
     encode(record, order);
     Service_StatusTypeDef status = transfer(side, (slot - 1U) * BOOKS_SLOT_BYTES, BOOKS_SLOT_BYTES, true);
     if (status == SERVICE_OK)

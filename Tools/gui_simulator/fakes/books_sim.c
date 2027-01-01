@@ -18,7 +18,7 @@ static char parent[256];
 
 /**
  * @brief 模拟两次步骤之间快速换卡，卷序号跳二。
- * @param[in] fixture 0 空，1 单本，2 混合，3 满架，4 超限，5 缺目录，6 读取失败，7 相似长名，8 路径上限满架，9 阅读故障与恢复。
+ * @param[in] fixture 0 空，1 单本，2 混合，3 满架，4 超限，5 缺目录，6 读取失败，7 相似长名，8 路径上限满架，9 阅读故障与恢复，10 满架移走第一本。
  */
 void books_sim_card(unsigned fixture)
 {
@@ -134,6 +134,10 @@ Service_StatusTypeDef Service_Filesystem_ReadDirectory(Service_Filesystem_Direct
         {
             strcpy(entry->Name, "Harbor.txt");
         }
+    }
+    if ((sample == 10U) && (i < 29U))
+    {
+        (void)snprintf(entry->Name, sizeof(entry->Name), "Book %02u.txt", 30U - i);
     }
     if ((sample == 3U) || (sample == 4U))
     {

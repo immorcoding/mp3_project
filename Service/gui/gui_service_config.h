@@ -43,6 +43,7 @@
 #define SERVICE_GUI_MUSIC_PLAY_ICON_SHIFT_X    (1)    /* 播放三角形质心偏左约 1.5 px，右移 1 px 光学居中；暂停与两侧键图标不移。 */
 
 /* view/gui_service_view_books.c */
+#define SERVICE_GUI_BOOKS_CARD_GAP    88   /* 续读卡片和下方间隔，像素。 */
 #define SERVICE_GUI_BOOKS_COLUMNS     3    /* 纵向书架每行列数。 */
 #define SERVICE_GUI_BOOKS_WIDTH       64   /* 单本宽度，像素。 */
 #define SERVICE_GUI_BOOKS_HEIGHT      88   /* 封面高度，像素。 */

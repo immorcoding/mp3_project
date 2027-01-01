@@ -21,12 +21,14 @@ typedef struct
 {
     bool Failed;
     bool Dirty;
+    uint64_t ReadOrder;
     bool Preserve;
     uint64_t Offset;
     uint64_t Size;
     uint32_t Rewind;
     Books_EncodingTypeDef Encoding;
     uint32_t Since;
+    Books_PreviewTypeDef Preview;
 } GuiResume_PageTypeDef;
 
 typedef struct
@@ -34,6 +36,7 @@ typedef struct
     const Books_ShelfTypeDef *Shelf;
     GuiResume_PageTypeDef Pages[BOOKS_MAX_COUNT];
     uint16_t Selected;
+    uint64_t ReadSerial;
     bool Moved;
     bool Visible;
     bool Probing;
@@ -165,6 +168,8 @@ static void queue_page(uint16_t index)
         pending->Record.Offset = page->Offset;
         pending->Record.Rewind = page->Rewind;
         pending->Record.Encoding = page->Encoding;
+        pending->Record.Preview = page->Preview;
+        pending->Record.ReadOrder = page->ReadOrder;
         pending->Preserve = page->Preserve;
     }
 }
@@ -190,10 +195,29 @@ void gui_resume_exit(void)
  * @param[in] size 同会话字节总长。
  * @param[in] encoding 已判定的编码，只有公共前缀时可未定。
  * @param[in] rewind 本页之前的可信检查点，用于恢复后逆向翻页。
+ * @param[in] progress 可见页的全书千分比。
+ * @param[in] chapter UTF-8 章名或状态，索引未完成时传空串。
  */
-void gui_resume_visible(uint64_t offset, uint64_t size, Books_EncodingTypeDef encoding, uint64_t rewind)
+void gui_resume_visible(uint64_t offset, uint64_t size, Books_EncodingTypeDef encoding, uint64_t rewind,
+                        uint16_t progress, const char *chapter)
 {
     GuiResume_PageTypeDef *page = &resume.Pages[resume.Selected];
+    size_t length = strlen(chapter);
+    if (length >= sizeof(page->Preview.Chapter))
+    {
+        length = sizeof(page->Preview.Chapter) - 1U;
+        while (((uint8_t)chapter[length] & 0xc0U) == 0x80U)
+        {
+            --length;
+        }
+    }
+    for (size_t i = 0; i < length; ++i)
+    {
+        page->Preview.Chapter[i] = (uint8_t)chapter[i] < 32U ? ' ' : chapter[i];
+    }
+    page->Preview.Chapter[length] = 0;
+    page->Preview.Progress = progress;
+    page->ReadOrder = ++resume.ReadSerial;
     page->Size = size;
     page->Rewind = (uint32_t)rewind;
     page->Encoding = encoding;
@@ -215,6 +239,22 @@ void gui_resume_moved(void)
 /**
  * @brief 供书架使用，仅返回当前架内已经比对过完整身份的已提交记录。
  * @param[in] shelf_index 原始架内下标。
+ * @return GUI 本圈内有效的已提交记录，未核验或未读时为空。
+ */
+const Books_PositionTypeDef *gui_resume_saved(uint16_t shelf_index)
+{
+    if ((shelf_index >= resume.Shelf->Count) || (resume.View.Volume != resume.Shelf->VolumeSequence) ||
+        !resume.View.Ready || (resume.View.Positions[shelf_index].Order == 0) ||
+        (resume.View.Positions[shelf_index].Offset >= resume.Request.Checked[shelf_index].Size))
+    {
+        return NULL;
+    }
+    return &resume.View.Positions[shelf_index];
+}
+
+/**
+ * @brief 取得已核验的位置，恢复时还需和实际打开的文件长度核对。
+ * @param[in] shelf_index 原始架内下标。
  * @param[out] offset 原文页首。
  * @param[out] size 原文件长度。
  * @param[out] order 最近阅读顺序。
@@ -222,15 +262,14 @@ void gui_resume_moved(void)
  */
 bool gui_resume_position(uint16_t shelf_index, uint64_t *offset, uint64_t *size, uint64_t *order)
 {
-    if ((shelf_index >= resume.Shelf->Count) || (resume.View.Volume != resume.Shelf->VolumeSequence) ||
-        !resume.View.Ready || (resume.View.Positions[shelf_index].Order == 0) ||
-        (resume.View.Positions[shelf_index].Offset >= resume.Request.Checked[shelf_index].Size))
+    const Books_PositionTypeDef *saved = gui_resume_saved(shelf_index);
+    if (!saved)
     {
         return false;
     }
-    *offset = resume.View.Positions[shelf_index].Offset;
+    *offset = saved->Offset;
     *size = resume.Request.Checked[shelf_index].Size;
-    *order = resume.View.Positions[shelf_index].Order;
+    *order = saved->Order;
     return true;
 }
 
@@ -442,13 +481,14 @@ void gui_resume_idle(void)
 
 /**
  * @brief GUI 每圈采收已提交记录；保存请求在收到对应序号前一直保留，防止跨书退出丢失。
+ * @return 本圈采收到新快照时为真，书架据此检查阅读顺序。
  */
-void gui_resume_step(void)
+bool gui_resume_step(void)
 {
     uint32_t now = xTaskGetTickCount();
     uint32_t errors = resume.View.Errors;
-    if (ui_cell_read_if_changed(&books_resume_result, &resume.View, &resume.Seen) &&
-        (errors != resume.View.Errors))
+    bool updated = ui_cell_read_if_changed(&books_resume_result, &resume.View, &resume.Seen);
+    if (updated && (errors != resume.View.Errors))
     {
         gui_resume_warn(resume.View.Failed ? "Save failed" : "Reading record damaged");
         resume.RepeatWarning = !resume.View.Failed && (resume.Selected == BOOKS_MAX_COUNT);
@@ -487,4 +527,5 @@ void gui_resume_step(void)
     {
         resume.Changed = false;
     }
+    return updated;
 }

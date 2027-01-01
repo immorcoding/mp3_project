@@ -3,9 +3,10 @@
 [view](../../view/README.md) 在 Main 的 Books 页创建固定标题、状态文字和三列滚动区，沿用主题共享颜色与曲名 12 px 字体。此模块只在 GUI 任务中经句柄绑定下标、更新文本、绘制封面和处理手势，既不访问文件，也不包含 APP 头。
 
 - `Service_GUI_BooksApply` 接受一整份书名、说明、计数和状态文本。标签拷贝内容，应用可复用源缓冲。换架清选中并滚回起点。手指仍按住旧封面时忽略本次按压直到松手，避免快速换卡后误选同位置的新书。控件最多 30 组，常驻于 Main。
-- 三列书架首行紧跟标题。64 × 88 的封面左侧有书脊，上方书名最多两行。下方图案由 [插画绘制](gui_service_book_cover.c) 在 LVGL 重画可见封面时组合图元，复用圆角遮罩，不创建图元对象或整架位图。书架只保存 30 个 32 位散列。按 UTF-8 主名和小写 .txt 计算 FNV-1a，以右移 3 位对 12 取余选[配色](../../theme/README.md)，右移 7 位对 8 取余选图案。目录、排序和系统外观不参与，散列不用于选书。
+- 有匹配记录时，在三列书架前显示 Continue 卡片，含 44 × 62 缩略图、书名、单行章名或状态、全书百分比与进度条。卡片和首本封面共用短按与长按规则，随网格纵滑。已读书显示进度，子目录书追加父目录。没有匹配记录时，三列书架首行紧跟标题。
+- 64 × 88 的封面左侧有书脊，上方书名最多两行。下方图案由 [插画绘制](gui_service_book_cover.c) 在 LVGL 重画可见封面时组合图元，复用圆角遮罩，不创建图元对象或整架位图。网格和缩略图各按可绘制的位置保存一个 32 位散列。按 UTF-8 主名和小写 .txt 计算 FNV-1a，以右移 3 位对 12 取余选[配色](../../theme/README.md)，右移 7 位对 8 取余选图案。目录、排序和系统外观不参与，散列不用于选书。
 - 只有一个全名提示标签。长按时先让 LVGL 还原标题中的省略号，复制全名后恢复两行排版，提示放在手指对侧，特长标题居中。松手、拖动、按压丢失或换架均收起。内容不足一屏时也按 LVGL 的滑动阈值过滤短按。
-- 纵滑由书架处理，横滑由 Main 翻页。短按经输入单槽发 `SERVICE_GUI_INPUT_BOOK_SELECT`，参数为当前架内零基下标。应用把下标结合已显示的快照转换为选书路径。
+- 纵滑由书架处理，横滑由 Main 翻页。短按经输入单槽发 `SERVICE_GUI_INPUT_BOOK_SELECT`，参数为显示项携带的原始架内零基下标。应用把下标结合已显示的快照转换为选书路径。
 
 ## 阅读层
 
@@ -25,4 +26,4 @@
 
 应用通过 `Service_GUI_ReadingNotice` 同步传入英文保存或换档提示，传空指针收起。书架与阅读层各有一个常驻隐藏标签，提示不重排正文，阅读提示位于导航下方，点按不穿透。提示期限由应用按 GUI 步维护。
 
-用 [模拟器](../../../../Tools/gui_simulator/README.md) 的 books、books_hold、reader、reader_turns、reader_size、reader_preferences、reader_chapters、reader_navigation、reader_directory、reader_seek、reader_seek_pending、reader_resume、reader_resume_chapter、reader_errors、reader_no_font、pager 场景验证。模拟器 H 键查看堆余量，真实触摸、拖动帧耗时和并发播放由板测验证。
+用 [模拟器](../../../../Tools/gui_simulator/README.md) 的 books、books_hold、books_continue、books_recent、books_title、reader、reader_turns、reader_size、reader_preferences、reader_chapters、reader_navigation、reader_directory、reader_seek、reader_seek_pending、reader_resume、reader_resume_chapter、reader_errors、reader_no_font、pager 场景验证。模拟器 H 键查看堆余量，真实触摸、拖动帧耗时和并发播放由板测验证。

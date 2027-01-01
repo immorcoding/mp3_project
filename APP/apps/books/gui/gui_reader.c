@@ -173,6 +173,8 @@ static uint16_t chapter_at(uint16_t progress)
     return next_chapter(progress_target(progress));
 }
 
+static uint64_t rewind_start(uint64_t start);
+
 /**
  * @brief 只发布稳定可见页的导航数据，逆翻和定位过程中的中间页不改变当前章。
  */
@@ -192,6 +194,10 @@ static void publish_navigation(void)
         .Title = chapter_title
     };
     (void)Service_GUI_ReaderNavigation(&state);
+    const char *chapter = state.Current ? chapter_title(state.Current) :
+                          (state.Status ? state.Status : "Preface");
+    gui_resume_visible(session.Current.Start, session.Size, session.Encoding, rewind_start(session.Current.Start),
+                       state.Progress, session.Index.State == BOOKS_INDEX_PENDING ? "" : chapter);
 }
 
 /**
@@ -677,7 +683,6 @@ static void layout_step(void)
     session.Seek = 0;
     session.Current = range;
     publish_navigation();
-    gui_resume_visible(range.Start, session.Size, session.Encoding, rewind_start(range.Start));
     if (session.HeadingRows)
     {
         (void)Service_GUI_ReaderOpening(session.Heading, session.HeadingRows, page->Text);

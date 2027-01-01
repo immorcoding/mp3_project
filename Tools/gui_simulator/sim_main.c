@@ -31,6 +31,8 @@
 #include "lvgl.h"
 
 #include "APP/apps/app_table.h"
+#include "APP/apps/books/books_app.h"
+#include "APP/apps/books/gui/gui_books.h"
 #include "Service/gui/gui_service.h"
 #include "Service/gui/view/gui_service_view.h"
 #include "fakes/playback_sim.h"
@@ -56,6 +58,18 @@ static void sim_handle_key(char key)
     if ((key >= '0') && (key <= '9'))
     {
         books_sim_card((unsigned)(key - '0'));
+        return;
+    }
+    if ((key == 'u') || (key == 'U'))
+    {
+        books_sim_card(10U);
+        return;
+    }
+    if ((key == 'y') || (key == 'Y'))
+    {
+        /* 脚本在书架空闲时重启 Books，机内盘字节不清除。 */
+        books_boot_init();
+        gui_books_init();
         return;
     }
     if ((key == 'k') || (key == 'K'))
