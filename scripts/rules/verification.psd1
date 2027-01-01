@@ -377,18 +377,22 @@
             )
         }
         @{
-            # 设置应用（#252）：只读快照存储与默认值、GUI 分区外观映射/即时切换/音量调节与防刷屏日志、前后台空闲入口。
+            # 设置应用（#252/#255）：只读快照存储与默认值、GUI 分区外观/音量/About 交接、前台卷与结温低频采样、后台入口。
             Name = 'settings'
             PathPatterns = @(
                 '^APP/apps/settings/'
-                '^APP/tasks/foreground/foreground_task_config\.h$'
+                '^APP/ui_cell/'
+                '^APP/tasks/foreground/foreground_task(?:_config)?\.h$'
                 '^APP/tasks/background/background_task_config\.h$'
+                '^APP/tasks/volume/volume_event\.h$'
                 '^Service/gui/gui_service\.h$'
                 '^Service/service\.h$'
                 '^Service/log/log_service(?:_config)?\.h$'
                 '^Platform/platform\.h$'
                 '^Platform/lcd/platform_lcd\.h$'
+                '^Platform/temp/platform_temp\.h$'
                 '^Adapters/cortex/cache/cortex_m7_dcache_adapter_config\.h$'
+                '^Adapters/cortex/cycle_counter/cortex_m7_cycle_counter_adapter\.h$'
                 '^Tests/stubs/freertos/'
                 '^Tests/stubs/lock_env/'
                 '^Tests/settings/'
@@ -444,8 +448,10 @@
         '^Service/resource/resource_service\.h$'
         '^Adapters/cortex/cycle_counter/cortex_m7_cycle_counter_adapter\.h$'
         '^Service/filesystem/filesystem_types\.h$'
-        # 模拟器编译真实 Settings 应用（注册表、只读快照、GUI 分区与空闲前后台入口）。
+        # 模拟器编译真实 Settings 应用（注册表、只读快照、GUI 分区、About 与前台结温/卷状态同步）。
         '^APP/apps/settings/'
+        '^APP/tasks/volume/volume_event\.h$'
+        '^Platform/temp/platform_temp\.h$'
     )
 
     # 无法映射的可执行、构建或 Harness 变化保守回退到全部主机测试。

@@ -18,9 +18,11 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "APP/apps/settings/settings_about.h"
 #include "APP/apps/settings/settings_config.h"
 #include "APP/apps/settings/settings_snapshot.h"
 #include "APP/apps/settings/settings_store.h"
+#include "APP/ui_cell/ui_cell.h"
 #include "Middlewares/Third_Party/FreeRTOS/Source/include/FreeRTOS.h"
 #include "Middlewares/Third_Party/FreeRTOS/Source/include/task.h"
 #include "Service/log/log_service.h"
@@ -38,6 +40,12 @@ typedef struct
     bool volume_log_dirty;
     uint32_t volume_log_dirty_tick_ms;
     uint8_t volume_last_logged;
+    Settings_AboutResultTypeDef about_result;
+    uint32_t about_result_seen;
+    bool about_visible_sent;
+    bool about_visible_dirty;
+    bool about_touch_last;
+    bool about_cjk_last;
 } GUI_SettingsStateTypeDef;
 
 static GUI_SettingsStateTypeDef gui_settings_state
@@ -61,6 +69,69 @@ static void gui_settings_apply_view(void)
     view_state.session_only = gui_settings_state.session_only;
 
     (void)Service_GUI_SettingsApply(&view_state);
+}
+
+/**
+ * @brief 把当前缓存的 About 前台结果与 GUI 只读状态组装并刷新到 About 卡片。
+ */
+static void gui_settings_apply_about_view(void)
+{
+    Service_GUI_SettingsAboutTypeDef about_view;
+
+    settings_about_build_view(&about_view,
+                              &gui_settings_state.about_result,
+                              gui_settings_state.about_touch_last,
+                              gui_settings_state.about_cjk_last);
+    (void)Service_GUI_SettingsAboutApply(&about_view);
+}
+
+/**
+ * @brief 同步 Settings 可见性需求格与 About 结果格，仅在状态变化时刷新 About 卡片。
+ * @note  完全无阻塞（ui_cell_try_write / ui_cell_read_if_changed），不调用任何文件或阻塞硬件接口。
+ */
+static void gui_settings_sync_about(void)
+{
+    const bool visible = Service_GUI_IsSettingsVisible();
+    const bool touch_ok = Service_GUI_IsTouchAvailable();
+    const bool cjk_ready = Service_GUI_IsTrackFontCjkReady();
+    bool about_dirty = false;
+
+    if (visible != gui_settings_state.about_visible_sent)
+    {
+        gui_settings_state.about_visible_dirty = true;
+    }
+
+    if (gui_settings_state.about_visible_dirty)
+    {
+        Settings_AboutRequestTypeDef req;
+
+        req.settings_visible = visible;
+        if (ui_cell_try_write(&settings_cell_about_request, &req))
+        {
+            gui_settings_state.about_visible_sent = visible;
+            gui_settings_state.about_visible_dirty = false;
+        }
+    }
+
+    if (ui_cell_read_if_changed(&settings_cell_about_result,
+                                &gui_settings_state.about_result,
+                                &gui_settings_state.about_result_seen))
+    {
+        about_dirty = true;
+    }
+
+    if ((touch_ok != gui_settings_state.about_touch_last) ||
+        (cjk_ready != gui_settings_state.about_cjk_last))
+    {
+        gui_settings_state.about_touch_last = touch_ok;
+        gui_settings_state.about_cjk_last = cjk_ready;
+        about_dirty = true;
+    }
+
+    if (about_dirty)
+    {
+        gui_settings_apply_about_view();
+    }
 }
 
 /**
@@ -197,7 +268,13 @@ void gui_settings_init(void)
     (void)memset(&gui_settings_state, 0, sizeof(gui_settings_state));
     Settings_SnapshotRead(&gui_settings_state.current);
     gui_settings_state.volume_last_logged = gui_settings_state.current.VolumePercent;
+    gui_settings_state.about_touch_last = Service_GUI_IsTouchAvailable();
+    gui_settings_state.about_cjk_last = Service_GUI_IsTrackFontCjkReady();
+    (void)ui_cell_read_if_changed(&settings_cell_about_result,
+                                  &gui_settings_state.about_result,
+                                  &gui_settings_state.about_result_seen);
     gui_settings_apply_view();
+    gui_settings_apply_about_view();
 }
 
 /**
@@ -256,6 +333,7 @@ void gui_settings_step(const Service_GUI_InputTypeDef *input)
         (void)gui_settings_apply_appearance(gui_settings_state.pending_appearance, true);
     }
 
+    gui_settings_sync_about();
     gui_settings_flush_volume_log_if_due(now_ms);
 }
 

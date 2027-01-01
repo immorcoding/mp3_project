@@ -34,7 +34,8 @@ cmake --build build/gui_simulator
 | `--out-dir DIR` | 截图目录，默认当前目录 |
 | `--hidden` | 不显示窗口 |
 | `--realtime` | 脚本模式下仍按墙钟运行 |
-| `--font-unavailable` | 启动时不安装字体资源：`Service_Resource_GetFont()` 报告不可用（同板上仍是资源包 v2），GUI 记 WARN，唱盘页曲名与 Queue 曲名、歌手回退 Montserrat 12 |
+| `--font-unavailable` | 启动时不安装字体资源：`Service_Resource_GetFont()` 报告不可用（同板上仍是资源包 v2），GUI 记 WARN，唱盘页曲名与 Queue 曲名、歌手回退 Montserrat 12，Settings About 的 `Touch / Font` 显示 `OK / Built-in` |
+| `--flash-unavailable` | 启动时模拟 Flash 机内卷未挂载（`volume_status(VOLUME_ID_FLASH).Mounted = false`），Settings About 的 `Internal Flash` 显示强调色 `Unavailable` |
 
 示例（解锁、播放、切到 Queue 并截图）：
 
@@ -84,6 +85,8 @@ LVGL 在动画链表为空时暂停动画定时器、新动画开始时恢复，
 | 音乐前台流程：`music_foreground_step()`、`music_foreground_boot_init()`，以及前台任务的叫醒函数 `foreground_task_wake()`、读音频块池就绪数的 `audio_reader_block_*` | `fakes/music_sim.c`（#218，取代 `fakes/storage_sim.c`）：16 首固定曲目——原 10 首英文曲目（第 0–9 首，没有目录与扩展名）、5 个中文与文件名规则样本（第 10–14 首：`Music/a.b.MP3`、`Music/繁體 龍 喆 镕.mp3`、中文长名、`Music/Jay Chou 周杰伦 - 晴天.mp3`、`Music/晴天.mp3`）、最后一首超长英文名（第 15 首，需要滚动；开播后按上一首先绕到它，再依次到第 14、13…首）；超过一窗 12 条，Queue 滚到末尾时按窗口协议换窗。`E` 键切换空库；窗口行与曲名都按生产给出 {曲目显示名 `Title`, 歌手 `Artist`}（窗口行不含路径）：`music_sim_tags` 中的第 5 首（`Experience`）给出假 TIT2 `Experience (Einaudi Live)` 与 TPE1 `Ludovico Einaudi`，位置 6（`Merry Christmas Mr. Lawrence`）给出同名 TIT2 与多值 TPE1 连写的 `Ryuichi Sakamoto / David Sylvian`，第 7 首（`Kiss the Rain`）给出假 TIT2 `Kiss the Rain (Live)`、无 TPE1，位置 8 给出中文 TIT2 `晴天（2003 年演唱会现场版）` 与 TPE1 `周杰伦`，位置 9 给出 `Beyoncé® – Halo™` 与宽于 Queue 一行的西文 TPE1（不读标签字节，替代生产 `catalog_track_text_read()` 的“取到”结果），其余曲目经真实的 `catalog_display_name()` 回退文件主名、歌手为空。**经真实的 `ui_cell` 格子发布**：读 GUI 写的两个需求格，把结果写进两个结果格，结果带回所答的需求序号。**保持“一次答一个”的节奏**（窗口和曲名各一个应答者）：手上有需求时不看新需求，等够延迟后回答手上这个；答完隔一圈才取最新值；最新值和上次答过的相同就不答；启动和重新挂载时必答；每圈顺序是 假前台 → 假播放 → GUI step，所以应答落在和旧假 Storage 相同的圈上，42 个场景的帧哈希不变。窗口一次填完，不模拟生产的逐步读一行、行缓存与 `SERVICE_BUSY` 重试（GUI 侧只见整窗，二者不可区分）；不模拟打开失败、读取错误等标签侧回退与读取耗时；名称同生产：代次不符、越界或未挂载应答代次 0；脚本开关 `--name-fail`、`--name-delay`、`--window-delay`；另给假播放后端提供当前代次与曲目数 |
 | `APP/tasks/playback`：`playback_contract.h` 的 `playback_command_send()` / `playback_snapshot_read()` | `fakes/playback_sim.c`：命令 FIFO 深度取 `PLAYBACK_COMMAND_QUEUE_DEPTH`（8）；`sim_main.c` 每圈在各应用 `gui_step` 之前调 `playback_sim_step()`，把 FIFO 取空并回显序号（挂起时跳过），再按虚拟时钟推进；按 #71 K3 命令表、K4 字段与 K5 转换点响应；每次从曲首开启一首（SELECT、播放/暂停中 NEXT/PREV、停止态开播、播完前进、跳过坏文件后开下一首）`TrackStartCount` 加 1；SEEK 先核对曲目身份（停止态、无当前曲、身份不符、开启中或总时长未知一律忽略并回显），然后 `PositionMs = min(TargetMs, DurationMs)`，`TrackStartCount` 不变，播放中落在末尾则下一圈按播完前进、暂停中停在末尾；FIFO 里连续的 SEEK 只执行最后一条（最新者胜），被跳过的同样回显；`--seek-echo-delay` 拉长 SEEK 的回显；开启后约 100 ms 应答：确认代次（开机首播从代次 0 变为当前代次）、给出总时长（第 k 首 2:30 + k × 10 s），或按 CATALOG_CHANGED / NO_TRACK 停止，或按 `B` 键排队的坏文件跳过（B5）；无卡（假前台未挂载）时不等，开启当圈按 NOT_READY 停止，GUI step 之前已停止，同产品音频读取任务见曲库代次 0 立刻应答（#194 第 15 条、#219）；播放中位置按虚拟时钟前进，播完自动前进；拔卡时有流则按 CARD_REMOVED 停止；`R` 键注入其余停止原因，AUDIO_FAULT 锁存（K3、B10） |
 | `Service/log`：`Service_Log_Post()` | `fakes/log_sim.c`：同步打印 `[log] <等级> <tag>: <text>` |
+| `APP/tasks/volume`：`volume_status()` / `volume_event_capacity()` | `fakes/volume_sim.c`：SD 挂载状态与代次联动 `music_sim`（挂载容量固定 `31914983424 B` 即 `29.7 GB`，按 `C` 键实时刷新）；Flash 默认就绪，传 `--flash-unavailable` 模拟未挂载 |
+| `Platform/temp`：`Platform_Temp_Init()` / `Platform_Temp_Read()` | `fakes/platform_temp_sim.c`：确定性递增结温替身（首次 `41.8 C`，后续每次采样 `+0.5 C` 并打印 `[temp]` 日志，供核对 2 s 周期刷新与锁屏/离屏停采） |
 
 ## 已知差异
 

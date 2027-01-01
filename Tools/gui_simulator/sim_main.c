@@ -36,8 +36,10 @@
 #include "Service/gui/gui_service.h"
 #include "Service/gui/view/gui_service_view.h"
 #include "fakes/playback_sim.h"
+#include "fakes/platform_temp_sim.h"
 #include "fakes/resource_sim.h"
 #include "fakes/music_sim.h"
+#include "fakes/volume_sim.h"
 #include "sim_clock.h"
 #include "sim_display.h"
 #include "sim_script.h"
@@ -230,6 +232,8 @@ int main(int argc, char *argv[])
         return 1;
     }
 
+    volume_sim_init(!options.flash_unavailable);
+    platform_temp_sim_init();
     app_table_boot_init();
     playback_sim_init();
     for (size_t i = 0U; i < app_table_count; i++)

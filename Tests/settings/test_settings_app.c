@@ -17,7 +17,10 @@
 #include "APP/apps/settings/settings_foreground.h"
 #include "APP/apps/settings/settings_snapshot.h"
 #include "APP/tasks/background/background_task_config.h"
+#include "APP/tasks/foreground/foreground_task.h"
 #include "APP/tasks/foreground/foreground_task_config.h"
+#include "APP/tasks/volume/volume_event.h"
+#include "Platform/temp/platform_temp.h"
 #include "Service/gui/gui_service.h"
 #include "Service/log/log_service.h"
 #include "freertos_stub.h"
@@ -78,6 +81,91 @@ Service_StatusTypeDef Service_GUI_SettingsApply(const Service_GUI_SettingsStateT
     fake_gui.settings_apply_calls++;
     fake_gui.last_settings_state = *state;
     return SERVICE_OK;
+}
+
+/**
+ * @brief About 显示刷新最小桩（详细 About 验证位于 test_settings_about.c）。
+ * @param[in] about About 显示参数。
+ * @return SERVICE_OK。
+ */
+Service_StatusTypeDef Service_GUI_SettingsAboutApply(const Service_GUI_SettingsAboutTypeDef *about)
+{
+    (void)about;
+    return SERVICE_OK;
+}
+
+/**
+ * @brief Settings 可见性最小桩（默认不可见）。
+ * @return false。
+ */
+bool Service_GUI_IsSettingsVisible(void)
+{
+    return false;
+}
+
+/**
+ * @brief 触摸可用性最小桩。
+ * @return true。
+ */
+bool Service_GUI_IsTouchAvailable(void)
+{
+    return true;
+}
+
+/**
+ * @brief 12 px 中文字库就绪最小桩。
+ * @return true。
+ */
+bool Service_GUI_IsTrackFontCjkReady(void)
+{
+    return true;
+}
+
+/**
+ * @brief 前台任务叫醒最小桩。
+ */
+void foreground_task_wake(void)
+{
+}
+
+/**
+ * @brief 卷状态最小桩。
+ * @param[in] volume 卷编号。
+ * @return 未挂载状态。
+ */
+Volume_StatusTypeDef volume_status(Volume_IdTypeDef volume)
+{
+    Volume_StatusTypeDef empty = {false, 0U};
+
+    (void)volume;
+    return empty;
+}
+
+/**
+ * @brief 卷容量快照最小桩。
+ * @param[in] volume 卷编号。
+ * @param[out] capacity_bytes 输出 0。
+ * @return true。
+ */
+bool volume_event_capacity(Volume_IdTypeDef volume, uint64_t *capacity_bytes)
+{
+    (void)volume;
+    if (capacity_bytes != NULL)
+    {
+        *capacity_bytes = 0ULL;
+    }
+    return true;
+}
+
+/**
+ * @brief 结温读取最小桩。
+ * @param[out] temperature_mC 未使用。
+ * @return PLATFORM_TEMP_ERROR。
+ */
+Platform_StatusTypeDef Platform_Temp_Read(int32_t *temperature_mC)
+{
+    (void)temperature_mC;
+    return PLATFORM_TEMP_ERROR;
 }
 
 /**

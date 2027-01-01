@@ -8,8 +8,11 @@
 #ifndef GUI_SERVICE_MAIN_PAGER_H
 #define GUI_SERVICE_MAIN_PAGER_H
 
+#include <stdbool.h>
+
 #include "Service/service.h"
 
 Service_StatusTypeDef service_gui_main_pager_prepare(void);
+bool service_gui_main_pager_is_settings_active(void);
 
 #endif /* GUI_SERVICE_MAIN_PAGER_H */

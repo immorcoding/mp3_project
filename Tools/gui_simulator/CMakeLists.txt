@@ -85,6 +85,7 @@ list(APPEND APP_GUI_MUSIC_SOURCES
     "${REPO_ROOT}/APP/apps/music/music_display_stats.c"
     "${REPO_ROOT}/APP/apps/music/music_hook_pageturn.c"
     "${REPO_ROOT}/APP/apps/app_table_boot.c"
+    "${REPO_ROOT}/APP/apps/settings/settings_about.c"
     "${REPO_ROOT}/APP/apps/settings/settings_app.c"
     "${REPO_ROOT}/APP/apps/settings/settings_background.c"
     "${REPO_ROOT}/APP/apps/settings/settings_foreground.c"
@@ -119,12 +120,14 @@ add_executable(gui_simulator
     sim_script.c
     fakes/platform_lcd_sim.c
     fakes/platform_touch_sim.c
+    fakes/platform_temp_sim.c
     fakes/freertos_sim.c
     fakes/resource_sim.c
     fakes/music_sim.c
     fakes/playback_sim.c
     fakes/log_sim.c
     fakes/music_background_sim.c
+    fakes/volume_sim.c
     ${SERVICE_GUI_SOURCES}
     ${RESOURCE_PACK_SOURCES}
     ${APP_GUI_MUSIC_SOURCES}
@@ -136,6 +139,11 @@ target_include_directories(gui_simulator PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}"
     "${CMAKE_CURRENT_LIST_DIR}/shim"
     "${REPO_ROOT}"
+)
+# 固定模拟器的 Firmware 版本字符串，避免随 git commit SHA 变化导致场景帧哈希漂移。
+target_compile_definitions(gui_simulator PRIVATE
+    SETTINGS_ABOUT_FW_VERSION_OVERRIDE="0.12.0"
+    SETTINGS_ABOUT_FW_BUILD_TYPE_OVERRIDE="Sim"
 )
 target_compile_features(gui_simulator PRIVATE c_std_11)
 target_compile_options(gui_simulator PRIVATE -Wall -Wextra)

@@ -7,17 +7,51 @@ enable_testing()
 # 构建目标名故意取短（set_app_tests）：防 pre-push 临时目录触发 Windows MAX_PATH（260）溢出。
 add_executable(set_app_tests
     test_settings_app.c
+    ../../APP/apps/settings/settings_about.c
     ../../APP/apps/settings/settings_app.c
     ../../APP/apps/settings/settings_background.c
     ../../APP/apps/settings/settings_foreground.c
     ../../APP/apps/settings/settings_store.c
     ../../APP/apps/settings/gui/gui_settings.c
+    ../../APP/ui_cell/ui_cell.c
+    ../../APP/ui_cell/ui_cell_stats.c
     ../stubs/freertos/freertos_stub.c
+    ../stubs/lock_env/lock_env_cycle_counter.c
     ../stubs/lock_env/lock_env_log.c
 )
 
 target_include_directories(set_app_tests BEFORE PRIVATE ../stubs/freertos ../stubs/lock_env ../..)
+target_compile_definitions(set_app_tests PRIVATE
+    SETTINGS_ABOUT_FW_VERSION_OVERRIDE="testfw"
+    SETTINGS_ABOUT_FW_BUILD_TYPE_OVERRIDE="Host"
+)
 target_compile_features(set_app_tests PRIVATE c_std_11)
 target_compile_options(set_app_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 
 add_test(NAME settings_app COMMAND set_app_tests)
+
+# 短目标名 set_about_tests：覆盖 About 5 行纯格式化、卷变化映射与前台低频结温采样。
+add_executable(set_about_tests
+    test_settings_about.c
+    ../../APP/apps/settings/settings_about.c
+    ../../APP/apps/settings/settings_app.c
+    ../../APP/apps/settings/settings_background.c
+    ../../APP/apps/settings/settings_foreground.c
+    ../../APP/apps/settings/settings_store.c
+    ../../APP/apps/settings/gui/gui_settings.c
+    ../../APP/ui_cell/ui_cell.c
+    ../../APP/ui_cell/ui_cell_stats.c
+    ../stubs/freertos/freertos_stub.c
+    ../stubs/lock_env/lock_env_cycle_counter.c
+    ../stubs/lock_env/lock_env_log.c
+)
+
+target_include_directories(set_about_tests BEFORE PRIVATE ../stubs/freertos ../stubs/lock_env ../..)
+target_compile_definitions(set_about_tests PRIVATE
+    SETTINGS_ABOUT_FW_VERSION_OVERRIDE="testfw"
+    SETTINGS_ABOUT_FW_BUILD_TYPE_OVERRIDE="Host"
+)
+target_compile_features(set_about_tests PRIVATE c_std_11)
+target_compile_options(set_about_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+
+add_test(NAME settings_about COMMAND set_about_tests)

@@ -10,6 +10,7 @@
 
 #include <stdint.h>
 
+void settings_foreground_boot_init(void);
 uint32_t settings_foreground_step(void);
 
 #endif /* SETTINGS_FOREGROUND_H */
