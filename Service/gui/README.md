@@ -8,6 +8,8 @@
 
 ## 公开 Interface
 
+- `Service_GUI_GetHeapPeak()` 允许 Monitor 读取最近公布的 LVGL 堆峰值字节数，首次采样前为零。GUI 线程每五秒在 `Service_GUI_Process()` 内取库报告的历史分配峰值及当次总量减空闲量，保留较大值和历次最大值。仅覆盖 LVGL 自身 256 KiB 堆，重分配等短时变化可能漏采，不含静态 SDRAM 和 RTOS 堆。
+
 [书架](main/books/README.md) 的 `Service_GUI_BooksApply` 更新整架，`Service_GUI_ReaderMeasure` 按请求选择字号并返回实际字号和排版度量，`Service_GUI_ReaderNight` 切换独立的阅读配色，`Service_GUI_ReaderApply` 显示或关闭阅读层，均只由完成初始化的 GUI 任务调用。
 
 - `Service_GUI_Init(notify_index)`：仅由 GUI Task 调用一次。`notify_index` 是本任务 `GUI_NotifyIndexTypeDef` 给出的 LCD DMA 完成槽。初始化 LVGL，注册 v8 显示驱动与 Pointer 输入驱动，绑定 LCD DMA 最终回调；以 STARTUP 外观初始化共享颜色 style，由 `view/` 创建全部 Screen 并加载 Boot，再应用 Screen 外观、准备 Main 与 Boot。
@@ -91,7 +93,7 @@ Service_GUI_Process()
 
 ## 私有 Modules 与配置
 
-对外仍只有 `Service_GUI_Init()`、`Service_GUI_Process()`、`Service_GUI_QueueScrollLead()`、`Service_GUI_ConsumeInput()`、`Service_GUI_TransportApply()`、`Service_GUI_ProgressApply()`、`Service_GUI_SeekEnable()`、`Service_GUI_SeekCancel()`、`Service_GUI_TimeApply()`、`Service_GUI_StatusApply()`、`Service_GUI_SkipNoticeApply()`、`Service_GUI_StatusFlash()`、`Service_GUI_TitleApply()`、`Service_GUI_VinylApply()`、`Service_GUI_QueueApply()` 与 `Service_GUI_ThemeApply()`；
+对外提供 `Service_GUI_GetHeapPeak()`、`Service_GUI_Init()`、`Service_GUI_Process()`、`Service_GUI_QueueScrollLead()`、`Service_GUI_ConsumeInput()`、`Service_GUI_TransportApply()`、`Service_GUI_ProgressApply()`、`Service_GUI_SeekEnable()`、`Service_GUI_SeekCancel()`、`Service_GUI_TimeApply()`、`Service_GUI_StatusApply()`、`Service_GUI_SkipNoticeApply()`、`Service_GUI_StatusFlash()`、`Service_GUI_TitleApply()`、`Service_GUI_VinylApply()`、`Service_GUI_QueueApply()` 与 `Service_GUI_ThemeApply()`；
 以下是 `Service/gui` 内部的实现拆分，不得被 APP 或其他 Service 直接包含或调用。
 
 ```text

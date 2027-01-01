@@ -33,6 +33,9 @@ target_include_directories(flash_ftl_fatfs_tests PRIVATE ../..
     ../../FATFS/Target ../../Middlewares/Third_Party/FatFs/src)
 target_compile_options(flash_ftl_fatfs_tests PRIVATE -UNDEBUG)
 add_test(NAME flash_ftl_fatfs_remount COMMAND flash_ftl_fatfs_tests)
+find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+add_test(NAME books_probe COMMAND "${Python3_EXECUTABLE}" -B
+    "${CMAKE_CURRENT_SOURCE_DIR}/books_probe.py" "$<TARGET_FILE:flash_ftl_fatfs_tests>")
 
 # MinGW PE 的 weak 外部解析不同于 ARM ELF；此测试只验证默认实现行为。
 # 强弱覆盖关系另由实际 ARM 固件链接符号核验。

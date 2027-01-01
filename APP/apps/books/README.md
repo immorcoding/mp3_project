@@ -75,9 +75,9 @@ GUI 首次初始化使用 16 px、日间。偏好由 GUI 任务在书籍会话�
 
 每次有效挂载完成扫描只投一行 `BOOKS: Scan ready|missing|error seq=… count=… overflow=… ms=…`，失败为 WARN，其余为 INFO。耗时取自本机 1 kHz tick，含轮转与槽位等待。无卡、过期扫描不投，日志不含路径。
 
-每次成功发布阅读首块后投一行 INFO `BOOKS: Open bytes=… ms=…`。从前台拿到需求到发布计时，字节数含 BOM 和跳过的空行。字体解码另见 GUI 日志，触摸到出字要用外部录像。按[前台任务的估算](../../tasks/foreground/README.md)最坏同批 34 行加扫描、首块和正常首次字号解码各 1 行，45 块池余 8 块。故障回退和并发峰值以 Monitor 丢弃计数为准。
+每次成功发布阅读首块后投一行 INFO `BOOKS: Open bytes=… ms=…`。从前台拿到需求到发布计时，字节数含 BOM 和跳过的空行。字体解码另见 GUI 日志，触摸到出字要用外部录像。
 
-一次索引结束仅投一条 `BOOKS: Index ready|empty|error count=… ms=… capacity=…`，包括从首次空闲预取到识别结束的毫秒数及条目表预留字节数。常规完成再占日志池一块，前述同批预算还余 7 块。
+一次索引结束仅投一条 `BOOKS: Index ready|empty|error count=… ms=… capacity=…`，包括从首次空闲预取到识别结束的毫秒数及条目表预留字节数。保存结果由 `Save page|prefs` 汇总，故障与并发预算见 [Monitor](../../tasks/monitor/README.md)。
 
 ## 内存与验证
 

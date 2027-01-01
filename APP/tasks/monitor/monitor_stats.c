@@ -266,3 +266,19 @@ size_t monitor_health_format(char *buffer,
 
     return (size_t)written;
 }
+
+/**
+ * @brief 将 GUI 最长帧与 LVGL 堆峰值合并为一个周期日志，不增加消息数。
+ * @param[out] buffer 调用方拥有的日志行。
+ * @param[in] size 含终止符的容量。
+ * @param[in] cycles 最长一帧的核心周期数。
+ * @param[in] frequency_hz 核心频率，由调用方保证非零且至少 1 MHz。
+ * @param[in] peak GUI 最近一次确认的堆峰值字节数。
+ */
+void monitor_gui_format(char *buffer, size_t size, uint32_t cycles, uint32_t frequency_hz, uint32_t peak)
+{
+    const uint64_t us_x10 = (uint64_t)cycles * 10000000ULL / frequency_hz;
+    (void)snprintf(buffer, size, "GUI max frame: %lu cycles = %lu.%lu us @ %lu MHz lvgl_peak=%lu B",
+                   (unsigned long)cycles, (unsigned long)(us_x10 / 10ULL), (unsigned long)(us_x10 % 10ULL),
+                   (unsigned long)(frequency_hz / 1000000UL), (unsigned long)peak);
+}

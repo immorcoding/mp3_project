@@ -304,6 +304,7 @@
                 '^Tests/stubs/freertos/'
                 '^Tests/stubs/lock_env/'
                 '^Tests/stubs/books_flash/'
+                '^Tools/board_test_card/card_books\.py$'
                 '^Tests/books/'
             )
         }

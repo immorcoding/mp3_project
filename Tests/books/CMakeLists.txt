@@ -37,3 +37,7 @@ target_compile_features(chapter_tests PRIVATE c_std_11)
 target_compile_options(chapter_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 target_link_libraries(chapter_tests PRIVATE host_fatfs_text)
 add_test(NAME chapters COMMAND chapter_tests)
+
+find_package(Python3 3.10 REQUIRED COMPONENTS Interpreter)
+add_test(NAME long_book COMMAND "${Python3_EXECUTABLE}" -B
+    "${CMAKE_CURRENT_SOURCE_DIR}/long_book.py" "$<TARGET_FILE:books_tests>")

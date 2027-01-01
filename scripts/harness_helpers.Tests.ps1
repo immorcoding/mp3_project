@@ -444,6 +444,8 @@ Assert-HarnessEqual -Expected $false -Actual $boardCardImpact.RequiresAllHostTes
     -Message '样本卡生成器变化不应回退全部主机测试'
 Assert-HarnessEqual -Expected $false -Actual $boardCardImpact.RequiresHardware `
     -Message '样本卡生成器是 PC 工具，不要求上板'
+$bookCardImpact = Get-HarnessImpact -ChangedPath @('Tools/board_test_card/card_books.py')
+Assert-HarnessSequence -Expected @('board_test_card', 'books') -Actual $bookCardImpact.HostModules -Message '万章生成器供板测样本和主机流读共用'
 $boardCardFixtureImpact = Get-HarnessImpact -ChangedPath @('Tests/playback_service/fixtures/xing/vbr_toc.mp3')
 Assert-HarnessSequence -Expected @('board_test_card', 'playback_service') -Actual $boardCardFixtureImpact.HostModules `
     -Message 'Xing 精度夹具同时被 playback_service 测试与 test_card_seek.py 的逐字节核对使用'

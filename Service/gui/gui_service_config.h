@@ -9,6 +9,7 @@
 #define GUI_SERVICE_CONFIG_H
 
 /* gui_service.c */
+#define SERVICE_GUI_HEAP_SAMPLE_MS         (5000U)  /* GUI 线程每五秒读取一次 LVGL 分配器的历史峰值。 */
 #define SERVICE_GUI_DRAW_BUFFER_LINES      (320U)   /* 单个 LVGL 绘制缓冲包含的屏幕行数。当前为完整 320 行，两块 RGB565 缓冲均位于 SDRAM。 */
 
 /* gui_service.c、gui_service_sleep.c */

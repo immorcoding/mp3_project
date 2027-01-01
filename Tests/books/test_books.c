@@ -49,6 +49,7 @@ static bool read_error;
 static uint64_t file_size = 50U * 1024U * 1024U;
 static unsigned offset;
 static const char *content;
+static FILE *book_stream;
 static unsigned short_read;
 static Service_GUI_ReaderStateTypeDef visible;
 static char text[BOOKS_PAGE_BYTES];
@@ -235,7 +236,12 @@ Service_StatusTypeDef Service_Filesystem_ReadFile(Service_Filesystem_FileHandleT
     }
     offset = positions[file.Token & 1U];
     assert(requested > 0 && requested <= 4096 && requested + offset <= file_size);
-    if (content == NULL)
+    if (book_stream != NULL)
+    {
+        assert(fseek(book_stream, (long)offset, SEEK_SET) == 0);
+        assert(fread(buffer, 1, requested, book_stream) == requested);
+    }
+    else if (content == NULL)
     {
         for (unsigned i = 0; i < requested; i++)
         {
@@ -1073,6 +1079,20 @@ static void test_trailing_blank_lines(void)
 }
 
 /**
+ * @brief 轮转真实后台、前台与 GUI 步骤，不推进假时钟；适用于分步定位和长索引。
+ * @param[in] steps 允许推进的轮数。
+ */
+static void reader_steps(unsigned steps)
+{
+    for (unsigned i = 0; i < steps; ++i)
+    {
+        books_background_step();
+        books_foreground_step();
+        gui_books_step(NULL);
+    }
+}
+
+/**
  * @brief 模拟 GUI 每一圈只下发一次操作，真实前后台推进到结果可见。
  * @param[in] command 本轮首圈命令。
  * @param[in] index 随命令给出的书架下标、章号、全书千分比或偏好值。
@@ -1081,12 +1101,7 @@ static void interact(Service_GUI_InputCommandTypeDef command, uint16_t index)
 {
     const Service_GUI_InputTypeDef action = {command, index};
     gui_books_step(&action);
-    for (unsigned i = 0; i < 80; ++i)
-    {
-        books_background_step();
-        books_foreground_step();
-        gui_books_step(NULL);
-    }
+    reader_steps(80);
 }
 
 /**
@@ -2087,11 +2102,102 @@ static void test_deep_resume(void)
 }
 
 /**
+ * @brief 用临时实书和确定字宽验证先出首屏、流式索引万章与末章续读。
+ * @param[in] path 生成器提供的只读文件。
+ */
+static void test_long_book(const char *path)
+{
+    book_stream = fopen(path, "rb");
+    assert(book_stream && fseek(book_stream, 0, SEEK_END) == 0);
+    file_size = (uint64_t)ftell(book_stream);
+    assert(file_size == 52428800);
+    freertos_stub_reset();
+    sd = (Volume_StatusTypeDef){true, 1};
+    flash = sd;
+    files[0] = "Books/Z/";
+    files[1] = "Books/Z/Same.txt";
+    resize_screen = true;
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    assert(visible == SERVICE_GUI_READER_TEXT && !navigation.Count && bytes_read < file_size);
+    assert(strstr(text, "00001/00") != NULL);
+    unsigned first_bytes = bytes_read;
+    for (unsigned step = 0; step < 20000 && !navigation.Count; ++step)
+    {
+        reader_steps(1);
+    }
+    assert(navigation.Count == 10000 && bytes_read >= file_size);
+    assert(strcmp(navigation.Title(10000), "第10000章 远行 10000") == 0);
+    printf("first 80 steps=%u bytes, index ready=%u chapters after %u bytes\n",
+           first_bytes, navigation.Count, bytes_read);
+    /* 顺读每一页。只比较可见章首标记，末章应出现在最后一个万分位。 */
+    unsigned pages = 0, chapters = 0;
+    do
+    {
+        if (pages)
+        {
+            show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+        }
+        if (heading[0])
+        {
+            char marker[24];
+            snprintf(marker, sizeof(marker), "%05u/00", ++chapters);
+            assert(navigation.Current == chapters && strstr(text, marker));
+        }
+        assert(++pages < 200000 && !strchr(text, '?'));
+    } while (navigation.Progress != 1000);
+    assert(chapters == 10000);
+    printf("forward pages=%u chapter openings=%u\n", pages, chapters);
+    for (unsigned pixels = 14; pixels <= 20; pixels += 2)
+    {
+        interact(SERVICE_GUI_INPUT_BOOK_SIZE, pixels);
+        assert(active_pixels == pixels);
+        interact(SERVICE_GUI_INPUT_BOOK_SEEK, 750);
+        reader_steps(480);
+        assert(navigation.Current == 7501 && heading[0] && strstr(text, "07501/00"));
+        interact(SERVICE_GUI_INPUT_BOOK_CHAPTER, 10000);
+        reader_steps(480);
+        assert(navigation.Current == 10000 && heading[0] && strstr(text, "10000/00"));
+        char last[BOOKS_PAGE_BYTES];
+        strcpy(last, text);
+        show_page(SERVICE_GUI_INPUT_BOOK_PREVIOUS);
+        assert(navigation.Current == 9999 && !heading[0]);
+        show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+        assert(navigation.Current == 10000 && heading[0] && !strcmp(last, text));
+        printf("%u px: 75%% -> 7501, chapter 10000 -> 9999 -> 10000\n", pixels);
+    }
+    interact(SERVICE_GUI_INPUT_BOOK_NIGHT, 1);
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    assert(!opened && !warnings);
+    sd.Sequence += 2;
+    restart_reader();
+    reader_steps(480);
+    assert(card_progress == 999 && strcmp(card_chapter, "第10000章 远行 10000") == 0);
+    uint64_t pos, length, order;
+    assert(gui_resume_position(0, &pos, &length, &order) && pos == 52423557 && length == file_size);
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    reader_steps(20000);
+    assert(active_pixels == 20 && active_night && navigation.Current == 10000 && strstr(text, "10000/00"));
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    assert(!opened);
+    printf("restored %u/1000 offset=%u night 20 px\n", card_progress, (unsigned)pos);
+    assert(fclose(book_stream) == 0);
+    book_stream = NULL;
+}
+
+/**
  * @brief 验证挂载、八层目录、超额、同名选择与换卡时序，并核对每次有效扫描只记录一条汇总。
+ * @param[in] argc 传入长篇路径时单独执行该测试。
+ * @param[in] argv 程序名及可选的长篇样本路径。
  * @return 所有断言通过为零。
  */
-int main(void)
+int main(int argc, char **argv)
 {
+    if (argc == 2)
+    {
+        test_long_book(argv[1]);
+        return 0;
+    }
     test_page();
     test_all_splits();
     freertos_stub_reset();

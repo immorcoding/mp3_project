@@ -28,7 +28,7 @@ Service_Log 将多个普通任务的短日志文本汇集到静态消息块池�
 - `tag` 使用静态存储期字符串（通常是字符串字面量），避免异步投递后调用者栈或临时对象失效；
 - 仅普通任务可调用，不支持 ISR；队列满时不等待并返回错误。
 - `Service_Log_Init()` 必须早于所有可能投递日志的任务。
-- **消息池深度与节拍（DIAG-3、#204）**：池深 `LOG_SERVICE_QUEUE_LENGTH` 为 45 块，每块正文 128 B（#218 从 30 块加大，用户 2026-11-06 的决定；多 15 块约 2 KiB DTCM）。Log task 每 5 ms 一轮，每轮至多把一个 ready 消息转交日志核心（核心队列深度 5，满时暂不取），所以稳态排空速度至多约 200 行/s（USB 主机在读时）。一次突发的行数 B 约在 B × 5 ms 内排空；突发加上同一时刻其他任务的投递要少于 45 才不丢。当前最大的周期突发是 Monitor 每 5 s 的 16 行（开机后 17 行，约 85 ms 排空），核算见 [Monitor](../../APP/tasks/monitor/README.md) 与 [前台任务](../../APP/tasks/foreground/README.md)“日志与消息池核算”：保守口径下最坏同时到达 34 行（Monitor 17 + Filesystem 持锁统计 3 + 曲库短锁 1 + `ui_cell` 持锁统计 1 + 显示延迟汇总 1 + 前台 step 耗时 1 + 一次拔卡 8 + `SERVICE_BUSY` 2，音频读取任务与前台任务各 1 行），留 11 块（约 170 ms 排空）。Debug 构建另有 Filesystem 的持锁统计（标签 `FSLOCK`，见 [Filesystem](../filesystem/README.md)“持锁统计”）：每 10 s 在某次文件接口调用放锁后投一批 3 行，每行不超过约 80 个字符。Release 不投 `FSLOCK`、`CATLOCK`、`UICELL`、`DISPLAY`。USB 主机不读时，核心队列 5 条加池内 45 块之后继续投递就会被丢弃并计入 `ServiceDropped`。新增汇总类日志须注明节拍并核算，`monitor_task.c` 的 `_Static_assert` 核对 `MONITOR_TASK_CONCURRENT_MAX + 5 + MONITOR_POOL_OTHER_WORST_LINES + MONITOR_POOL_SPARE_MIN ≤ LOG_SERVICE_QUEUE_LENGTH`。
+- **消息池深度与节拍（DIAG-3）**。静态消息池和两个指针队列深度 56，每块正文 128 B。与 45 块相比，ARM 上多占静态 RAM 11 × 136 = 1,496 B，FreeRTOS 两个指针队列总共多 88 B。Log task 每 5 ms 最多转交一条，核心队列 5 条，满时暂不取。一次 45 行突发加压力钩子 3 行后余 8 块，核算及限制见 [Monitor](../../APP/tasks/monitor/README.md)。USB 不读等情况下累计丢失数见 Health。Debug 构建另有 `FSLOCK`、`CATLOCK`、`UICELL`、`DISPLAY` 汇总。
 
 ## 开机早期的丢行（每次开机 `Health` 的 `log_core=5(+5)`）
 

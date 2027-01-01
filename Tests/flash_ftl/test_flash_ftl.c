@@ -535,6 +535,16 @@ DRESULT BSP_USER_DISKIO_Ioctl(BYTE lun, BYTE command, void *p)
     }
 }
 
+/** @brief 主机接入两个逻辑盘，让验收和常规测试都只走第二个驱动器。 */
+static void link_flash_drive(void)
+{
+    char placeholder[4], path[4];
+    /* 0: 模拟 SD，分配独立 LUN；每个 BSP 入口都断言只访问 1: 对应的 LUN 0。 */
+    assert(FATFS_LinkDriverEx(&USER_Driver, placeholder, 1) == 0);
+    assert(FATFS_LinkDriver(&USER_Driver, path) == 0);
+    assert(path[0] == '1');
+}
+
 /**
  * @brief 验证真实 FatFs 经 USER Glue 和 FTL 写入同步后，重挂载仍保持文件内容。
  * @note 仅 FTL_TEST_FATFS 配置编译；使用测试 BSP 替代任务与硬件，测试文件为 16 KiB。 断言失败即终止用例。
@@ -545,14 +555,10 @@ static void fatfs_user_diskio_file_survives_remount(void)
     FIL file;
     UINT bytes;
     uint8_t input[16384], actual[16384], mkfs[4096];
-    char placeholder[4], path[4];
     const TCHAR drive[] = {'1', ':', 0};
     const TCHAR filename[] = {'1', ':', '/', 't', 'e', 's', 't', '.', 'b', 'i', 'n', 0};
     format_fresh();
-    /* 0: 模拟 SD，分配独立 LUN；每个 BSP 入口都断言只访问 1: 对应的 LUN 0。 */
-    assert(FATFS_LinkDriverEx(&USER_Driver, placeholder, 1) == 0);
-    assert(FATFS_LinkDriver(&USER_Driver, path) == 0);
-    assert(path[0] == '1');
+    link_flash_drive();
     assert(f_mkfs(drive, FM_FAT | FM_SFD, 0, mkfs, sizeof(mkfs)) == FR_OK);
     assert(f_mount(&fs, drive, 1) == FR_OK);
     for (uint32_t i = 0; i < sizeof(input); i++)
@@ -613,7 +619,7 @@ static void check_new_boot(FlashFTL_StatusTypeDef expected)
 /**
  * @brief 导出一个完整的连续镜像片段，不覆盖上次生成的文件。
  * @param[in] path 固定名称，包含烧录顺序和目标映射地址。
- * @param[in] data 在主机内存中已经重挂载验证的空卷片段。
+ * @param[in] data 在主机内存中已经重挂载验证的卷片段。
  * @param[in] size 片段字节数，包含所有擦除值区间。
  * @return 写完且关闭成功返回 0，打开或写入失败返回 1。
  */
@@ -635,12 +641,67 @@ static int export_image(const char *path, const uint8_t *data, size_t size)
     return 0;
 }
 
+static const TCHAR probe_name[] = {'1', ':', '/', 'B', 'O', 'O', 'K', 'T', 'E', 'S', 'T', '.', 'T', 'X', 'T', 0};
+static const char probe_content[] = "Books 0.11.0 A/B/C\r\n";
+
+/**
+ * @brief 重建内存映射，按文件名读回标记。即使旧物理块还有完整内容也必须经过当前目录和簇链。
+ * @return 仅 FTL 和 FatFs 都能挂载、内容和长度相符且无擦写时为真。
+ */
+static bool check_probe(void)
+{
+    const TCHAR drive[] = {'1', ':', 0};
+    const uint32_t written = programs, erased = erases;
+    FATFS fs;
+    FIL file;
+    UINT bytes;
+    char data[sizeof(probe_content)];
+    bool valid = false;
+
+    bind_image(PLATFORM_FLASH_FTL_BASE_ADDRESS);
+    if (FlashFTL_OpenStart(&disk) == FLASH_FTL_OK && finish() == FLASH_FTL_OK &&
+        f_mount(&fs, drive, 1) == FR_OK && f_open(&file, probe_name, FA_READ) == FR_OK)
+    {
+        valid = f_read(&file, data, sizeof(data), &bytes) == FR_OK &&
+                bytes == sizeof(probe_content) - 1 && memcmp(data, probe_content, bytes) == 0;
+        valid = f_close(&file) == FR_OK && valid;
+    }
+    return f_mount(NULL, drive, 0) == FR_OK && valid && written == programs && erased == erases;
+}
+
+/**
+ * @brief 从本地回读文件只读装入完整 FTL 区，不调用格式化或写镜像路径。
+ * @param[in] path 严格为 20 MiB 的 FTL 回读文件名。
+ * @return 通过为零，读取、挂载或文件核对失败为一。
+ */
+static int verify_readback(const char *path)
+{
+    FILE *image = fopen(path, "rb");
+    if (!image)
+    {
+        perror(path);
+        return 1;
+    }
+    const size_t size = PLATFORM_FLASH_FTL_SIZE_BYTES;
+    bool exact = fread(board_nor + PLATFORM_FLASH_FTL_BASE_ADDRESS, 1, size, image) == size &&
+                 fgetc(image) == EOF && !ferror(image);
+    link_flash_drive();
+    if (fclose(image) || !exact || !check_probe())
+    {
+        fprintf(stderr, "Invalid FTL image or BOOKTEST.TXT mismatch: %s\n", path);
+        return 1;
+    }
+    puts("BOOKTEST.TXT: 20 bytes match, FTL + FatFs read only");
+    return 0;
+}
+
 /**
  * @brief 只在隔离 NOR 上重建空盘，核对新旧布局和重启读回。可显式提取验证过的空盘用于一次性初始化。
- * @param[in] export_empty 仅显式命令行请求时为真，常规测试只在内存里验证。
+ * @param[in] export_image_requested 是否显式请求导出一次性初始化镜像。
+ * @param[in] with_probe 是否为 Books 换版验收预置标记文件。
  * @return 测试通过且导出成功返回 0，拒绝覆盖或文件写入失败返回 1。
  */
-static int verify_flash_layout(bool export_empty)
+static int verify_flash_layout(bool export_image_requested, bool with_probe)
 {
     static uint8_t empty[PLATFORM_FLASH_FTL_SIZE_BYTES];
     const TCHAR drive[] = {'1', ':', 0};
@@ -730,7 +791,26 @@ static int verify_flash_layout(bool export_empty)
     {
         assert(board_nor[i] == 0x5A);
     }
-    if (export_empty)
+    if (with_probe)
+    {
+        /* 不修改通用空盘。待原布局与完整容量验证后，再单独恢复空盘并创建标记。 */
+        memcpy(raw_base, empty, sizeof(empty));
+        check_new_boot(FLASH_FTL_OK);
+        assert(f_mount(&fs, drive, 1) == FR_OK);
+        assert(f_open(&file, probe_name, FA_CREATE_NEW | FA_WRITE) == FR_OK);
+        assert(f_write(&file, probe_content, sizeof(probe_content) - 1, &bytes) == FR_OK);
+        assert(bytes == sizeof(probe_content) - 1 && f_sync(&file) == FR_OK);
+        assert(f_close(&file) == FR_OK && f_mount(NULL, drive, 0) == FR_OK);
+        assert(check_probe());
+        memcpy(empty, raw_base, sizeof(empty));
+        /* 其他文件在新卷上正常更新后，整卷哈希会变，验收只依赖标记文件。 */
+        assert(f_mount(&fs, drive, 1) == FR_OK);
+        assert(f_open(&file, name, FA_CREATE_NEW | FA_WRITE) == FR_OK);
+        assert(f_write(&file, sector, sizeof(sector), &bytes) == FR_OK && bytes == sizeof(sector));
+        assert(f_close(&file) == FR_OK && f_mount(NULL, drive, 0) == FR_OK);
+        assert(memcmp(empty, raw_base, sizeof(empty)) != 0 && check_probe());
+    }
+    if (export_image_requested)
     {
         return export_image("ftl-1-data-90C01000.bin", empty + headers, sizeof(empty) - headers) ||
                export_image("ftl-2-headers-90BFF000.bin", empty, headers);
@@ -839,14 +919,19 @@ int test_flash_file_benchmark(void);
 /**
  * @brief 运行 FTL 行为回归，并按编译开关运行真实 FatFs 或 APP 文件基准测试。
  * @param[in] argc 参数数量，默认只有程序名。
- * @param[in] argv 仅 FatFs 集成测试另接受 --export-empty，向当前目录导出空盘。
+ * @param[in] argv FatFs 集成测试可选导出空盘或含标记的盘，或单独核对指定的回读文件。
  * @return 全部断言通过返回 0；导出或参数失败返回非零，断言失败终止进程。
  * @note 仅操作内存 Fake NOR，不代表真实 QSPI、任务调度或掉电验收。
  */
 int main(int argc, char **argv)
 {
 #if defined(FTL_TEST_FATFS) && !defined(FTL_TEST_FILE_BENCHMARK)
-    if (argc != 1 && (argc != 2 || strcmp(argv[1], "--export-empty") != 0))
+    if (argc == 3 && !strcmp(argv[1], "--verify-books-test"))
+    {
+        return verify_readback(argv[2]);
+    }
+    const bool with_probe = argc == 2 && !strcmp(argv[1], "--export-books-test");
+    if (argc != 1 && !with_probe && (argc != 2 || strcmp(argv[1], "--export-empty") != 0))
     {
         return 2;
     }
@@ -875,7 +960,7 @@ int main(int argc, char **argv)
     maintenance_is_bounded_and_stops_at_high_watermark();
     volume_erase_must_be_verified_before_preparing();
 #ifdef FTL_TEST_FATFS
-    if (verify_flash_layout(argc == 2) != 0)
+    if (verify_flash_layout(argc == 2, with_probe) != 0)
     {
         return 1;
     }
