@@ -14,6 +14,7 @@
 #define GUI_SERVICE_VIEW_H
 
 #include "Service/gui/gui_service.h"
+#include "Service/gui/gui_service_config.h"
 #include "lvgl.h"
 
 /** @brief Boot Screen 句柄；Boot 切走后被删除，句柄回到 NULL。 */
@@ -87,6 +88,10 @@ typedef struct
     lv_obj_t *back;
     lv_obj_t *menu;
     lv_obj_t *book_title;
+    lv_obj_t *font;
+    lv_obj_t *night;
+    lv_obj_t *picker;
+    lv_obj_t *sizes[SERVICE_GUI_READER_SIZE_COUNT];
     lv_obj_t *done;
 } Service_GUI_ViewReaderTypeDef;
 

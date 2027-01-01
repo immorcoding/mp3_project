@@ -10,6 +10,7 @@
 
 void gui_resume_init(const Books_ShelfTypeDef *shelf);
 void gui_resume_reset(void);
+void gui_resume_warn(const char *message);
 void gui_resume_select(uint16_t index);
 void gui_resume_exit(void);
 void gui_resume_step(void);

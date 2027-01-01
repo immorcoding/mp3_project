@@ -54,6 +54,15 @@ typedef struct
     uint32_t Count;
 } GuiReader_StateTypeDef;
 
+typedef struct
+{
+    uint8_t Pixels;
+    uint8_t Changed;
+    bool Restored;
+    bool Night;
+} GuiReader_PreferencesTypeDef;
+
+static GuiReader_PreferencesTypeDef preferences __attribute__((section(BOOKS_DATA_SECTION)));
 static GuiReader_StateTypeDef session __attribute__((section(BOOKS_DATA_SECTION)));
 static uint64_t previous[BOOKS_CHECKPOINTS] __attribute__((section(BOOKS_DATA_SECTION)));
 
@@ -64,6 +73,8 @@ void gui_reader_init(void)
 {
     memset(&session, 0, sizeof(session));
     memset(previous, 0, sizeof(previous));
+    preferences = (GuiReader_PreferencesTypeDef){.Pixels = BOOKS_READER_DEFAULT};
+    (void)Service_GUI_ReaderNight(false);
 }
 
 /**
@@ -271,10 +282,15 @@ static void receive_block(void)
             notice(SERVICE_GUI_READER_EMPTY);
             return;
         }
-        if (Service_GUI_ReaderMeasure(&session.Metrics) != SERVICE_OK)
+        uint8_t requested = preferences.Pixels;
+        if (Service_GUI_ReaderMeasure(&preferences.Pixels, &session.Metrics) != SERVICE_OK)
         {
             notice(SERVICE_GUI_READER_NO_FONT);
             return;
+        }
+        if (requested != preferences.Pixels)
+        {
+            gui_resume_warn("Font size unavailable");
         }
     }
     if ((result->Size != session.Size) || (result->Offset != session.Offset + session.Length) ||
@@ -461,11 +477,78 @@ static void layout_step(void)
 }
 
 /**
+ * @brief 首次恢复只补齐尚未手动选择的字段。换档保留最后可见页首，不接着排正在读取的页。
+ * @param[in] input 本圈 GUI 输入，可为空。
+ */
+static void reader_preferences(const Service_GUI_InputTypeDef *input)
+{
+    bool visible = session.Current.End && session.Request.Path[0];
+    uint8_t pixels = preferences.Pixels;
+    bool night = preferences.Night;
+    uint8_t changed = 0;
+    uint8_t saved_pixels;
+    bool saved_night;
+    if (!preferences.Restored && (visible || !session.Active) && gui_resume_preferences(&saved_pixels, &saved_night))
+    {
+        preferences.Restored = true;
+        if (!(preferences.Changed & BOOKS_PREF_SIZE))
+        {
+            pixels = saved_pixels;
+        }
+        if (!(preferences.Changed & BOOKS_PREF_NIGHT))
+        {
+            night = saved_night;
+        }
+    }
+    if (visible && input)
+    {
+        if ((input->command == SERVICE_GUI_INPUT_BOOK_SIZE) &&
+            (input->param >= 14U) && (input->param <= 20U) && !(input->param % 2U))
+        {
+            pixels = (uint8_t)input->param;
+            changed = BOOKS_PREF_SIZE;
+        }
+        else if (input->command == SERVICE_GUI_INPUT_BOOK_NIGHT)
+        {
+            night = input->param != 0U;
+            changed = BOOKS_PREF_NIGHT;
+        }
+    }
+    if (night != preferences.Night)
+    {
+        (void)Service_GUI_ReaderNight(night);
+        preferences.Night = night;
+    }
+    if (visible && (pixels != preferences.Pixels))
+    {
+        if (Service_GUI_ReaderMeasure(&pixels, &session.Metrics) == SERVICE_OK && pixels != preferences.Pixels)
+        {
+            session.Count = 0;
+            session.Rewind = rewind_start(session.Current.Start);
+            reflow(session.Current.Start);
+        }
+        else
+        {
+            pixels = preferences.Pixels;
+            changed &= ~BOOKS_PREF_SIZE;
+            gui_resume_warn("Font size unavailable");
+        }
+    }
+    preferences.Pixels = pixels;
+    if (changed)
+    {
+        preferences.Changed |= changed;
+        gui_resume_set_preferences(pixels, night, changed);
+    }
+}
+
+/**
  * @brief 先收本圈输入，再采收原文、推进排版并重投暂忙的格子，GUI 从不等待。
  * @param[in] input 本圈触摸命令，可为空。
  */
 void gui_reader_step(const Service_GUI_InputTypeDef *input)
 {
+    reader_preferences(input);
     if ((input != NULL) && (session.Current.End != 0U) && (session.Request.Path[0] != 0) &&
         ((input->command == SERVICE_GUI_INPUT_BOOK_PREVIOUS) || (input->command == SERVICE_GUI_INPUT_BOOK_NEXT)) &&
         (session.Count < BOOKS_PENDING_TURNS))

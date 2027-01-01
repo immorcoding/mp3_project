@@ -58,6 +58,11 @@ static void sim_handle_key(char key)
         books_sim_card((unsigned)(key - '0'));
         return;
     }
+    if ((key == 'k') || (key == 'K'))
+    {
+        sim_resource_toggle_large_font();
+        return;
+    }
     if ((key == 'j') || (key == 'J'))
     {
         books_flash.ShortWrite = !books_flash.ShortWrite;

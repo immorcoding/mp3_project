@@ -33,6 +33,8 @@ typedef enum
     SERVICE_GUI_THEME_ROLE_COUNT    /**< 角色数量，不是角色。 */
 } Service_GUI_ThemeRoleTypeDef;
 
+void service_gui_theme_reader_night(bool night);
+bool service_gui_theme_reader_is_night(void);
 uint8_t service_gui_theme_get_current(void);
 Service_StatusTypeDef service_gui_theme_select(uint8_t id);
 uint32_t service_gui_theme_role_color(Service_GUI_ThemeRoleTypeDef role);
