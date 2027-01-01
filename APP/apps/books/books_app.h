@@ -36,6 +36,7 @@ typedef struct
     uint32_t Serial;         /**< 选书会话，换书递增。 */
     uint32_t Revision;       /**< 会话内每次请求原文块递增，重排时不接收旧块。 */
     bool Identify;           /**< 空闲时复核首尾，实际翻页需求可覆盖。 */
+    bool OnShelf;            /**< 书架上发起的复核也要取消旧书预取，防止覆盖尚未处理的关闭需求。 */
     uint64_t Offset;         /**< 本次请求的原文字节起点。 */
     char Path[SERVICE_FILESYSTEM_PATH_MAX_BYTES + 1U];
 } Books_SelectionTypeDef;

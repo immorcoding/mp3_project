@@ -223,10 +223,10 @@ uint32_t books_foreground_step(void)
             return 1U;
         }
         /* 首尾取样复用正文槽。索引以实际选书为准，临时借出正文槽不代表离开阅读。 */
-        bool switched = !reader.Next.Identify &&
-                        ((reader.Session.VolumeSequence != reader.Next.VolumeSequence) ||
-                         (reader.Session.Serial != reader.Next.Serial) ||
-                         (strcmp(reader.Session.Path, reader.Next.Path) != 0));
+        bool switched = (reader.Session.VolumeSequence != reader.Next.VolumeSequence) ||
+                        (reader.Next.Identify ? (reader.Next.OnShelf && reader.Session.Path[0]) :
+                         ((reader.Session.Serial != reader.Next.Serial) ||
+                          (strcmp(reader.Session.Path, reader.Next.Path) != 0)));
         bool changed = switched || (selection->VolumeSequence != reader.Next.VolumeSequence) ||
                        (strcmp(selection->Path, reader.Next.Path) != 0);
         if (switched && !books_prefetch_close())
@@ -250,6 +250,12 @@ uint32_t books_foreground_step(void)
         if (!selection->Identify)
         {
             reader.Session = *selection;
+        }
+        else if (switched)
+        {
+            /* 连续两圈 GUI 先关闭、再核验时，需求格可能只保留后者。 */
+            reader.Session.VolumeSequence = selection->VolumeSequence;
+            reader.Session.Path[0] = 0;
         }
         reader.Idle = false;
         reader.Started = xTaskGetTickCount();
