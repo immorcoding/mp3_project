@@ -36,6 +36,7 @@
 #include "APP/apps/settings/settings_snapshot.h"
 #include "Service/gui/gui_service.h"
 #include "fakes/playback_sim.h"
+#include "fakes/platform_temp_sim.h"
 #include "fakes/resource_sim.h"
 #include "fakes/music_sim.h"
 #include "fakes/settings_flash_sim.h"
@@ -240,6 +241,7 @@ int main(int argc, char *argv[])
     }
 
     settings_flash_sim_init(!options.flash_unavailable, options.settings_saved);
+    platform_temp_sim_init();
     app_table_boot_init();
     playback_sim_init();
     for (size_t i = 0U; i < app_table_count; i++)

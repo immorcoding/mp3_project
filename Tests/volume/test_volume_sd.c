@@ -1117,6 +1117,40 @@ static void test_fake_bounce_hook_is_off_by_default(void)
     assert(fake.pause_calls == 0U);
     assert(fake.refresh_calls == 0U);
 }
+
+/**
+ * @brief SD 启动挂载、拔卡卸载与换新卡挂载同步更新无锁容量快照。
+ */
+static void test_capacity_snapshot_tracks_boot_unmount_and_swap(void)
+{
+    uint64_t capacity = 0ULL;
+
+    begin_scenario(false);
+    fake.start_card = card(true, true, true);
+    fake.start_card.CapacityBytes = 31914983424ULL;
+    assert(volume_sd_start(subscriber));
+    assert(volume_status(VOLUME_ID_SD).Mounted);
+    assert(volume_event_capacity(VOLUME_ID_SD, &capacity));
+    assert(capacity == 31914983424ULL);
+
+    /* 拔卡卸载后容量清零。 */
+    fake.refresh_card = card(false, false, false);
+    assert(volume_sd_step(2000U, true) == pdMS_TO_TICKS(VOLUME_SD_DEBOUNCE_MS));
+    assert(volume_sd_step(2030U, false) == portMAX_DELAY);
+    assert(!volume_status(VOLUME_ID_SD).Mounted);
+    assert(volume_event_capacity(VOLUME_ID_SD, &capacity));
+    assert(capacity == 0ULL);
+
+    /* 插回另一张不同容量的卡后容量更新为新卡字节数。 */
+    fake.refresh_calls = 0U;
+    fake.refresh_card = card(true, true, true);
+    fake.refresh_card.CapacityBytes = 68719476736ULL;
+    assert(volume_sd_step(3000U, true) == pdMS_TO_TICKS(VOLUME_SD_DEBOUNCE_MS));
+    assert(volume_sd_step(3030U, false) == portMAX_DELAY);
+    assert(volume_status(VOLUME_ID_SD).Mounted);
+    assert(volume_event_capacity(VOLUME_ID_SD, &capacity));
+    assert(capacity == 68719476736ULL);
+}
 #else
 /**
  * @brief 第一条标签与子串都匹配的日志的序号。
@@ -1214,6 +1248,7 @@ int main(void)
     test_log_lines_fit_the_service_log_message_size();
     test_detect_callback_only_notifies_the_task_from_isr();
     test_fake_bounce_hook_is_off_by_default();
+    test_capacity_snapshot_tracks_boot_unmount_and_swap();
 #endif
     puts("volume_sd: all passed");
     return 0;

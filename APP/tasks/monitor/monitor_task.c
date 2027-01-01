@@ -300,12 +300,24 @@ static void monitor_log_stack_snapshot(void)
 static void monitor_log_temperature(void)
 {
     static bool monitor_temperature_error_reported;
+    Platform_StatusTypeDef status = PLATFORM_BUSY;
     int32_t temperature_mC;
     uint32_t magnitude_mC;
     const char *sign;
     char message[MONITOR_LOG_MESSAGE_LENGTH];
 
-    if (Platform_Temp_Read(&temperature_mC) != PLATFORM_OK)
+    /* Foreground Task 浏览 Settings 时也会低频采结温：遇 PLATFORM_BUSY 短退避重试，避免误报传感器故障。 */
+    for (uint32_t attempt = 0U; attempt < 3U; attempt++)
+    {
+        status = Platform_Temp_Read(&temperature_mC);
+        if (status != PLATFORM_BUSY)
+        {
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(1U));
+    }
+
+    if (status != PLATFORM_OK)
     {
         if (!monitor_temperature_error_reported)
         {

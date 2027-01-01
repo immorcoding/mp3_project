@@ -30,6 +30,13 @@ static volatile bool volume_event_pending_edge_valid[VOLUME_ID_COUNT];
 static volatile uint32_t volume_event_published_edge_tick[VOLUME_ID_COUNT];
 static volatile bool volume_event_published_edge_valid[VOLUME_ID_COUNT];
 
+/** @brief 卷容量无锁快照（字节数）与奇偶序列号：每卷单写者（发布者），奇数表示写入中、偶数表示稳定可读。 */
+static volatile uint32_t volume_event_capacity_seq[VOLUME_ID_COUNT];
+static volatile uint64_t volume_event_capacity_bytes[VOLUME_ID_COUNT];
+
+/** @brief 读 64 位容量快照时的最大无锁重试次数。 */
+#define VOLUME_EVENT_CAPACITY_READ_RETRIES 4U
+
 /** @brief 订阅表。登记在临界区里先填表项再加计数，发布者读到计数时表项一定已写完；登记只增不减。 */
 static Volume_SubscriberTypeDef volume_event_subscribers[VOLUME_SUBSCRIBER_MAX];
 static volatile uint32_t volume_event_subscriber_count;
@@ -148,6 +155,69 @@ bool volume_event_published_edge(Volume_IdTypeDef volume, uint32_t *tick)
 }
 
 /**
+ * @brief  更新指定卷的容量快照（字节数），以奇偶序列号保证 64 位无锁读不撕裂。
+ * @param[in] volume 卷；越界什么都不做。
+ * @param[in] capacity_bytes 卷总容量字节数；未知或卸载后传 0。
+ * @note   每卷只由该卷唯一发布者调用（SD：卷任务），不得从 ISR 调用。须在 volume_publish_ready() 之前写入。
+ */
+void volume_event_set_capacity(Volume_IdTypeDef volume, uint64_t capacity_bytes)
+{
+    uint32_t seq;
+
+    if ((unsigned)volume >= (unsigned)VOLUME_ID_COUNT)
+    {
+        return;
+    }
+
+    seq = volume_event_capacity_seq[volume];
+    volume_event_capacity_seq[volume] = seq + 1U; /* 奇数：写入开始。 */
+    __asm__ volatile("" ::: "memory");
+    volume_event_capacity_bytes[volume] = capacity_bytes;
+    __asm__ volatile("" ::: "memory");
+    volume_event_capacity_seq[volume] = seq + 2U; /* 偶数：写入完成。 */
+}
+
+/**
+ * @brief  无锁读取指定卷的容量快照（字节数）。
+ * @param[in] volume 卷。
+ * @param[out] capacity_bytes 接收字节数；返回假时不改。
+ * @retval true 读到一致的 64 位容量快照（未挂载或未知时为 0）。
+ * @retval false 卷号越界、指针为空或连续多次撞上发布者更新。
+ * @note   任何任务可调用，不拿锁、不阻塞。
+ */
+bool volume_event_capacity(Volume_IdTypeDef volume, uint64_t *capacity_bytes)
+{
+    if (((unsigned)volume >= (unsigned)VOLUME_ID_COUNT) || (capacity_bytes == NULL))
+    {
+        return false;
+    }
+
+    for (uint32_t attempt = 0U; attempt < VOLUME_EVENT_CAPACITY_READ_RETRIES; attempt++)
+    {
+        const uint32_t before = volume_event_capacity_seq[volume];
+        uint64_t value;
+        uint32_t after;
+
+        if ((before & 1U) != 0U)
+        {
+            continue;
+        }
+
+        __asm__ volatile("" ::: "memory");
+        value = volume_event_capacity_bytes[volume];
+        __asm__ volatile("" ::: "memory");
+        after = volume_event_capacity_seq[volume];
+        if (before == after)
+        {
+            *capacity_bytes = value;
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
  * @brief  逐个叫醒订阅者：对其登记的槽置标志位，不阻塞、不等回话。
  */
 static void volume_event_wake_subscribers(void)
@@ -180,6 +250,12 @@ static uint32_t volume_event_publish(Volume_IdTypeDef volume, bool mounted)
     volume_event_published_edge_valid[volume] = volume_event_pending_edge_valid[volume];
     volume_event_words[volume] = (sequence << VOLUME_EVENT_SEQUENCE_SHIFT) |
                                  (mounted ? VOLUME_EVENT_MOUNTED_BIT : 0U);
+    if (!mounted)
+    {
+        /* 卷消失时先写下未挂载位再清容量，最后叫醒订阅者：既不会短暂露出 Mounted=true 且容量 0，
+         * 又能确保被叫醒的订阅者立刻读到已清零的容量快照。 */
+        volume_event_set_capacity(volume, 0ULL);
+    }
     volume_event_wake_subscribers();
     return sequence;
 }
@@ -195,7 +271,7 @@ uint32_t volume_publish_ready(Volume_IdTypeDef volume)
 }
 
 /**
- * @brief  发布“卷消失”：该卷序号加 1、挂载位清 0，然后叫醒订阅者。
+ * @brief  发布“卷消失”：该卷序号加 1、挂载位清 0、容量快照清 0，然后叫醒订阅者。
  * @param[in] volume 卷；该卷的发布者唯一。
  * @return 新的卷序号；卷号越界返回 0 且什么都不做。
  * @note   调用者必须已经完成卸载（该卷全部 Token 已失效、槽已释放）：卷任务不等订阅者，

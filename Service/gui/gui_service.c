@@ -668,26 +668,63 @@ Service_StatusTypeDef Service_GUI_SettingsApply(
 }
 
 /**
- * @brief 查询当前是否正处于 Main Screen 且逻辑活动页为 Settings 页。
- * @retval true 当前在主界面展示 Settings 页（非 Boot / BootReveal / Lock）。
- * @retval false GUI 未就绪、处于启动或锁屏界面、或当前停在 Music / Books 页。
- * @note 只能由 GUI Task 调用，不阻塞。
+ * @brief 把纯显示参数刷新到 Settings 页的 About 卡片 5 行与 Internal Flash 强调色。
+ * @param[in] about About 5 行只读文本及强调色标记。
+ * @retval SERVICE_OK 已刷新显示。
+ * @retval SERVICE_INVALID_PARAM about 为空。
+ * @retval SERVICE_NOT_READY Settings 视图尚未准备。
+ * @note 只能由同一 GUI Task 在 Service_GUI_Init() 成功后调用。
+ */
+Service_StatusTypeDef Service_GUI_SettingsAboutApply(
+    const Service_GUI_SettingsAboutTypeDef *about)
+{
+    return service_gui_main_settings_apply_about(about);
+}
+
+/**
+ * @brief 查询 Settings 页当前是否处于主界面前台可见态（非 Boot / BootReveal / Lock / 其他主页面）。
+ * @retval true 当前在主界面且分页器已吸附停稳在 Settings 页。
+ * @retval false GUI 未就绪、处于启动或锁屏界面、处于切页吸附途中，或当前停在 Music / Books 页。
+ * @note 只能由同一 GUI Task 调用，不阻塞。
  */
 bool Service_GUI_IsSettingsVisible(void)
 {
-    const Service_GUI_ViewTypeDef *view = service_gui_view_get();
+    const Service_GUI_ViewTypeDef *view;
 
-    if (!service_gui_ready || (view->main.screen == NULL))
+    if (!service_gui_ready)
     {
         return false;
     }
 
-    if (lv_scr_act() != view->main.screen)
+    view = service_gui_view_get();
+    if ((view->boot.screen != NULL) ||
+        (view->main.screen == NULL) ||
+        (lv_scr_act() != view->main.screen))
     {
         return false;
     }
 
     return service_gui_main_is_settings_active();
+}
+
+/**
+ * @brief 查询当前触摸链路是否处于可用状态（透传 Platform Touch 运行状态）。
+ * @return 触摸可用返回 true；初始化失败或连续故障停用返回 false。
+ * @note 不触发 I2C 通信，不阻塞。
+ */
+bool Service_GUI_IsTouchAvailable(void)
+{
+    return Platform_Touch_IsAvailable();
+}
+
+/**
+ * @brief 查询 12 px 曲目文本是否已启用可选中文字库（而非回退内建西文 Montserrat）。
+ * @return 已启用解码后的中文字库返回 true；未初始化或回退内建字体返回 false。
+ * @note 直接比对 service_gui_font_track_text() 返回值，不改动字库子模块；只能由 GUI Task 调用。
+ */
+bool Service_GUI_IsTrackFontCjkReady(void)
+{
+    return service_gui_ready && (service_gui_font_track_text() != &lv_font_montserrat_12);
 }
 
 /**

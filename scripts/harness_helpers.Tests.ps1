@@ -245,12 +245,12 @@ $volumeImpact = Get-HarnessImpact -ChangedPath @('APP/tasks/volume/volume_reconc
 Assert-HarnessSequence -Expected @('flash_ftl', 'volume') -Actual $volumeImpact.HostModules `
     -Message '卷任务的判断与卷事件变化必须选择 volume 与 flash_ftl（整条链编译了它们）主机测试'
 
-# 卷事件公开头（#212、#253）：曲库读卷序号，设置持久化读 Flash 卷状态，相关主机测试包含这个头。
+# 卷事件公开头（#212/#253/#255）：曲库、音乐前台、后台与设置应用（持久化与 About 前台）包含该头。
 $volumeEventHeaderImpact = Get-HarnessImpact -ChangedPath @('APP/tasks/volume/volume_event.h')
 Assert-HarnessSequence -Expected @('background_task', 'flash_ftl', 'music_catalog', 'music_foreground', 'settings', 'volume') -Actual $volumeEventHeaderImpact.HostModules `
-    -Message '卷事件公开头变化必须选择 volume、flash_ftl（整条链）、音乐曲库、音乐前台（#218，读卷边沿时刻）、设置持久化（#253，读 Flash 卷状态）与后台任务（包含该头）主机测试'
+    -Message '卷事件公开头变化必须选择 volume、flash_ftl（整条链）、音乐曲库、音乐前台（#218）、设置应用（#253/#255）与后台任务主机测试'
 Assert-HarnessEqual -Expected $true -Actual $volumeEventHeaderImpact.RequiresGuiScenarios `
-    -Message '模拟器经假机内盘实现 volume_status()，卷事件公开头变化必须跑场景回归'
+    -Message '模拟器假机内盘与假卷实现 volume_status()/volume_event_capacity()，卷事件公开头变化必须跑场景回归'
 $volumeTestImpact = Get-HarnessImpact -ChangedPath @('Tests/volume/test_volume_flash.c')
 Assert-HarnessSequence -Expected @('volume') -Actual $volumeTestImpact.HostModules `
     -Message 'Tests/volume 变化只选择 volume 主机测试'
@@ -407,10 +407,10 @@ Assert-HarnessEqual -Expected $true -Actual (@($audioResultImpact.HostModules) -
 Assert-HarnessEqual -Expected 0 -Actual $audioResultImpact.UnknownPaths.Count `
     -Message 'APP/tasks/audio_reader 由主机模块规则覆盖，不应落入未知生产路径'
 
-# ui_cell（#217）是 APP 私有的界面数据短锁模块：生产路径与测试目录各自选中 ui_cell，不落入未知路径。
+# ui_cell（#217/#255）是 APP 私有的界面数据短锁模块：生产路径与测试目录各自选中 ui_cell，不落入未知路径。
 $uiCellImpact = Get-HarnessImpact -ChangedPath @('APP/ui_cell/ui_cell.c', 'APP/ui_cell/ui_cell.h', 'Tests/ui_cell/test_ui_cell.c')
 Assert-HarnessSequence -Expected @('music_foreground', 'music_gui', 'settings', 'ui_cell') -Actual $uiCellImpact.HostModules `
-    -Message 'ui_cell 变化必须选择 ui_cell 主机测试，以及链接真实 ui_cell 的音乐前台、设置持久化（#253）与按格子类型构造结果的音乐 GUI 主机测试（#218）'
+    -Message 'ui_cell 变化必须选择 ui_cell 主机测试，以及链接真实 ui_cell 的音乐前台、设置应用（#253/#255）与按格子类型构造结果的音乐 GUI 主机测试（#218）'
 Assert-HarnessEqual -Expected 0 -Actual $uiCellImpact.UnknownPaths.Count `
     -Message 'APP/ui_cell 由主机模块规则覆盖，不应落入未知生产路径'
 
@@ -465,14 +465,16 @@ Assert-HarnessSequence -Expected @('audio_reader', 'background_task', 'board_tes
     -Message 'Harness 变化必须回退全部主机测试'
 Assert-HarnessEqual -Expected $true -Actual $harnessImpact.RequiresAllHostTests -Message 'Harness 变化应标记全部测试'
 
-# Settings 应用（#252、#253、#254）：生产路径与测试目录选中 settings 主机测试，且编译进模拟器须跑 GUI 场景回归。
+# Settings 应用（#252/#253/#254/#255）：生产路径与测试目录选中 settings 主机测试，且编译进模拟器须跑 GUI 场景回归。
 $settingsImpact = Get-HarnessImpact -ChangedPath @(
     'APP/apps/settings/settings_snapshot.h'
     'APP/apps/settings/settings_keys.h'
     'APP/apps/settings/settings_keys.c'
     'APP/apps/settings/settings_store.c'
+    'APP/apps/settings/settings_about.c'
     'APP/apps/settings/settings_persistence.c'
     'APP/apps/settings/gui/gui_settings.c'
+    'Tests/settings/test_settings_about.c'
     'Tests/settings/test_settings_app.c'
     'Tests/settings/test_settings_persistence.c'
     'Tests/settings/test_settings_keys_autolock.c')
@@ -489,6 +491,12 @@ Assert-HarnessEqual -Expected $true -Actual (@($settingsFsFileImpact.HostModules
     -Message 'Settings 持久化编译 Service/filesystem/filesystem_file.h，变化必须选中 settings 主机测试'
 Assert-HarnessEqual -Expected $true -Actual $settingsFsFileImpact.RequiresGuiScenarios `
     -Message '模拟器假机内盘实现 filesystem_file.h，变化必须跑场景回归'
+
+$platformTempHeaderImpact = Get-HarnessImpact -ChangedPath @('Platform/temp/platform_temp.h')
+Assert-HarnessSequence -Expected @('settings') -Actual $platformTempHeaderImpact.HostModules `
+    -Message 'Platform Temp 公开头被设置前台主机测试编译，变化必须选中 settings'
+Assert-HarnessEqual -Expected $true -Actual $platformTempHeaderImpact.RequiresGuiScenarios `
+    -Message '模拟器假结温替身包含 platform_temp.h，变化必须跑 GUI 场景回归'
 
 $doxygenCheckImpact = Get-HarnessImpact -ChangedPath @('scripts/check-doxygen.ps1', 'scripts/check-doxygen.Tests.ps1')
 Assert-HarnessEqual -Expected $true -Actual $doxygenCheckImpact.RequiresAllHostTests `

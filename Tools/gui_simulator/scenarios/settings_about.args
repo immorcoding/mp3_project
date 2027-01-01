@@ -1,0 +1,14 @@
+# Settings About 卡片全流程：滚底首显 -> 2 s 结温刷新 -> SD 拔卡(No Card) -> SD 重插(Ready / 29.7 GB) -> 锁屏 4 s 停采后解锁回来仅加一档
+--drag 6000:120,290:120,80:250
+--drag 7500:30,160:220,160:200
+--drag 8100:120,240:120,40:250
+--drag 8700:120,240:120,40:250
+--shot 9300:about_initial
+--shot 10200:about_temp_refresh
+--key 10400:c
+--shot 10600:about_sd_removed
+--key 10800:c
+--shot 11000:about_sd_remounted
+--key 11200:l
+--drag 15500:120,290:120,80:250
+--shot 16600:about_after_lock

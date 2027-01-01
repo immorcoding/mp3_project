@@ -1,0 +1,9 @@
+# Settings About 机内 Flash 不可用状态：Solid 与 Default 两套外观下 Internal Flash 均显示强调色 Unavailable
+--flash-unavailable
+--drag 6000:120,290:120,80:250
+--drag 7500:30,160:220,160:200
+--drag 8100:120,240:120,40:250
+--drag 8700:120,240:120,40:250
+--shot 9300:about_flash_unavail_solid
+--key 9500:t
+--shot 9800:about_flash_unavail_default

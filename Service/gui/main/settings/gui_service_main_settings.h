@@ -13,5 +13,7 @@
 Service_StatusTypeDef service_gui_main_settings_prepare(void);
 Service_StatusTypeDef service_gui_main_settings_apply(
     const Service_GUI_SettingsStateTypeDef *state);
+Service_StatusTypeDef service_gui_main_settings_apply_about(
+    const Service_GUI_SettingsAboutTypeDef *about);
 
 #endif /* GUI_SERVICE_MAIN_SETTINGS_H */

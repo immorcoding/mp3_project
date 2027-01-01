@@ -26,8 +26,10 @@
 #include "APP/apps/settings/settings_snapshot.h"
 #include "APP/tasks/background/background_task.h"
 #include "APP/tasks/background/background_task_config.h"
+#include "APP/tasks/foreground/foreground_task.h"
 #include "APP/tasks/playback/playback_contract.h"
 #include "APP/tasks/volume/volume_event.h"
+#include "Platform/temp/platform_temp.h"
 #include "Service/filesystem/filesystem_file.h"
 #include "Service/filesystem/filesystem_types.h"
 #include "Service/gui/gui_service.h"
@@ -486,6 +488,69 @@ Service_StatusTypeDef Service_GUI_SettingsApply(const Service_GUI_SettingsStateT
 bool Service_GUI_IsSettingsVisible(void)
 {
     return (fake_env.screen_state == SERVICE_GUI_SCREEN_MAIN) && fake_env.settings_visible;
+}
+
+/**
+ * @brief Service_GUI_SettingsAboutApply 最小替身（About 刷新行为由 set_about_tests 覆盖）。
+ * @param[in] about About 5 行显示参数。
+ * @return SERVICE_OK。
+ */
+Service_StatusTypeDef Service_GUI_SettingsAboutApply(const Service_GUI_SettingsAboutTypeDef *about)
+{
+    (void)about;
+    return SERVICE_OK;
+}
+
+/**
+ * @brief Service_GUI_IsTouchAvailable 最小替身。
+ * @return true。
+ */
+bool Service_GUI_IsTouchAvailable(void)
+{
+    return true;
+}
+
+/**
+ * @brief Service_GUI_IsTrackFontCjkReady 最小替身。
+ * @return true。
+ */
+bool Service_GUI_IsTrackFontCjkReady(void)
+{
+    return true;
+}
+
+/**
+ * @brief foreground_task_wake 最小替身。
+ */
+void foreground_task_wake(void)
+{
+}
+
+/**
+ * @brief volume_event_capacity 最小替身。
+ * @param[in] volume 卷编号。
+ * @param[out] capacity_bytes 输出 0。
+ * @return true。
+ */
+bool volume_event_capacity(Volume_IdTypeDef volume, uint64_t *capacity_bytes)
+{
+    (void)volume;
+    if (capacity_bytes != NULL)
+    {
+        *capacity_bytes = 0ULL;
+    }
+    return true;
+}
+
+/**
+ * @brief Platform_Temp_Read 最小替身。
+ * @param[out] temperature_mC 未使用。
+ * @return PLATFORM_TEMP_ERROR。
+ */
+Platform_StatusTypeDef Platform_Temp_Read(int32_t *temperature_mC)
+{
+    (void)temperature_mC;
+    return PLATFORM_TEMP_ERROR;
 }
 
 /**

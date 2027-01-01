@@ -90,6 +90,24 @@ Service_StatusTypeDef Service_GUI_SettingsApply(
     const Service_GUI_SettingsStateTypeDef *state);
 bool Service_GUI_IsSettingsVisible(void);
 
+#define SERVICE_GUI_SETTINGS_ABOUT_TEXT_BYTES  (40U)  /* About 每行只读右值最大文本字节数（含结尾 NUL）。 */
+
+/** @brief Settings 页 About 卡片 5 行只读状态的纯显示参数。 */
+typedef struct
+{
+    char firmware[SERVICE_GUI_SETTINGS_ABOUT_TEXT_BYTES];       /**< Firmware 右值（提交号与构建类型）。 */
+    char sd_card[SERVICE_GUI_SETTINGS_ABOUT_TEXT_BYTES];        /**< SD Card 右值（Ready / <容量> 或 No Card）。 */
+    char internal_flash[SERVICE_GUI_SETTINGS_ABOUT_TEXT_BYTES]; /**< Internal Flash 右值（Ready 或 Unavailable）。 */
+    bool internal_flash_accent;                                 /**< true 时 Internal Flash 右值用 Accent 强调色，否则 Ink。 */
+    char mcu_temp[SERVICE_GUI_SETTINGS_ABOUT_TEXT_BYTES];       /**< MCU Temp 右值（如 41.8 C 或 --）。 */
+    char touch_font[SERVICE_GUI_SETTINGS_ABOUT_TEXT_BYTES];     /**< Touch / Font 右值（如 OK / CJK 12px）。 */
+} Service_GUI_SettingsAboutTypeDef;
+
+Service_StatusTypeDef Service_GUI_SettingsAboutApply(
+    const Service_GUI_SettingsAboutTypeDef *about);
+bool Service_GUI_IsTouchAvailable(void);
+bool Service_GUI_IsTrackFontCjkReady(void);
+
 /** @brief GUI Service 当前顶层活动屏幕阶段。 */
 typedef enum
 {
