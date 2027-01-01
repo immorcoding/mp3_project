@@ -110,6 +110,7 @@ bool sim_script_parse(int argc, char *argv[], sim_script_options_t *options)
     options->deterministic = false;
     options->font_unavailable = false;
     options->flash_unavailable = false;
+    options->settings_saved = false;
 
     for (i = 1; i < argc; i++)
     {
@@ -133,6 +134,11 @@ bool sim_script_parse(int argc, char *argv[], sim_script_options_t *options)
         if (strcmp(argv[i], "--flash-unavailable") == 0)
         {
             options->flash_unavailable = true;
+            continue;
+        }
+        if (strcmp(argv[i], "--settings-saved") == 0)
+        {
+            options->settings_saved = true;
             continue;
         }
         if (strcmp(argv[i], "--realtime") == 0)

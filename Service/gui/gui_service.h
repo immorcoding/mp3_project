@@ -85,6 +85,7 @@ typedef struct
 
 Service_StatusTypeDef Service_GUI_SettingsApply(
     const Service_GUI_SettingsStateTypeDef *state);
+bool Service_GUI_IsSettingsVisible(void);
 
 #define SERVICE_GUI_SETTINGS_ABOUT_TEXT_BYTES  (40U)  /* About 每行只读右值最大文本字节数（含结尾 NUL）。 */
 
@@ -101,7 +102,6 @@ typedef struct
 
 Service_StatusTypeDef Service_GUI_SettingsAboutApply(
     const Service_GUI_SettingsAboutTypeDef *about);
-bool Service_GUI_IsSettingsVisible(void);
 bool Service_GUI_IsTouchAvailable(void);
 bool Service_GUI_IsTrackFontCjkReady(void);
 

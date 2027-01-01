@@ -23,4 +23,13 @@
 #define SETTINGS_TEMP_BUSY_RETRY_MS     (20U)           /* 结温 ADC 正忙（Monitor 采样中）时的短重试延迟，单位毫秒。 */
 #define SETTINGS_CELL_LOCK_RETRY_MS     (1U)            /* 需求格锁忙未读到时的前台重试延迟，单位毫秒（ARC-24）。 */
 
+/* settings_persistence.c */
+#define SETTINGS_SLOT_A_PATH            "SETTINGA.DAT"  /* 机内盘根目录双槽文件 A（相对路径，禁带盘符与前导斜杠）。 */
+#define SETTINGS_SLOT_B_PATH            "SETTINGB.DAT"  /* 机内盘根目录双槽文件 B（相对路径，禁带盘符与前导斜杠）。 */
+#define SETTINGS_RECORD_MAGIC           (0x5445534DU)   /* 记录头小端魔数 "MSET"。 */
+#define SETTINGS_RECORD_VERSION         (1U)            /* 当前双槽持久化记录结构版本号。 */
+#define SETTINGS_RECORD_BYTES           (32U)           /* 固定长度单条持久化记录字节数（含 4 B CRC32）。 */
+#define SETTINGS_SAVE_SETTLE_MS         (500U)          /* 连续修改后的停稳合并落盘窗口，单位毫秒。 */
+#define SETTINGS_BUSY_RETRY_MS          (10U)           /* 文件接口返回 SERVICE_BUSY 时的延后重试间隔，单位毫秒（ARC-27）。 */
+
 #endif /* SETTINGS_CONFIG_H */

@@ -18,7 +18,6 @@
 #include "Service/gui/font/gui_service_font.h"
 #include "Service/gui/gui_service_config.h"
 #include "Service/gui/main/gui_service_main.h"
-#include "Service/gui/main/pager/gui_service_main_pager.h"
 #include "Service/gui/main/queue/gui_service_main_queue.h"
 #include "Service/gui/main/settings/gui_service_main_settings.h"
 #include "Service/gui/main/title/gui_service_main_title.h"
@@ -679,7 +678,8 @@ Service_StatusTypeDef Service_GUI_SettingsAboutApply(
 
 /**
  * @brief 查询 Settings 页当前是否处于主界面前台可见态（非 Boot / BootReveal / Lock / 其他主页面）。
- * @return 处于 Main Screen 且逻辑当前页为 Settings 时返回 true，否则返回 false。
+ * @retval true 当前在主界面且分页器已吸附停稳在 Settings 页。
+ * @retval false GUI 未就绪、处于启动或锁屏界面、处于切页吸附途中，或当前停在 Music / Books 页。
  * @note 只能由同一 GUI Task 调用，不阻塞。
  */
 bool Service_GUI_IsSettingsVisible(void)
@@ -699,7 +699,7 @@ bool Service_GUI_IsSettingsVisible(void)
         return false;
     }
 
-    return service_gui_main_pager_is_settings_active();
+    return service_gui_main_is_settings_active();
 }
 
 /**

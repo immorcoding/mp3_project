@@ -377,14 +377,15 @@
             )
         }
         @{
-            # 设置应用（#252/#255）：只读快照存储与默认值、GUI 分区外观/音量/About 交接、前台卷与结温低频采样、后台入口。
+            # 设置应用（#252/#253/#255）：只读快照存储与默认值、GUI 分区外观/音量/异步追平/离页冲刷/About 交接、前台卷与结温低频采样、机内盘双槽持久化与单步后台状态机。
             Name = 'settings'
             PathPatterns = @(
                 '^APP/apps/settings/'
                 '^APP/ui_cell/'
                 '^APP/tasks/foreground/foreground_task(?:_config)?\.h$'
-                '^APP/tasks/background/background_task_config\.h$'
+                '^APP/tasks/background/background_task(?:_config)?\.h$'
                 '^APP/tasks/volume/volume_event\.h$'
+                '^Service/filesystem/filesystem_(?:file|types)\.h$'
                 '^Service/gui/gui_service\.h$'
                 '^Service/service\.h$'
                 '^Service/log/log_service(?:_config)?\.h$'
@@ -436,8 +437,9 @@
         '^APP/apps/app_table(?:_boot)?\.[ch]$'
         '^APP/ui_cell/'
         '^APP/tasks/foreground/foreground_task(?:_config)?\.h$'
-        # 假的音乐后台入口返回 BACKGROUND_WAIT_FOREVER（#220）。
-        '^APP/tasks/background/background_task_config\.h$'
+        # 假的音乐后台入口返回 BACKGROUND_WAIT_FOREVER（#220），设置应用双槽持久化经后台单步驱动（#253）。
+        '^APP/tasks/background/background_task(?:_config)?\.h$'
+        '^APP/tasks/volume/volume_event\.h$'
         '^APP/tasks/audio_reader/audio_reader_(?:block|config)\.h$'
         '^APP/tasks/playback/playback_(?:contract|task_config)\.h$'
         '^Service/log/log_service(?:_config)?\.h$'
@@ -447,10 +449,9 @@
         '^Resources/fonts/'
         '^Service/resource/resource_service\.h$'
         '^Adapters/cortex/cycle_counter/cortex_m7_cycle_counter_adapter\.h$'
-        '^Service/filesystem/filesystem_types\.h$'
-        # 模拟器编译真实 Settings 应用（注册表、只读快照、GUI 分区、About 与前台结温/卷状态同步）。
+        '^Service/filesystem/filesystem_(?:file|types)\.h$'
+        # 模拟器编译真实 Settings 应用（注册表、只读快照、双槽持久化、GUI 分区、About 与前后台入口）。
         '^APP/apps/settings/'
-        '^APP/tasks/volume/volume_event\.h$'
         '^Platform/temp/platform_temp\.h$'
     )
 

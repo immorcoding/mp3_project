@@ -39,7 +39,7 @@
 #include "fakes/platform_temp_sim.h"
 #include "fakes/resource_sim.h"
 #include "fakes/music_sim.h"
-#include "fakes/volume_sim.h"
+#include "fakes/settings_flash_sim.h"
 #include "sim_clock.h"
 #include "sim_display.h"
 #include "sim_script.h"
@@ -232,7 +232,7 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    volume_sim_init(!options.flash_unavailable);
+    settings_flash_sim_init(!options.flash_unavailable, options.settings_saved);
     platform_temp_sim_init();
     app_table_boot_init();
     playback_sim_init();
@@ -266,6 +266,10 @@ int main(int argc, char *argv[])
             if (app_table[i].foreground_step != NULL)
             {
                 (void)app_table[i].foreground_step();
+            }
+            if (app_table[i].background_step != NULL)
+            {
+                (void)app_table[i].background_step();
             }
         }
         playback_sim_step(sim_clock_now());

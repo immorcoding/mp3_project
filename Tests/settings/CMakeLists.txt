@@ -11,6 +11,7 @@ add_executable(set_app_tests
     ../../APP/apps/settings/settings_app.c
     ../../APP/apps/settings/settings_background.c
     ../../APP/apps/settings/settings_foreground.c
+    ../../APP/apps/settings/settings_persistence.c
     ../../APP/apps/settings/settings_store.c
     ../../APP/apps/settings/gui/gui_settings.c
     ../../APP/ui_cell/ui_cell.c
@@ -37,6 +38,7 @@ add_executable(set_about_tests
     ../../APP/apps/settings/settings_app.c
     ../../APP/apps/settings/settings_background.c
     ../../APP/apps/settings/settings_foreground.c
+    ../../APP/apps/settings/settings_persistence.c
     ../../APP/apps/settings/settings_store.c
     ../../APP/apps/settings/gui/gui_settings.c
     ../../APP/ui_cell/ui_cell.c
@@ -55,3 +57,30 @@ target_compile_features(set_about_tests PRIVATE c_std_11)
 target_compile_options(set_about_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 
 add_test(NAME settings_about COMMAND set_about_tests)
+
+# 持久化测试目标同样取短名（set_pers_tests），防 Windows MAX_PATH 溢出。
+add_executable(set_pers_tests
+    test_settings_persistence.c
+    ../../APP/apps/settings/settings_about.c
+    ../../APP/apps/settings/settings_app.c
+    ../../APP/apps/settings/settings_background.c
+    ../../APP/apps/settings/settings_foreground.c
+    ../../APP/apps/settings/settings_persistence.c
+    ../../APP/apps/settings/settings_store.c
+    ../../APP/apps/settings/gui/gui_settings.c
+    ../../APP/ui_cell/ui_cell.c
+    ../../APP/ui_cell/ui_cell_stats.c
+    ../stubs/freertos/freertos_stub.c
+    ../stubs/lock_env/lock_env_cycle_counter.c
+    ../stubs/lock_env/lock_env_log.c
+)
+
+target_include_directories(set_pers_tests BEFORE PRIVATE ../stubs/freertos ../stubs/lock_env ../..)
+target_compile_definitions(set_pers_tests PRIVATE
+    SETTINGS_ABOUT_FW_VERSION_OVERRIDE="testfw"
+    SETTINGS_ABOUT_FW_BUILD_TYPE_OVERRIDE="Host"
+)
+target_compile_features(set_pers_tests PRIVATE c_std_11)
+target_compile_options(set_pers_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+
+add_test(NAME settings_persistence COMMAND set_pers_tests)

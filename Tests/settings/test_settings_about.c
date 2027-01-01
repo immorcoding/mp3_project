@@ -21,11 +21,13 @@
 #include "APP/apps/settings/settings_about.h"
 #include "APP/apps/settings/settings_app.h"
 #include "APP/apps/settings/settings_foreground.h"
+#include "APP/tasks/background/background_task.h"
 #include "APP/tasks/foreground/foreground_task.h"
 #include "APP/tasks/foreground/foreground_task_config.h"
 #include "APP/tasks/volume/volume_event.h"
 #include "APP/ui_cell/ui_cell.h"
 #include "Platform/temp/platform_temp.h"
+#include "Service/filesystem/filesystem_file.h"
 #include "Service/gui/gui_service.h"
 #include "freertos_stub.h"
 #include "lock_env_stub.h"
@@ -61,6 +63,119 @@ static SemaphoreHandle_t ui_cell_mutex_handle;
 void foreground_task_wake(void)
 {
     test_env.wake_calls++;
+}
+
+/**
+ * @brief 后台任务叫醒最小桩（本套件不测机内盘持久化后台）。
+ */
+void background_task_wake(void)
+{
+}
+
+/**
+ * @brief Service_Filesystem_OpenFile 最小桩。
+ * @param[in] volume 卷编号。
+ * @param[in] path 相对路径。
+ * @param[in] mode 打开模式。
+ * @param[out] file 文件句柄。
+ * @return SERVICE_NOT_READY。
+ */
+Service_StatusTypeDef Service_Filesystem_OpenFile(
+    Service_Filesystem_VolumeTypeDef volume,
+    const char *path,
+    Service_Filesystem_FileModeTypeDef mode,
+    Service_Filesystem_FileHandleTypeDef *file)
+{
+    (void)volume;
+    (void)path;
+    (void)mode;
+    (void)file;
+    return SERVICE_NOT_READY;
+}
+
+/**
+ * @brief Service_Filesystem_ReadFile 最小桩。
+ * @param[in] file 文件句柄。
+ * @param[out] buffer 缓冲。
+ * @param[in] requested 请求字节数。
+ * @param[out] transferred 实读字节数。
+ * @return SERVICE_INVALID_HANDLE。
+ */
+Service_StatusTypeDef Service_Filesystem_ReadFile(
+    Service_Filesystem_FileHandleTypeDef file,
+    void *buffer,
+    uint32_t requested,
+    uint32_t *transferred)
+{
+    (void)file;
+    (void)buffer;
+    (void)requested;
+    if (transferred != NULL)
+    {
+        *transferred = 0U;
+    }
+    return SERVICE_INVALID_HANDLE;
+}
+
+/**
+ * @brief Service_Filesystem_WriteFile 最小桩。
+ * @param[in] file 文件句柄。
+ * @param[in] buffer 输入缓冲。
+ * @param[in] requested 请求字节数。
+ * @param[out] transferred 实写字节数。
+ * @return SERVICE_INVALID_HANDLE。
+ */
+Service_StatusTypeDef Service_Filesystem_WriteFile(
+    Service_Filesystem_FileHandleTypeDef file,
+    const void *buffer,
+    uint32_t requested,
+    uint32_t *transferred)
+{
+    (void)file;
+    (void)buffer;
+    (void)requested;
+    if (transferred != NULL)
+    {
+        *transferred = 0U;
+    }
+    return SERVICE_INVALID_HANDLE;
+}
+
+/**
+ * @brief Service_Filesystem_SeekFile 最小桩。
+ * @param[in] file 文件句柄。
+ * @param[in] offset 偏移。
+ * @return SERVICE_INVALID_HANDLE。
+ */
+Service_StatusTypeDef Service_Filesystem_SeekFile(
+    Service_Filesystem_FileHandleTypeDef file,
+    uint64_t offset)
+{
+    (void)file;
+    (void)offset;
+    return SERVICE_INVALID_HANDLE;
+}
+
+/**
+ * @brief Service_Filesystem_SyncFile 最小桩。
+ * @param[in] file 文件句柄。
+ * @return SERVICE_INVALID_HANDLE。
+ */
+Service_StatusTypeDef Service_Filesystem_SyncFile(Service_Filesystem_FileHandleTypeDef file)
+{
+    (void)file;
+    return SERVICE_INVALID_HANDLE;
+}
+
+/**
+ * @brief Service_Filesystem_CloseFile 最小桩。
+ * @param[in] file 文件句柄。
+ * @return SERVICE_INVALID_HANDLE。
+ */
+Service_StatusTypeDef Service_Filesystem_CloseFile(Service_Filesystem_FileHandleTypeDef file)
+{
+    (void)file;
+    return SERVICE_INVALID_HANDLE;
 }
 
 /**

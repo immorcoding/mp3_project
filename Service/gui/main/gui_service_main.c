@@ -96,3 +96,13 @@ Service_StatusTypeDef service_gui_main_apply_theme(void)
 {
     return service_gui_main_background_apply();
 }
+
+/**
+ * @brief 查询 Main Screen 当前逻辑活动页是否为 Settings 页。
+ * @retval true 当前活动页是 Settings 页。
+ * @retval false Main 尚未准备或当前停在 Music / Books 页。
+ */
+bool service_gui_main_is_settings_active(void)
+{
+    return service_gui_main_pager_is_settings_active();
+}
