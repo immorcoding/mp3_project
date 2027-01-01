@@ -230,12 +230,13 @@ uint32_t books_prefetch_step(const Books_SelectionTypeDef *book)
 /**
  * @brief 后台只处理一块，不持文件。发布前复核卷代次，完成时只记一条汇总。
  * @param[in] volume 本圈已挂载的 SD 序号。
+ * @return 本圈已处理一个块为真，交给调用方安排下一轮文件操作。
  */
-void books_index_step(uint32_t volume)
+bool books_index_step(uint32_t volume)
 {
     if (!atomic_load_explicit(&full, memory_order_acquire))
     {
-        return;
+        return false;
     }
     if ((volume != 0U) && (block.Job.Volume == volume))
     {
@@ -260,4 +261,5 @@ void books_index_step(uint32_t volume)
     }
     atomic_store_explicit(&full, false, memory_order_release);
     foreground_task_wake();
+    return true;
 }

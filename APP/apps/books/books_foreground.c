@@ -3,6 +3,7 @@
  * @brief 从选中书籍读取有界原文块。文件令牌始终由前台任务持有。
  */
 #include "APP/apps/books/books_app.h"
+#include "APP/apps/books/books_resume.h"
 #include "APP/apps/books/books_index.h"
 #include "APP/tasks/foreground/foreground_task.h"
 #include "APP/tasks/volume/volume_event.h"
@@ -14,6 +15,7 @@
 
 typedef struct
 {
+    Books_SelectionTypeDef Session; /**< 当前正文会话，临时复核文件不会替换它。 */
     Books_SelectionTypeDef Selection;
     Books_SelectionTypeDef Next;
     Books_ResultTypeDef Result;
@@ -23,6 +25,7 @@ typedef struct
     uint32_t Seen;
     TickType_t Started;
     bool Closing;
+    bool Seeking;
 } Books_ReadTypeDef;
 
 static Books_ReadTypeDef reader __attribute__((section(BOOKS_DATA_SECTION)));
@@ -126,15 +129,30 @@ static Service_StatusTypeDef books_read(void)
     }
     if ((result->Length == 0U) && (result->Offset != reader.Position))
     {
-        Service_StatusTypeDef status = Service_Filesystem_SeekFile(reader.File, result->Offset);
+        /* FatFs 回退会重走簇链。长距离先回零，再按前向预算逐步逼近，期间可换书。 */
+        uint64_t target = result->Offset;
+        if ((target < reader.Position) && (target > BOOKS_SEEK_STEP))
+        {
+            target = 0;
+        }
+        else if (target > reader.Position + BOOKS_SEEK_STEP)
+        {
+            target = reader.Position + BOOKS_SEEK_STEP;
+        }
+        Service_StatusTypeDef status = Service_Filesystem_SeekFile(reader.File, target);
         if (status != SERVICE_OK)
         {
             return status;
         }
-        reader.Position = result->Offset;
+        reader.Position = target;
         if (!books_request_current())
         {
             return SERVICE_NOT_READY;
+        }
+        if (target != result->Offset)
+        {
+            reader.Seeking = true;
+            return SERVICE_OK;
         }
     }
     if (result->Size == 0U)
@@ -154,7 +172,8 @@ static Service_StatusTypeDef books_read(void)
         return result->Offset == result->Size ? SERVICE_OK : SERVICE_ERROR;
     }
     uint64_t remaining = result->Size - result->Offset;
-    uint32_t limit = remaining < BOOKS_BLOCK_BYTES ? (uint32_t)remaining : BOOKS_BLOCK_BYTES;
+    uint32_t capacity = result->Identify ? BOOKS_IDENT_BYTES : BOOKS_BLOCK_BYTES;
+    uint32_t limit = remaining < capacity ? (uint32_t)remaining : capacity;
     uint32_t count;
     Service_StatusTypeDef status = Service_Filesystem_ReadFile(reader.File, result->Bytes + result->Length,
                                                              limit - result->Length, &count);
@@ -166,7 +185,21 @@ static Service_StatusTypeDef books_read(void)
         }
         reader.Position += count;
         result->Length += count;
-        if ((reader.Selection.Offset == 0U) && (result->Length == limit))
+        if (result->Identify && (result->Length == limit))
+        {
+            if (result->Offset == 0U)
+            {
+                result->HeadCrc = books_crc32(result->Bytes, limit);
+                if (result->Size > limit)
+                {
+                    result->Offset = result->Size - limit;
+                    result->Length = 0U;
+                    return SERVICE_OK;
+                }
+            }
+            result->TailCrc = books_crc32(result->Bytes, limit);
+        }
+        else if (!result->Identify && (reader.Selection.Offset == 0U) && (result->Length == limit))
         {
             books_skip_blank_lines(result);
         }
@@ -189,9 +222,14 @@ uint32_t books_foreground_step(void)
         {
             return 1U;
         }
-        bool changed = (selection->VolumeSequence != reader.Next.VolumeSequence) ||
-                       (selection->Serial != reader.Next.Serial) || (strcmp(selection->Path, reader.Next.Path) != 0);
-        if (changed && !books_prefetch_close())
+        /* 首尾取样复用正文槽。索引以实际选书为准，临时借出正文槽不代表离开阅读。 */
+        bool switched = (reader.Session.VolumeSequence != reader.Next.VolumeSequence) ||
+                        (reader.Next.Identify ? (reader.Next.OnShelf && reader.Session.Path[0]) :
+                         ((reader.Session.Serial != reader.Next.Serial) ||
+                          (strcmp(reader.Session.Path, reader.Next.Path) != 0)));
+        bool changed = switched || (selection->VolumeSequence != reader.Next.VolumeSequence) ||
+                       (strcmp(selection->Path, reader.Next.Path) != 0);
+        if (switched && !books_prefetch_close())
         {
             return BOOKS_BUSY_RETRY_MS;
         }
@@ -209,6 +247,16 @@ uint32_t books_foreground_step(void)
         }
         reader.Seen = seen;
         *selection = reader.Next;
+        if (!selection->Identify)
+        {
+            reader.Session = *selection;
+        }
+        else if (switched)
+        {
+            /* 连续两圈 GUI 先关闭、再核验时，需求格可能只保留后者。 */
+            reader.Session.VolumeSequence = selection->VolumeSequence;
+            reader.Session.Path[0] = 0;
+        }
         reader.Idle = false;
         reader.Started = xTaskGetTickCount();
         memset(result, 0, sizeof(*result));
@@ -216,6 +264,7 @@ uint32_t books_foreground_step(void)
         result->Serial = selection->Serial;
         result->Revision = selection->Revision;
         result->Offset = selection->Offset;
+        result->Identify = selection->Identify;
         reader.Closing = false;
     }
     if (selection->Path[0] == 0)
@@ -230,21 +279,23 @@ uint32_t books_foreground_step(void)
             return BOOKS_BUSY_RETRY_MS;
         }
         selection->Path[0] = 0;
+        reader.Session.Path[0] = 0;
         return FOREGROUND_WAIT_FOREVER;
     }
     if (reader.Idle)
     {
-        return books_prefetch_step(selection);
+        return reader.Session.Path[0] ? books_prefetch_step(&reader.Session) : FOREGROUND_WAIT_FOREVER;
     }
     if (!reader.Closing)
     {
+        reader.Seeking = false;
         Service_StatusTypeDef status = books_read();
         if (status == SERVICE_BUSY)
         {
             return BOOKS_BUSY_RETRY_MS;
         }
-        if ((status == SERVICE_OK) && (result->Offset + result->Length < result->Size) &&
-            (result->Length < BOOKS_BLOCK_BYTES))
+        if (reader.Seeking || ((status == SERVICE_OK) && (result->Offset + result->Length < result->Size) &&
+            (result->Length < BOOKS_BLOCK_BYTES)))
         {
             return 0U;
         }
@@ -268,7 +319,7 @@ uint32_t books_foreground_step(void)
             /* 还块或首屏索引需求可能与本次翻页通知合并，再调一次才能接续空闲预取。 */
             foreground_task_wake();
         }
-        if (result->Available && (selection->Revision == 0U))
+        if (result->Available && !selection->Identify && (selection->Revision == 0U))
         {
             /* 只在成功发布首块后汇总一次，计入短读、槽位等待和清理，不含绘制。 */
             char line[64];

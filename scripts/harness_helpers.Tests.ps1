@@ -78,6 +78,9 @@ $platformLcdImpact = Get-HarnessImpact -ChangedPath @('Platform/lcd/platform_lcd
 Assert-HarnessEqual -Expected $true -Actual $platformLcdImpact.RequiresGuiScenarios -Message '模拟器编译的 Platform LCD 头变化必须跑场景回归'
 $serviceHeaderImpact = Get-HarnessImpact -ChangedPath @('Service/service.h')
 Assert-HarnessEqual -Expected $true -Actual $serviceHeaderImpact.RequiresGuiScenarios -Message 'Service 状态头变化必须跑场景回归'
+$booksFlashImpact = Get-HarnessImpact -ChangedPath @('Tests/stubs/books_flash/books_flash.c')
+Assert-HarnessSequence -Expected @('books') -Actual $booksFlashImpact.HostModules -Message '机内盘替身变化须运行 Books 主机测试'
+Assert-HarnessEqual -Expected $true -Actual $booksFlashImpact.RequiresGuiScenarios -Message '模拟器与主机共用机内盘替身，须跑 GUI 场景'
 $booksGuiImpact = Get-HarnessImpact -ChangedPath @('Service/gui/gui_service.h')
 Assert-HarnessEqual -Expected $true -Actual ($booksGuiImpact.HostModules -contains 'books') -Message '阅读接口变化须运行 Books 主机测试'
 $booksImpact = Get-HarnessImpact -ChangedPath @('APP/apps/books/books_background.c')

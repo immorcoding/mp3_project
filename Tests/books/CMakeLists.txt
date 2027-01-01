@@ -5,6 +5,9 @@ include(../../cmake/host-fatfs-text.cmake)
 
 add_executable(books_tests
     test_books.c
+    ../../APP/apps/books/books_resume.c
+    ../../APP/apps/books/gui/gui_resume.c
+    ../stubs/books_flash/books_flash.c
     ../../APP/apps/books/gui/gui_books.c
     ../../APP/apps/books/gui/gui_reader.c
     ../../APP/apps/books/books_chapters.c

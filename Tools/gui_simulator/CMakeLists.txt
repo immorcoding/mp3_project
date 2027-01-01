@@ -123,6 +123,7 @@ add_executable(gui_simulator
     fakes/freertos_sim.c
     fakes/resource_sim.c
     fakes/books_sim.c
+    "${REPO_ROOT}/Tests/stubs/books_flash/books_flash.c"
     fakes/music_sim.c
     fakes/playback_sim.c
     fakes/log_sim.c

@@ -209,4 +209,5 @@ void service_gui_view_main_create(Service_GUI_ViewTypeDef *view, const lv_img_ds
     view->main.screen = screen;
     view->main.page_container = container;
     service_gui_view_reader_create(view);
+    service_gui_view_books_notices(view);
 }

@@ -4,10 +4,13 @@
  */
 #include "APP/apps/books/books_app.h"
 #include "APP/apps/books/gui/gui_books.h"
+#include "APP/apps/books/gui/gui_resume.h"
+#include "APP/apps/books/books_resume.h"
 #include "APP/apps/books/books_page.h"
 #include "APP/tasks/volume/volume_event.h"
 #include "Service/filesystem/filesystem_directory.h"
 #include "Service/filesystem/filesystem_file.h"
+#include "Tests/stubs/books_flash/books_flash.h"
 #include "Tests/stubs/freertos/freertos_stub.h"
 #include "Tests/stubs/lock_env/lock_env_stub.h"
 #include "Tests/books/text_samples.h"
@@ -17,6 +20,8 @@
 #include <string.h>
 
 static Volume_StatusTypeDef sd;
+static Volume_StatusTypeDef flash;
+static bool two_books;
 static const char *files[64];
 static size_t cursor;
 static char parent[256];
@@ -47,6 +52,19 @@ static char heading[BOOKS_PAGE_BYTES];
 static unsigned font_size;
 static char shelf_message[96];
 static uint16_t shown;
+static unsigned warnings;
+static unsigned painted;
+
+/**
+ * @brief 保存故障提示的显示次数。
+ * @param[in] message 可见文本，空指针表示收起。
+ * @return 成功。
+ */
+Service_StatusTypeDef Service_GUI_ReadingNotice(const char *message)
+{
+    warnings += message != NULL;
+    return SERVICE_OK;
+}
 
 /**
  * @brief 只记录应用送给渲染器的可见内容。
@@ -58,6 +76,7 @@ Service_StatusTypeDef Service_GUI_ReaderApply(Service_GUI_ReaderStateTypeDef sta
 {
     heading[0] = 0;
     visible = state;
+    painted += state == SERVICE_GUI_READER_TEXT;
     strcpy(text, state == SERVICE_GUI_READER_TEXT ? body : "");
     return SERVICE_OK;
 }
@@ -96,7 +115,7 @@ Service_StatusTypeDef Service_GUI_BooksApply(const Service_GUI_BookTypeDef *item
 }
 
 /**
- * @brief 假卡中仅第二本同名书可打开。
+ * @brief 读写假机内盘，前台按样本决定同名书能否打开。
  * @param[in] volume 目标卷。
  * @param[in] path 相对路径。
  * @param[in] mode 打开模式。
@@ -107,9 +126,13 @@ Service_StatusTypeDef Service_Filesystem_OpenFile(Service_Filesystem_VolumeTypeD
                                                   const char *path, Service_Filesystem_FileModeTypeDef mode,
                                                   Service_Filesystem_FileHandleTypeDef *file)
 {
+    if (volume == SERVICE_FILESYSTEM_VOLUME_FLASH)
+    {
+        return books_flash_open(path, mode, file);
+    }
     assert(volume == SERVICE_FILESYSTEM_VOLUME_SD && mode == SERVICE_FILESYSTEM_FILE_MODE_READ);
     assert(opened != 3);
-    if (strcmp(path, "Books/Z/Same.txt") != 0)
+    if ((strcmp(path, "Books/Z/Same.txt") != 0) && (!two_books || strcmp(path, "Books/A/Same.txt") != 0))
     {
         return SERVICE_NOT_FOUND;
     }
@@ -147,6 +170,10 @@ Service_StatusTypeDef Service_Filesystem_GetFileSize(Service_Filesystem_FileHand
  */
 Service_StatusTypeDef Service_Filesystem_SeekFile(Service_Filesystem_FileHandleTypeDef file, uint64_t target)
 {
+    if (file.Token == BOOKS_FLASH_TOKEN)
+    {
+        return books_flash_seek(target);
+    }
     assert((opened & (1U << (file.Token & 1U))) && file.Token / 2U == sd.Sequence && target <= file_size);
     positions[file.Token & 1U] = (unsigned)target;
     return SERVICE_OK;
@@ -163,6 +190,10 @@ Service_StatusTypeDef Service_Filesystem_SeekFile(Service_Filesystem_FileHandleT
 Service_StatusTypeDef Service_Filesystem_ReadFile(Service_Filesystem_FileHandleTypeDef file, void *buffer,
                                                   uint32_t requested, uint32_t *transferred)
 {
+    if (file.Token == BOOKS_FLASH_TOKEN)
+    {
+        return books_flash_read(buffer, requested, transferred);
+    }
     assert((opened & (1U << (file.Token & 1U))) && file.Token / 2U == sd.Sequence);
     if (read_busy || read_error)
     {
@@ -199,6 +230,10 @@ Service_StatusTypeDef Service_Filesystem_ReadFile(Service_Filesystem_FileHandleT
  */
 Service_StatusTypeDef Service_Filesystem_CloseFile(Service_Filesystem_FileHandleTypeDef file)
 {
+    if (file.Token == BOOKS_FLASH_TOKEN)
+    {
+        return books_flash_close();
+    }
     if (file.Token / 2U != sd.Sequence)
     {
         opened &= ~(1U << (file.Token & 1U));
@@ -222,21 +257,13 @@ void foreground_task_wake(void)
 }
 
 /**
- * @brief 测试主动调用后台步骤，不依赖真实调度。
- */
-void background_task_wake(void)
-{
-}
-
-/**
- * @brief 卷事件替身，只允许查询 SD。
+ * @brief 卷事件替身，以独立的状态模拟 SD 和延后启动的机内盘。
  * @param[in] volume 被查询卷。
- * @return 当前假卡状态。
+ * @return 当前假卷状态。
  */
 Volume_StatusTypeDef volume_status(Volume_IdTypeDef volume)
 {
-    assert(volume == VOLUME_ID_SD);
-    return sd;
+    return volume == VOLUME_ID_SD ? sd : flash;
 }
 
 /**
@@ -250,6 +277,10 @@ Service_StatusTypeDef Service_Filesystem_OpenDirectory(Service_Filesystem_Volume
                                                        const char *path,
                                                        Service_Filesystem_DirectoryHandleTypeDef *directory)
 {
+    if (volume == SERVICE_FILESYSTEM_VOLUME_FLASH)
+    {
+        return books_flash_root(path, directory);
+    }
     calls++;
     assert(volume == SERVICE_FILESYSTEM_VOLUME_SD);
     assert(strcmp(path, "Books") == 0 || strncmp(path, "Books/", 6) == 0);
@@ -278,6 +309,10 @@ Service_StatusTypeDef Service_Filesystem_OpenDirectory(Service_Filesystem_Volume
 Service_StatusTypeDef Service_Filesystem_ReadDirectory(Service_Filesystem_DirectoryHandleTypeDef directory,
                                                        Service_Filesystem_DirectoryEntryTypeDef *entry)
 {
+    if (directory.Token == BOOKS_FLASH_TOKEN)
+    {
+        return books_flash_next(entry);
+    }
     const size_t length = strlen(parent);
     calls++;
     assert(directory.Token == sd.Sequence);
@@ -315,6 +350,10 @@ Service_StatusTypeDef Service_Filesystem_ReadDirectory(Service_Filesystem_Direct
  */
 Service_StatusTypeDef Service_Filesystem_CloseDirectory(Service_Filesystem_DirectoryHandleTypeDef directory)
 {
+    if (directory.Token == BOOKS_FLASH_TOKEN)
+    {
+        return SERVICE_OK;
+    }
     calls++;
     if (directory_close_error)
     {
@@ -764,6 +803,10 @@ static void test_index_after_ascii(void)
         strcpy(book + fixture->Start + prefix, fixture->Source + fixture->Start);
         content = book;
         file_size = strlen(book);
+        /* 同一路径替换编码样本，模拟读卡器换卡，清除本轮尚未保存的页首。 */
+        sd.Sequence += 2;
+        scan();
+        gui_books_step(NULL);
         bytes_read = 0;
         show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
         assert(bytes_read == BOOKS_BLOCK_BYTES);
@@ -986,6 +1029,262 @@ static void test_trailing_blank_lines(void)
 }
 
 /**
+ * @brief 模拟 GUI 每一圈只下发一次操作，真实前后台推进到结果可见。
+ * @param[in] command 本轮首圈命令。
+ * @param[in] index 原始书架下标。
+ */
+static void interact(Service_GUI_InputCommandTypeDef command, uint16_t index)
+{
+    const Service_GUI_InputTypeDef action = {command, index};
+    gui_books_step(&action);
+    for (unsigned i = 0; i < 80; ++i)
+    {
+        books_background_step();
+        books_foreground_step();
+        gui_books_step(NULL);
+    }
+}
+
+/**
+ * @brief 模拟重启，仅保留两卷文件内容。两本同名书即使内容相同也各有自己的页首。
+ */
+static void restart_reader(void)
+{
+    opened = false;
+    parent[0] = 0;
+    books_boot_init();
+    gui_books_init();
+    interact(SERVICE_GUI_INPUT_NONE, 0);
+}
+
+/**
+ * @brief 验证停稳前立即返回、交替阅读、原样换卡和重启保留原文位置。
+ */
+static void test_resume(void)
+{
+    content = NULL;
+    file_size = 100;
+    two_books = true;
+    read_status = SERVICE_OK;
+    files[0] = "Books/A/";
+    files[1] = "Books/A/Same.txt";
+    files[2] = "Books/Z/";
+    files[3] = "Books/Z/Same.txt";
+    files[4] = NULL;
+    sd = (Volume_StatusTypeDef){true, 101};
+    flash = (Volume_StatusTypeDef){true, 1};
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    assert(text[0] == 'A');
+    interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+    assert(text[0] == 'G');
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    assert(text[0] == 'A');
+    interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+    assert(text[0] == 'M');
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    sd.Sequence += 2;
+    restart_reader();
+    uint64_t offset_a, offset_b, size, first_order, second_order;
+    assert(gui_resume_position(0, &offset_a, &size, &first_order));
+    assert(gui_resume_position(1, &offset_b, &size, &second_order));
+    assert(size == 100 && offset_a == 32 && offset_b == 64 && first_order < second_order);
+    painted = 0;
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    assert(painted == 1);
+    assert(text[0] == 'G');
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    assert(text[0] == 'M');
+}
+
+/**
+ * @brief 百字节短书覆盖停稳合并、未提交掉电、短写、同步失败与关闭失败。
+ */
+static void test_save_faults(void)
+{
+    unsigned writes = books_flash.Writes;
+    interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+    assert(text[0] == 'S' && books_flash.Writes == writes);
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    assert(text[0] == 'M');
+    for (unsigned fault = 0; fault < 2; ++fault)
+    {
+        interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+        unsigned before = warnings;
+        books_flash.ShortWrite = fault == 0;
+        books_flash.SyncError = fault == 1;
+        interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+        assert(warnings > before);
+        books_flash.ShortWrite = false;
+        books_flash.SyncError = false;
+        restart_reader();
+        interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+        assert(text[0] == 'M');
+    }
+    interact(SERVICE_GUI_INPUT_BOOK_PREVIOUS, 0);
+    assert(text[0] == 'G');
+    interact(SERVICE_GUI_INPUT_BOOK_PREVIOUS, 0);
+    assert(text[0] == 'A');
+    writes = books_flash.Writes;
+    freertos_stub_set_tick(1499);
+    interact(SERVICE_GUI_INPUT_NONE, 0);
+    assert(books_flash.Writes == writes);
+    freertos_stub_set_tick(1500);
+    interact(SERVICE_GUI_INPUT_NONE, 0);
+    assert(books_flash.Writes == writes + 1);
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    assert(text[0] == 'A');
+    unsigned before = warnings;
+    books_flash.CloseError = true;
+    interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    assert(warnings > before);
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    assert(text[0] == 'G');
+}
+
+/**
+ * @brief 长度或首尾变化时从头开始，离架和原样换卡后旧记录仍可恢复。
+ */
+static void test_identity(void)
+{
+    static char book[900];
+    for (unsigned i = 0; i < sizeof(book); ++i)
+    {
+        book[i] = (char)('a' + i % 26);
+    }
+    content = book;
+    file_size = sizeof(book);
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    assert(text[0] == 'a');
+    interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    for (unsigned i = 0; i < 3; ++i)
+    {
+        if (i < 2)
+        {
+            book[i == 0 ? 0 : 899] ^= 32;
+        }
+        else
+        {
+            --file_size;
+        }
+        sd.Sequence += 2;
+        restart_reader();
+        interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+        assert(text[0] == book[0]);
+        interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+        if (i < 2)
+        {
+            book[i == 0 ? 0 : 899] ^= 32;
+        }
+        else
+        {
+            ++file_size;
+        }
+    }
+    sd.Mounted = false;
+    ++sd.Sequence;
+    interact(SERVICE_GUI_INPUT_NONE, 0);
+    sd.Mounted = true;
+    ++sd.Sequence;
+    interact(SERVICE_GUI_INPUT_NONE, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    assert(text[0] == 'g');
+}
+
+/**
+ * @brief 未挂载时设置单个字段、立即退出并继续读另一本。恢复时保留另一项原有偏好与用户新位置。
+ */
+static void test_late_mount(void)
+{
+    uint8_t pixels;
+    bool night;
+    gui_resume_set_preferences(20, true, BOOKS_PREF_SIZE | BOOKS_PREF_NIGHT);
+    interact(SERVICE_GUI_INPUT_NONE, 0);
+    unsigned opens = books_flash.Opens;
+    flash = (Volume_StatusTypeDef){false, 0};
+    restart_reader();
+    assert(!gui_resume_preferences(&pixels, &night));
+    gui_resume_set_preferences(14, false, BOOKS_PREF_SIZE);
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+    assert(text[0] == 'm');
+    freertos_stub_set_tick(18000);
+    interact(SERVICE_GUI_INPUT_NONE, 0);
+    assert(books_flash.Opens == opens);
+    books_flash.Busy = true;
+    flash = (Volume_StatusTypeDef){true, 2};
+    interact(SERVICE_GUI_INPUT_NONE, 0);
+    assert(text[0] == 'm');
+    books_flash.Busy = false;
+    interact(SERVICE_GUI_INPUT_NONE, 0);
+    assert(text[0] == 'm');
+    restart_reader();
+    assert(gui_resume_preferences(&pixels, &night) && pixels == 14 && night);
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    assert(text[0] == 'g');
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    assert(text[0] == 'm');
+}
+
+/**
+ * @brief 验证 CRC 正确但越过文件末尾的记录也不能恢复，仍回到上一完整位置。
+ */
+static void test_invalid_offset(void)
+{
+    memset(&books_flash, 0, sizeof(books_flash));
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    assert(books_flash.Files[1].Length == 512);
+    books_flash.ReadError = true;
+    unsigned writes = books_flash.Writes;
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    assert(text[0] == 'g');
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    assert(books_flash.Writes == writes);
+    books_flash.ReadError = false;
+    /* 目录项损坏造成一侧声明长度超限，不能阻断另一侧的完整记录，也不能分配新代次。 */
+    books_flash.Files[1].Length = BOOKS_SAVED_COUNT * 512U + 1U;
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    assert(text[0] == 'g');
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    assert(books_flash.Writes == writes);
+    books_flash.Files[1].Length = 512;
+    uint8_t *slot = books_flash.Files[1].Data;
+    memcpy(slot + 16, slot + 24, 8);
+    assert(books_crc32((const uint8_t *)"123456789", 9) == 0xcbf43926U);
+    uint32_t crc = books_crc32(slot, 508);
+    for (unsigned i = 0; i < 4; ++i)
+    {
+        slot[508 + i] = (uint8_t)(crc >> (8 * i));
+    }
+    unsigned before = warnings;
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    assert(text[0] == 'g' && warnings > before);
+}
+
+/**
  * @brief 首屏可读后才触发顺读，后台完成才发布一次汇总。正文与预取独立定位，结束全部释放。
  */
 static void test_chapter_job(void)
@@ -1057,6 +1356,10 @@ static void test_chapter_sizes(void)
     file_size = strlen(content);
     for (font_size = 14; font_size <= 20; font_size += 2)
     {
+        /* 每档从新卷书首开始，上一档停在第二章。 */
+        sd.Sequence += 2;
+        scan();
+        gui_books_step(NULL);
         show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
         books_foreground_step();
         books_background_step();
@@ -1203,6 +1506,196 @@ static void test_index_unmount(void)
     sd = (Volume_StatusTypeDef){true, mounted.Sequence + 2};
     scan();
     gui_books_step(NULL);
+}
+
+/**
+ * @brief 机内盘暂忙时从网格重开刚退出的书，不能显示或再次保存较旧的已提交页。
+ */
+static void test_reopen_while_saving(void)
+{
+    memset(&books_flash, 0, sizeof(books_flash));
+    content = NULL;
+    file_size = 100;
+    sd.Sequence += 2;
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    assert(text[0] == 'G');
+    interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+    assert(text[0] == 'M');
+    books_flash.Busy = true;
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    assert(text[0] == 'M');
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    books_flash.Busy = false;
+    interact(SERVICE_GUI_INPUT_NONE, 0);
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    assert(text[0] == 'M');
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+}
+
+/**
+ * @brief 返回后 GUI 比前台多跑一圈，书架身份取样合并了取消通知，仍须释放旧书的预取槽。
+ */
+static void test_probe_after_exit(void)
+{
+    const Service_GUI_InputTypeDef select = {SERVICE_GUI_INPUT_BOOK_SELECT, 0};
+    const Service_GUI_InputTypeDef back = {SERVICE_GUI_INPUT_BOOK_BACK, 0};
+    content = NULL;
+    file_size = 64U * 1024U;
+    sd.Sequence += 2;
+    flash.Mounted = false;
+    restart_reader();
+    gui_books_step(&select);
+    books_foreground_step();
+    gui_books_step(NULL);
+    books_foreground_step();
+    assert(opened == 3U);
+    gui_books_step(&back);
+    gui_books_step(NULL);
+    for (unsigned i = 0; i < 8; ++i)
+    {
+        books_foreground_step();
+        gui_books_step(NULL);
+    }
+    assert(!opened && visible == SERVICE_GUI_READER_CLOSED);
+    flash.Mounted = true;
+    ++flash.Sequence;
+    interact(SERVICE_GUI_INPUT_NONE, 0);
+}
+
+/**
+ * @brief 未完成首尾取样前立即重开同一本书，仍保持本轮已翻到的页首。
+ */
+static void test_reopen_before_probe(void)
+{
+    const Service_GUI_InputTypeDef back = {SERVICE_GUI_INPUT_BOOK_BACK, 0};
+    content = NULL;
+    file_size = 100;
+    sd.Sequence += 2;
+    flash.Mounted = false;
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+    assert(text[0] == 'G');
+    gui_books_step(&back);
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    assert(text[0] == 'G');
+    flash.Mounted = true;
+    ++flash.Sequence;
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    assert(text[0] == 'G');
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+}
+
+/**
+ * @brief 机内盘已挂载，身份取样仍须允许索引完成。跨重启恢复章首并逆翻，覆盖三种编码与跨块标题。
+ */
+static void test_resume_chapters(void)
+{
+    static char book[BOOKS_PREFETCH_BYTES + 64U];
+    memset(&books_flash, 0, sizeof(books_flash));
+    for (unsigned i = 0; i < sizeof(books_test_texts) / sizeof(books_test_texts[0]); ++i)
+    {
+        const Books_TestTextTypeDef *fixture = &books_test_texts[i];
+        uint32_t start = BOOKS_PREFETCH_BYTES - 8U;
+        memcpy(book, fixture->Source, fixture->Start);
+        memset(book + fixture->Start, 'a', start - fixture->Start);
+        strcpy(book + start, fixture->Source + fixture->Start);
+        file_size = strlen(book);
+        content = book;
+        sd.Sequence += 2U;
+        restart_reader();
+        interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+        for (unsigned page = 1; page < 129; ++page)
+        {
+            show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+        }
+        assert(!strcmp(heading, "第一章") && !strcmp(text, "东港"));
+        interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+        assert(!opened);
+        restart_reader();
+        interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+        assert(!strcmp(heading, "第一章") && !strcmp(text, "东港"));
+        show_page(SERVICE_GUI_INPUT_BOOK_PREVIOUS);
+        assert(strstr(text, "ASCII") && !heading[0]);
+        show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+        assert(!strcmp(heading, "第一章") && !strcmp(text, "东港"));
+        show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+        assert(!heading[0] && !strcmp(text, "The end."));
+        interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+        assert(!opened);
+    }
+}
+
+/**
+ * @brief 从长 ASCII 后的 GBK 尾页重启，歧义字节本身也可按 UTF-8 解码，不能从页首重新猜。
+ */
+static void test_resume_gbk_suffix(void)
+{
+    static char book[2083];
+    memset(book, 'a', 2080);
+    memcpy(book + 2048, "\xb6\xab", 2);
+    strcpy(book + 2080, "\xc2\xa9");
+    content = book;
+    file_size = strlen(book);
+    sd.Sequence += 2U;
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    for (unsigned i = 0; i < 65; ++i)
+    {
+        show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+    }
+    assert(!strcmp(text, "漏"));
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    assert(!strcmp(text, "漏"));
+    show_page(SERVICE_GUI_INPUT_BOOK_PREVIOUS);
+    assert(strstr(text, "东") == text);
+    show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+    assert(!strcmp(text, "漏"));
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+}
+
+/**
+ * @brief 无章长文保存深处页首，重启后首次逆翻应使用附近可信原文检查点，不能从书首逐页回放。
+ */
+static void test_deep_resume(void)
+{
+    content = NULL;
+    file_size = 50U * 1024U * 1024U;
+    sd.Sequence += 2U;
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    for (unsigned i = 0; i < 400; ++i)
+    {
+        show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+    }
+    assert(text[0] == 'A' + (400 * 32 % 26));
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    for (unsigned i = 0; i < 4; ++i)
+    {
+        interact(SERVICE_GUI_INPUT_NONE, 0);
+    }
+    restart_reader();
+    for (unsigned i = 0; i < 4; ++i)
+    {
+        interact(SERVICE_GUI_INPUT_NONE, 0);
+    }
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    assert(text[0] == 'A' + (400 * 32 % 26));
+    show_page(SERVICE_GUI_INPUT_BOOK_PREVIOUS);
+    assert(text[0] == 'A' + (399 * 32 % 26));
+    show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+    assert(text[0] == 'A' + (400 * 32 % 26));
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
 }
 
 /**
@@ -1431,5 +1924,16 @@ int main(void)
     sd.Mounted = false;
     scan();
     assert(shelf.State == BOOKS_NO_CARD && shelf.Count == 0);
+    test_resume();
+    test_save_faults();
+    test_identity();
+    test_late_mount();
+    test_invalid_offset();
+    test_reopen_while_saving();
+    test_probe_after_exit();
+    test_reopen_before_probe();
+    test_resume_chapters();
+    test_resume_gbk_suffix();
+    test_deep_resume();
     return 0;
 }

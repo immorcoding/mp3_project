@@ -38,6 +38,7 @@
 #include "fakes/music_sim.h"
 #include "fakes/books_sim.h"
 #include "sim_clock.h"
+#include "Tests/stubs/books_flash/books_flash.h"
 #include "sim_display.h"
 #include "sim_script.h"
 
@@ -55,6 +56,11 @@ static void sim_handle_key(char key)
     if ((key >= '0') && (key <= '9'))
     {
         books_sim_card((unsigned)(key - '0'));
+        return;
+    }
+    if ((key == 'j') || (key == 'J'))
+    {
+        books_flash.ShortWrite = !books_flash.ShortWrite;
         return;
     }
     if ((key == 'c') || (key == 'C'))

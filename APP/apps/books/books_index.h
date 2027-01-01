@@ -14,6 +14,6 @@ bool books_index_start(const Books_SelectionTypeDef *book, uint64_t first, uint6
 bool books_index_receive(const Books_SelectionTypeDef *book, Books_IndexTypeDef *index, uint32_t *seen);
 uint32_t books_prefetch_step(const Books_SelectionTypeDef *book);
 bool books_prefetch_close(void);
-void books_index_step(uint32_t volume);
+bool books_index_step(uint32_t volume);
 
 #endif /* BOOKS_INDEX_H */
