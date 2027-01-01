@@ -26,6 +26,7 @@ typedef struct
     uint32_t Seen;
     bool Pending;
     bool Waiting;
+    uint8_t ActivePixels; /**< 本书实际使用的字号，临时回退不修改跨书偏好。 */
     Service_GUI_ReaderMetricsTypeDef Metrics;
     uint8_t Window[2U * BOOKS_BLOCK_BYTES];
     uint64_t Offset;
@@ -282,13 +283,13 @@ static void receive_block(void)
             notice(SERVICE_GUI_READER_EMPTY);
             return;
         }
-        uint8_t requested = preferences.Pixels;
-        if (Service_GUI_ReaderMeasure(&preferences.Pixels, &session.Metrics) != SERVICE_OK)
+        session.ActivePixels = preferences.Pixels;
+        if (Service_GUI_ReaderMeasure(&session.ActivePixels, &session.Metrics) != SERVICE_OK)
         {
             notice(SERVICE_GUI_READER_NO_FONT);
             return;
         }
-        if (requested != preferences.Pixels)
+        if (session.ActivePixels != preferences.Pixels)
         {
             gui_resume_warn("Font size unavailable");
         }
@@ -483,7 +484,7 @@ static void layout_step(void)
 static void reader_preferences(const Service_GUI_InputTypeDef *input)
 {
     bool visible = session.Current.End && session.Request.Path[0];
-    uint8_t pixels = preferences.Pixels;
+    uint8_t pixels = session.ActivePixels;
     bool night = preferences.Night;
     uint8_t changed = 0;
     uint8_t saved_pixels;
@@ -493,6 +494,7 @@ static void reader_preferences(const Service_GUI_InputTypeDef *input)
         preferences.Restored = true;
         if (!(preferences.Changed & BOOKS_PREF_SIZE))
         {
+            preferences.Pixels = saved_pixels;
             pixels = saved_pixels;
         }
         if (!(preferences.Changed & BOOKS_PREF_NIGHT))
@@ -519,26 +521,29 @@ static void reader_preferences(const Service_GUI_InputTypeDef *input)
         (void)Service_GUI_ReaderNight(night);
         preferences.Night = night;
     }
-    if (visible && (pixels != preferences.Pixels))
+    if (visible && (pixels != session.ActivePixels))
     {
-        if (Service_GUI_ReaderMeasure(&pixels, &session.Metrics) == SERVICE_OK && pixels != preferences.Pixels)
+        if (Service_GUI_ReaderMeasure(&pixels, &session.Metrics) == SERVICE_OK && pixels != session.ActivePixels)
         {
+            session.ActivePixels = pixels;
             session.Count = 0;
             session.Rewind = rewind_start(session.Current.Start);
             reflow(session.Current.Start);
         }
         else
         {
-            pixels = preferences.Pixels;
             changed &= ~BOOKS_PREF_SIZE;
             gui_resume_warn("Font size unavailable");
         }
     }
-    preferences.Pixels = pixels;
+    if (changed & BOOKS_PREF_SIZE)
+    {
+        preferences.Pixels = session.ActivePixels;
+    }
     if (changed)
     {
         preferences.Changed |= changed;
-        gui_resume_set_preferences(pixels, night, changed);
+        gui_resume_set_preferences(preferences.Pixels, night, changed);
     }
 }
 

@@ -1134,8 +1134,16 @@ static void test_reader_size(void)
     before = warnings;
     restart_reader();
     interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
-    assert(active_pixels == 16 && warnings > before && strcmp(text, original) == 0);
+    assert(active_pixels == 16 && active_night && warnings > before && strcmp(text, original) == 0);
+    interact(SERVICE_GUI_INPUT_BOOK_NIGHT, 0);
+    assert(active_pixels == 16 && !active_night && strcmp(text, original) == 0);
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
     missing_pixels = 0;
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    assert(active_pixels == 20 && !active_night);
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    assert(active_pixels == 20 && !active_night && strncmp(text, original, 20) == 0);
     resize_screen = false;
     font_size = 0;
 }
@@ -1373,6 +1381,20 @@ static void test_late_mount(void)
     interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
     interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
     assert(text[0] == 'm');
+
+    /* 反向场景：只切日夜，晚到的 14 px 要恢复，刚选的日间不被存档覆盖。 */
+    flash = (Volume_StatusTypeDef){false, 0};
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_NIGHT, 1);
+    interact(SERVICE_GUI_INPUT_BOOK_NIGHT, 0);
+    assert(active_pixels == 16 && !active_night);
+    flash = (Volume_StatusTypeDef){true, 3};
+    interact(SERVICE_GUI_INPUT_NONE, 0);
+    assert(active_pixels == 14 && !active_night && text[0] == 'm');
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    assert(active_pixels == 14 && !active_night && text[0] == 'm');
 }
 
 /**
