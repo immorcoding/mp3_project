@@ -169,6 +169,8 @@ static const char east[] = "\xef\xbb\xbf"
     "河岸边的柳树又绿了。河对岸传来两声短短的汽笛。";
 static const char west[] = "西港来信\nThe last ferry leaves at six.\n\n"
                            "我把那张旧船票夹在书里。票的背面有一个字：龍。\n\n六点，渡口见。";
+static char long_book[1024 * 1024];
+static char journal[32768];
 static const char chapters[] = "一封没有邮票的信，夹在夜航日志的扉页。\n"
     "第１章　灯塔\r\n风从海面上来，带着淡淡的盐味。\n老船长把望远镜递给我，指了指岸边。\n"
     "第二章　天还没有亮的时候，我们已经离开了熟悉的港湾\n"
@@ -217,7 +219,25 @@ Service_StatusTypeDef Service_Filesystem_OpenFile(Service_Filesystem_VolumeTypeD
     }
     opened->Delay = strcmp(path, "Books/Slow.txt") == 0 ? 150U : 0U;
     opened->Text = strcmp(path, "Books/West/Harbor.txt") == 0 ? west : east;
-    if (strcmp(path, "Books/夜航日志.txt") == 0)
+    if (sample == 7U)
+    {
+        if (!long_book[0])
+        {
+            size_t used = 0;
+            for (unsigned i = 1; i <= 10000; ++i)
+            {
+                used += snprintf(long_book + used, sizeof(long_book) - used,
+                    "第%05u章 那些没有寄出去的信与遥远的山海\n海边的来信 %05u。\n", i, i);
+            }
+            used = 0;
+            for (unsigned i = 1; i <= 600; ++i)
+            {
+                used += snprintf(journal + used, sizeof(journal) - used, "第%03u天。海上风平浪静。\r\n", i);
+            }
+        }
+        opened->Text = strstr(path, "上卷") ? long_book : journal;
+    }
+    else if (strcmp(path, "Books/夜航日志.txt") == 0)
     {
         opened->Text = chapters;
     }
@@ -268,7 +288,13 @@ Service_StatusTypeDef Service_Filesystem_SeekFile(Service_Filesystem_FileHandleT
     {
         return SERVICE_ERROR;
     }
-    slots[file.Token & 1U].Position = (uint32_t)offset;
+    BooksSim_FileTypeDef *opened = &slots[file.Token & 1U];
+    opened->Position = (uint32_t)offset;
+    if (opened->Text == east && offset + 1024U == size)
+    {
+        /* 延迟最后一个正文块，令旧目标在下一次滑块拖动期间才返回。 */
+        opened->Delay = 150U;
+    }
     return SERVICE_OK;
 }
 

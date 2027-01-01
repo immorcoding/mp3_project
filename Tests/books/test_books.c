@@ -17,6 +17,7 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static Volume_StatusTypeDef sd;
@@ -58,6 +59,18 @@ static uint8_t active_pixels;
 static uint8_t missing_pixels;
 static bool resize_screen;
 static bool active_night;
+static Service_GUI_ReaderNavigationTypeDef navigation;
+
+/**
+ * @brief 接收应用交给阅读层的已提交位置和只读目录回调。
+ * @param[in] state 最近一次显示的导航数据。
+ * @return 替身接受有效状态。
+ */
+Service_StatusTypeDef Service_GUI_ReaderNavigation(const Service_GUI_ReaderNavigationTypeDef *state)
+{
+    navigation = *state;
+    return SERVICE_OK;
+}
 
 /**
  * @brief 记录用户看到的阅读主题。
@@ -1056,7 +1069,7 @@ static void test_trailing_blank_lines(void)
 /**
  * @brief 模拟 GUI 每一圈只下发一次操作，真实前后台推进到结果可见。
  * @param[in] command 本轮首圈命令。
- * @param[in] index 原始书架下标。
+ * @param[in] index 随命令给出的书架下标、章号、全书千分比或偏好值。
  */
 static void interact(Service_GUI_InputCommandTypeDef command, uint16_t index)
 {
@@ -1756,6 +1769,123 @@ static void test_reopen_before_probe(void)
 }
 
 /**
+ * @brief 长 ASCII 前缀下索引迟到能够加速正在执行的深跳，越过首次回放区后仍可原路正翻。
+ */
+static void test_deep_seek(void)
+{
+    static char book[64001];
+    for (unsigned i = 0; i < 4000; ++i)
+    {
+        snprintf(book + i * 16U, 17, "%04u abcdefghij\n", i);
+    }
+    content = book;
+    file_size = strlen(book);
+    restart_reader();
+    show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
+    assert(!strcmp(navigation.Status, "Indexing..."));
+    interact(SERVICE_GUI_INPUT_BOOK_SEEK, 900);
+    assert(navigation.Progress == 900 && !strncmp(text, "3600 ", 5));
+    for (unsigned i = 1; i <= 160; ++i)
+    {
+        show_page(SERVICE_GUI_INPUT_BOOK_PREVIOUS);
+        assert(atoi(text) == 3600 - 2 * (int)i);
+    }
+    for (unsigned i = 1; i <= 160; ++i)
+    {
+        show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+        assert(atoi(text) == 3280 + 2 * (int)i);
+    }
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+}
+
+/**
+ * @brief 无章多页、GBK 歧义尾字节、拖到两端、过期块和单页都经已提交页验证。
+ */
+static void test_seek(void)
+{
+    static char book[16002];
+    for (unsigned gbk = 0; gbk < 2; ++gbk)
+    {
+        const char *pair = gbk ? "\xb6\xab\xb8\xdb" : "东港";
+        unsigned step = strlen(pair);
+        book[0] = 'A';
+        for (unsigned i = 1; i + step <= 15997; i += step)
+        {
+            memcpy(book + i, pair, step);
+        }
+        strcpy(book + 15997, "\nEND");
+        file_size = strlen(book);
+        content = book;
+        restart_reader();
+        interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+        assert(!navigation.Single && navigation.Progress == 0 && !navigation.Count);
+        interact(SERVICE_GUI_INPUT_BOOK_SEEK, 500);
+        assert(navigation.Progress >= 497 && navigation.Progress <= 500);
+        assert(!strchr(text, '?') && strstr(text, "东港东港"));
+        char mid[128];
+        strcpy(mid, text);
+        interact(SERVICE_GUI_INPUT_BOOK_PREVIOUS, 0);
+        interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+        assert(!strcmp(text, mid));
+        interact(SERVICE_GUI_INPUT_BOOK_SEEK, 1000);
+        assert(navigation.Progress == 1000 && strstr(text, "END"));
+        assert(!strchr(text, '?'));
+        interact(SERVICE_GUI_INPUT_BOOK_PREVIOUS, 0);
+        interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+        assert(navigation.Progress == 1000 && strstr(text, "END"));
+        const Service_GUI_InputTypeDef old = {SERVICE_GUI_INPUT_BOOK_SEEK, 500};
+        gui_books_step(&old);
+        books_foreground_step();
+        interact(SERVICE_GUI_INPUT_BOOK_SEEK_PRESS, 0);
+        assert(navigation.Progress == 1000 && strstr(text, "END"));
+        interact(SERVICE_GUI_INPUT_BOOK_SEEK, 0);
+        assert(!navigation.Progress && !strncmp(text, "A东港", 7));
+        interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    }
+    content = "one\ntwo\nthree\nfour\n\n\n";
+    file_size = strlen(content);
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_SEEK, 1000);
+    assert(!strcmp(text, "three\nfour") && navigation.Progress == 1000);
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    content = "独页";
+    file_size = strlen(content);
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    assert(navigation.Single);
+    interact(SERVICE_GUI_INPUT_BOOK_SEEK, 1000);
+    assert(navigation.Single && !strcmp(text, "独页"));
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+}
+
+/**
+ * @brief 前言、任意章和连续翻页使用相同的原文章界，越界下标不得改变可见页。
+ */
+static void test_navigation(void)
+{
+    memset(&books_flash, 0, sizeof(books_flash));
+    content = "写在前面\n第一章 凌晨\n甲\n乙\n第二章 夜晚\n丙\n尾声\n丁";
+    file_size = strlen(content);
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    assert(navigation.Count == 3 && !navigation.Current && navigation.Preface);
+    assert(!strcmp(navigation.Title(2), "第二章 夜晚"));
+    interact(SERVICE_GUI_INPUT_BOOK_CHAPTER, 2);
+    assert(navigation.Current == 2 && !strcmp(heading, "第二章 夜晚") && !strcmp(text, "丙"));
+    interact(SERVICE_GUI_INPUT_BOOK_PREVIOUS, 0);
+    assert(navigation.Current == 1 && !heading[0] && !strcmp(text, "乙"));
+    interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+    assert(navigation.Current == 2 && !strcmp(heading, "第二章 夜晚") && !strcmp(text, "丙"));
+    interact(SERVICE_GUI_INPUT_BOOK_CHAPTER, 3);
+    interact(SERVICE_GUI_INPUT_BOOK_CHAPTER, 4);
+    assert(navigation.Current == 3 && !strcmp(heading, "尾声"));
+    interact(SERVICE_GUI_INPUT_BOOK_CHAPTER, 0);
+    assert(!navigation.Current && !strcmp(text, "写在前面"));
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+}
+
+/**
  * @brief 机内盘已挂载，身份取样仍须允许索引完成。跨重启恢复章首并逆翻，覆盖三种编码与跨块标题。
  */
 static void test_resume_chapters(void)
@@ -2093,6 +2223,9 @@ int main(void)
     test_reopen_while_saving();
     test_probe_after_exit();
     test_reopen_before_probe();
+    test_navigation();
+    test_deep_seek();
+    test_seek();
     test_resume_chapters();
     test_resume_gbk_suffix();
     test_deep_resume();

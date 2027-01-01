@@ -54,7 +54,10 @@
 #define SERVICE_GUI_READER_WIDTH       208   /* 16 px 时每行可排十三个全角字。 */
 #define SERVICE_GUI_READER_HEIGHT      304   /* Main 顶部 16 px 状态栏以外的区域。 */
 #define SERVICE_GUI_READER_PADDING       7   /* 上下留白，像素。 */
-#define SERVICE_GUI_READER_MENU_HEIGHT  72   /* 书名和底部工具行，像素。 */
+#define SERVICE_GUI_READER_MENU_HEIGHT 164   /* 书名、章节、进度、切章和工具，像素。 */
+#define SERVICE_GUI_READER_LIST_ROWS     5   /* 可见目录行数，拖动时额外复用一行。 */
+#define SERVICE_GUI_READER_LIST_ROW     44   /* 每行触摸高度，像素。 */
+#define SERVICE_GUI_READER_LIST_TOP     42   /* 目录相对于阅读层的顶部，像素。 */
 #define SERVICE_GUI_READER_ROW_HEIGHT   40   /* 工具和可展开的字号行，像素。 */
 #define SERVICE_GUI_READER_SIZE_COUNT    4U  /* 从 14 px 起每档增加 2 px。 */
 

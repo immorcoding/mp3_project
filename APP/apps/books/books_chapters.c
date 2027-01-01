@@ -28,6 +28,7 @@ typedef struct
     bool Overflow;
 } Books_ParserTypeDef;
 
+static uint8_t marks[BOOKS_MARKS] __attribute__((section(BOOKS_DATA_SECTION)));
 static Books_ParserTypeDef scan __attribute__((section(BOOKS_DATA_SECTION)));
 static Books_ChapterTypeDef entries[2U * BOOKS_CHAPTERS] __attribute__((section(BOOKS_DATA_SECTION)));
 
@@ -420,6 +421,12 @@ static void consume(Books_CharTypeDef ch)
 {
     uint32_t offset = scan.Offset;
     scan.Offset += ch.Bytes;
+    /* 记录跨过块首的完整字符，包括 CRLF 与 GBK 歧义尾字节。恰在边界结束时无需回退。 */
+    uint32_t index = scan.Offset / BOOKS_BLOCK_BYTES;
+    if ((index < BOOKS_MARKS) && (index != offset / BOOKS_BLOCK_BYTES))
+    {
+        marks[index] = scan.Offset % BOOKS_BLOCK_BYTES ? index * BOOKS_BLOCK_BYTES - offset : 0U;
+    }
     if (ch.Codepoint == '\n')
     {
         finish_line();
@@ -522,9 +529,9 @@ Books_IndexTypeDef books_chapters_feed(const uint8_t *src, uint32_t length, bool
     }
     if (scan.Overflow)
     {
-        return (Books_IndexTypeDef){.State = BOOKS_INDEX_ERROR};
+        return (Books_IndexTypeDef){.State = BOOKS_INDEX_ERROR, .Marks = marks, .Encoding = scan.Encoding};
     }
     uint32_t skip = scan.Count >= 2U * scan.Repeated ? scan.Repeated : 0U;
     return (Books_IndexTypeDef){scan.Count ? BOOKS_INDEX_READY : BOOKS_INDEX_EMPTY, scan.Count - skip, entries + skip,
-                                scan.Encoding};
+                                marks, scan.Encoding};
 }

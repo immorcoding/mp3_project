@@ -29,6 +29,7 @@ typedef struct
     Books_IndexStateTypeDef State;
     uint32_t Count;
     const Books_ChapterTypeDef *Entries;
+    const uint8_t *Marks;           /**< 与目录同寿命。完整顺读后才能按原文块号访问。 */
     Books_EncodingTypeDef Encoding; /**< 后台顺读确认的编码，用于长 ASCII 前缀后的跳转。 */
 } Books_IndexTypeDef;
 
