@@ -31,6 +31,7 @@
 #include "lvgl.h"
 
 #include "APP/apps/app_table.h"
+#include "APP/tasks/playback/playback_contract.h"
 #include "APP/apps/books/books_app.h"
 #include "APP/apps/books/gui/gui_books.h"
 #include "Service/gui/gui_service.h"
@@ -48,6 +49,30 @@
 #define SIM_GUI_NOTIFY_LCD_TRANSFER  0U
 
 static uint8_t sim_theme = SERVICE_GUI_THEME_STARTUP;
+
+static Playback_SnapshotTypeDef watch_start;
+static bool watching;
+static uint32_t watch_ms;
+
+/**
+ * @brief 在虚拟时钟的每一拍检查同曲持续播放，连同停播后重开、暂停再继续和意外跳转一起拦截。
+ * @return 无观察窗口或播放位置、曲目和命令序号都符合预期时为真。
+ */
+static bool sim_playback_continues(void)
+{
+    if (!watching)
+    {
+        return true;
+    }
+    Playback_SnapshotTypeDef now;
+    playback_snapshot_read(&now);
+    watch_ms += SIM_CLOCK_STEP_MS;
+    return now.HasTrack && now.State == PLAYBACK_STATE_PLAYING &&
+           now.Generation == watch_start.Generation && now.Index == watch_start.Index &&
+           now.TrackStartCount == watch_start.TrackStartCount && now.StopCount == watch_start.StopCount &&
+           now.HandledCommandSeq == watch_start.HandledCommandSeq &&
+           now.PositionMs == watch_start.PositionMs + watch_ms;
+}
 
 /**
  * @brief 处理一个按键（交互键盘与脚本 --key 共用）。
@@ -119,12 +144,30 @@ static void sim_handle_key(char key)
         playback_sim_stop_next_reason();
         return;
     }
+    if (sim_clock_is_deterministic() && (key == 'p' || key == 'P'))
+    {
+        if (!watching)
+        {
+            playback_snapshot_read(&watch_start);
+            watch_ms = 0;
+        }
+        else
+        {
+            printf("[watch] index=%u from=%u to=%u uninterrupted=%u ms starts=%u stops=%u seq=%u\n",
+                   (unsigned)watch_start.Index, (unsigned)watch_start.PositionMs,
+                   (unsigned)(watch_start.PositionMs + watch_ms), (unsigned)watch_ms,
+                   (unsigned)watch_start.TrackStartCount, (unsigned)watch_start.StopCount,
+                   (unsigned)watch_start.HandledCommandSeq);
+        }
+        watching = !watching;
+        return;
+    }
     if ((key == 'h') || (key == 'H'))
     {
         lv_mem_monitor_t heap;
         lv_mem_monitor(&heap);
-        printf("[heap] total=%u free=%u largest=%u\n", (unsigned)heap.total_size,
-               (unsigned)heap.free_size, (unsigned)heap.free_biggest_size);
+        printf("[heap] total=%u free=%u largest=%u peak=%u\n", (unsigned)heap.total_size,
+               (unsigned)heap.free_size, (unsigned)heap.free_biggest_size, (unsigned)Service_GUI_GetHeapPeak());
         return;
     }
     if ((key == 'a') || (key == 'A'))
@@ -313,6 +356,12 @@ int main(int argc, char *argv[])
             }
         }
         playback_sim_step(sim_clock_now());
+        if (!sim_playback_continues())
+        {
+            fprintf(stderr, "playback interrupted at %u ms\n", (unsigned)sim_clock_now());
+            sim_display_deinit();
+            return 1;
+        }
         for (size_t i = 0U; i < app_table_count; i++)
         {
             if (app_table[i].gui_step != NULL)
@@ -341,5 +390,10 @@ int main(int argc, char *argv[])
     }
 
     sim_display_deinit();
+    if (watching)
+    {
+        fprintf(stderr, "missing closing playback check (P)\n");
+        return 1;
+    }
     return 0;
 }

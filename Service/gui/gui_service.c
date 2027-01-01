@@ -60,6 +60,17 @@ static lv_indev_drv_t service_gui_touch_driver;
 static lv_disp_t *service_gui_display;
 static TickType_t service_gui_last_tick;
 static uint32_t service_gui_notify_index;
+static volatile uint32_t service_gui_heap_peak;
+
+/**
+ * @brief 返回 GUI 线程最近发布的 LVGL 堆峰值，不在其他任务访问 LVGL。
+ * @return 启动以来观察到的峰值字节数，首次采样前为零。
+ * @note GUI 任务单写，Monitor 只读；Cortex-M7 上对齐的 32 位读写不撕裂。
+ */
+uint32_t Service_GUI_GetHeapPeak(void)
+{
+    return service_gui_heap_peak;
+}
 
 /** @brief Service_GUI_Init() 已完整成功；之前不接受运行时外观切换。 */
 static bool service_gui_ready;
@@ -406,6 +417,21 @@ uint32_t Service_GUI_Process(void)
     }
 
     timer_ms = lv_timer_handler();
+
+    /* 只在 LVGL 所有者内遍历分配器，取库内历史峰值与当前实际占用的较大者。 */
+    static uint32_t sampled_ms;
+    if (lv_tick_elaps(sampled_ms) >= SERVICE_GUI_HEAP_SAMPLE_MS)
+    {
+        lv_mem_monitor_t heap;
+        lv_mem_monitor(&heap);
+        const uint32_t used = heap.total_size - heap.free_size;
+        const uint32_t peak = heap.max_used > used ? heap.max_used : used;
+        if (peak > service_gui_heap_peak)
+        {
+            service_gui_heap_peak = peak;
+        }
+        sampled_ms = lv_tick_get();
+    }
 
     /* 读点回调在 handler 里；故障日志在它之外投递，不进每帧的读点路径。 */
     service_gui_touch_log_faults();
