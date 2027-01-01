@@ -45,6 +45,25 @@ static const Service_GUI_ThemePaletteTypeDef service_gui_theme_palettes[] = {
 };
 
 static uint8_t service_gui_theme_current = SERVICE_GUI_THEME_STARTUP;
+static bool reader_night;
+
+/**
+ * @brief 只切换阅读调色板，不改壁纸、音乐或系统外观。
+ * @param[in] night 夜间为真。
+ */
+void service_gui_theme_reader_night(bool night)
+{
+    reader_night = night;
+}
+
+/**
+ * @brief 读取当前阅读外观，以决定下次点按的目标。
+ * @return 夜间为真。
+ */
+bool service_gui_theme_reader_is_night(void)
+{
+    return reader_night;
+}
 
 /**
  * @brief 返回当前外观对应的调色板表项。
@@ -106,13 +125,13 @@ uint32_t service_gui_theme_role_color(Service_GUI_ThemeRoleTypeDef role)
     case SERVICE_GUI_THEME_GROUND:
         return palette->ground;
     case SERVICE_GUI_THEME_PAPER:
-        return SERVICE_GUI_THEME_READER_PAPER;
+        return reader_night ? SERVICE_GUI_THEME_NIGHT_PAPER : SERVICE_GUI_THEME_READER_PAPER;
     case SERVICE_GUI_THEME_PRINT:
-        return SERVICE_GUI_THEME_READER_TEXT;
+        return reader_night ? SERVICE_GUI_THEME_NIGHT_TEXT : SERVICE_GUI_THEME_READER_TEXT;
     case SERVICE_GUI_THEME_PANEL:
-        return SERVICE_GUI_THEME_READER_PANEL;
+        return reader_night ? SERVICE_GUI_THEME_NIGHT_PANEL : SERVICE_GUI_THEME_READER_PANEL;
     case SERVICE_GUI_THEME_LINK:
-        return SERVICE_GUI_THEME_READER_LINK;
+        return reader_night ? SERVICE_GUI_THEME_NIGHT_LINK : SERVICE_GUI_THEME_READER_LINK;
     default:
         return 0U;
     }

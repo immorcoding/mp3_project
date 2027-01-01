@@ -40,6 +40,7 @@
 #define BOOKS_IDENT_BYTES    256U           /* 文件首尾分别取样，短文件允许重叠。 */
 #define BOOKS_SEEK_STEP      262144U        /* 一步最多沿 FAT 簇链前移 256 KiB。 */
 #define BOOKS_SAVED_COUNT    512U           /* 每份存档最多 512 个 512 B 槽，含全局偏好。 */
+#define BOOKS_READER_DEFAULT 16U            /* 尚未恢复偏好时使用的阅读字号。 */
 #define BOOKS_PREF_SIZE      1U             /* 字号由本次用户操作修改。 */
 #define BOOKS_PREF_NIGHT     2U             /* 主题由本次用户操作修改。 */
 #define BOOKS_WARNING_MS     3500U          /* 保存提示持续时间。 */

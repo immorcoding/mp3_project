@@ -8,7 +8,7 @@
 
 ## 公开 Interface
 
-[书架](main/books/README.md) 的 `Service_GUI_BooksApply` 更新整架，`Service_GUI_ReaderMeasure` 返回实际阅读字号的排版度量，`Service_GUI_ReaderApply` 显示或关闭阅读层，均只由完成初始化的 GUI 任务调用。
+[书架](main/books/README.md) 的 `Service_GUI_BooksApply` 更新整架，`Service_GUI_ReaderMeasure` 按请求选择字号并返回实际字号和排版度量，`Service_GUI_ReaderNight` 切换独立的阅读配色，`Service_GUI_ReaderApply` 显示或关闭阅读层，均只由完成初始化的 GUI 任务调用。
 
 - `Service_GUI_Init(notify_index)`：仅由 GUI Task 调用一次。`notify_index` 是本任务 `GUI_NotifyIndexTypeDef` 给出的 LCD DMA 完成槽。初始化 LVGL，注册 v8 显示驱动与 Pointer 输入驱动，绑定 LCD DMA 最终回调；以 STARTUP 外观初始化共享颜色 style，由 `view/` 创建全部 Screen 并加载 Boot，再应用 Screen 外观、准备 Main 与 Boot。
 - `Service_GUI_ThemeApply(id)`：仅由同一 GUI Task 在 `Init()` 成功后调用，之前返回 `SERVICE_NOT_READY`；启动序列未结束（Boot 仍存在）时返回 `SERVICE_BUSY`，因为 Boot 可能正显示共享 Canvas 工作帧。首次生成毛玻璃失败时回滚到原外观。切换 Default/Solid 调色板，刷新共享颜色 style 与 BootReveal/Lock/Main 的壁纸或 Ground，再设置 Music Tab 毛玻璃或薄层；首次切到 Default 时按需生成长期模糊壁纸。

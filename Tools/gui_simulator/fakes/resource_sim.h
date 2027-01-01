@@ -18,4 +18,6 @@
  */
 bool sim_resource_install(bool font_available);
 
+void sim_resource_toggle_large_font(void);
+
 #endif /* RESOURCE_SIM_H */

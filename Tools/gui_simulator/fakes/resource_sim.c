@@ -80,6 +80,15 @@ uint8_t service_gui_view_wallpaper_pixels[SERVICE_GUI_VIEW_WALLPAPER_BYTES];
 
 /** @brief 已安装的字体载荷长度；0 表示不可用。 */
 static uint32_t sim_resource_font_length;
+static bool missing_large_font;
+
+/**
+ * @brief 模拟单项 20 px 载荷不可用，不影响当前已解码的字体或曲名。
+ */
+void sim_resource_toggle_large_font(void)
+{
+    missing_large_font = !missing_large_font;
+}
 
 /**
  * @brief 把打包源与字体 bin 拷入资源区，等同 Resource Service 安装完成。
@@ -156,7 +165,7 @@ Service_StatusTypeDef Service_Resource_GetReaderFont(uint8_t pixels, Service_Res
     {
         return SERVICE_INVALID_PARAM;
     }
-    if (sim_resource_font_length != 0U)
+    if (sim_resource_font_length != 0U && !(pixels == 20U && missing_large_font))
     {
         const unsigned index = (pixels - 14U) / 2U;
         font->IsAvailable = true;

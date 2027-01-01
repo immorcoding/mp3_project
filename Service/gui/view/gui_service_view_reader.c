@@ -30,26 +30,73 @@ static lv_obj_t *reader_panel(lv_obj_t *surface, lv_align_t align, lv_coord_t he
 }
 
 /**
- * @brief 创建占满面板高度的可点操作。
+ * @brief 创建独立命中的菜单操作。使用固件英文字体，不引用会被覆盖的正文解码区。
  * @param[in] parent 菜单或导航。
- * @param[in] align 靠左或靠右。
- * @param[in] text 常驻英文字体的动作名。
- * @return 按钮的命中对象。
+ * @param[in] x 相对左边的像素。
+ * @param[in] width 命中宽度。
+ * @param[in] height 命中高度。
+ * @param[in] text 动作名。
+ * @return 常驻的单行按钮标签。
  */
-static lv_obj_t *reader_button(lv_obj_t *parent, lv_align_t align, const char *text)
+static lv_obj_t *reader_button(lv_obj_t *parent, lv_coord_t x, lv_coord_t width, lv_coord_t height, const char *text)
 {
-    lv_obj_t *button = lv_obj_create(parent);
-    lv_obj_remove_style_all(button);
-    lv_obj_clear_flag(button, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_size(button, 80, lv_pct(100));
-    lv_obj_align(button, align, 0, 0);
+    lv_obj_t *button = lv_label_create(parent);
+    lv_obj_add_flag(button, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(button, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_set_size(button, width, height);
+    lv_obj_align(button, LV_ALIGN_BOTTOM_LEFT, x, 0);
+    lv_obj_set_style_text_font(button, &lv_font_montserrat_14, LV_PART_MAIN);
+    lv_obj_set_style_text_align(button, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_style_pad_top(button, (height - lv_font_montserrat_14.line_height) / 2, LV_PART_MAIN);
+    service_gui_theme_style_add(button, SERVICE_GUI_THEME_TEXT, SERVICE_GUI_THEME_LINK, LV_PART_MAIN);
+    lv_label_set_text(button, text);
     lv_obj_add_event_cb(button, service_gui_reader_event, LV_EVENT_ALL, NULL);
-    lv_obj_t *label = lv_label_create(button);
-    lv_obj_set_style_text_font(label, &lv_font_montserrat_14, LV_PART_MAIN);
-    service_gui_theme_style_add(label, SERVICE_GUI_THEME_TEXT, SERVICE_GUI_THEME_LINK, LV_PART_MAIN);
-    lv_label_set_text(label, text);
-    lv_obj_center(label);
     return button;
+}
+
+/**
+ * @brief 创建底部工具行和可展开的字号选择器。上方书名随面板增高而上移，正文不参与布局。
+ * @param[in,out] reader 保存常驻控件，供手势和实际选中状态使用。
+ */
+static void reader_menu(Service_GUI_ViewReaderTypeDef *reader)
+{
+    lv_obj_t *menu = reader_panel(reader->surface, LV_ALIGN_BOTTOM_MID, SERVICE_GUI_READER_MENU_HEIGHT);
+    reader->menu = menu;
+    reader->book_title = lv_label_create(menu);
+    lv_obj_set_style_text_font(reader->book_title, service_gui_font_track_text(), LV_PART_MAIN);
+    service_gui_theme_style_add(reader->book_title, SERVICE_GUI_THEME_TEXT, SERVICE_GUI_THEME_PRINT, LV_PART_MAIN);
+    lv_label_set_long_mode(reader->book_title, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(reader->book_title, 212, service_gui_font_track_text()->line_height);
+    lv_obj_set_style_text_align(reader->book_title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_align(reader->book_title, LV_ALIGN_TOP_MID, 0, 8);
+
+    const lv_coord_t row = SERVICE_GUI_READER_ROW_HEIGHT;
+    reader->font = reader_button(menu, 0, 80, row, "");
+    reader->night = reader_button(menu, 80, 80, row, "Night");
+    reader->done = reader_button(menu, 160, 80, row, "Done");
+    lv_obj_t *tools[] = {reader->font, reader->night, reader->done};
+    for (unsigned i = 0; i < 3; ++i)
+    {
+        service_gui_theme_style_add(tools[i], SERVICE_GUI_THEME_BORDER, SERVICE_GUI_THEME_PRINT, LV_PART_MAIN);
+        lv_obj_set_style_border_opa(tools[i], LV_OPA_20, LV_PART_MAIN);
+        lv_obj_set_style_border_width(tools[i], 1, LV_PART_MAIN);
+        lv_obj_set_style_border_side(tools[i], LV_BORDER_SIDE_TOP | (i ? LV_BORDER_SIDE_LEFT : 0), LV_PART_MAIN);
+    }
+    reader->picker = reader_panel(menu, LV_ALIGN_BOTTOM_MID, row);
+    lv_obj_set_y(reader->picker, -row);
+    const lv_coord_t width = SERVICE_GUI_WIDTH / SERVICE_GUI_READER_SIZE_COUNT;
+    for (unsigned i = 0; i < SERVICE_GUI_READER_SIZE_COUNT; ++i)
+    {
+        char value[4];
+        lv_snprintf(value, sizeof(value), "%u", 14U + i * 2U);
+        lv_obj_t *choice = reader_button(reader->picker, i * width + 3, width - 6, row - 4, value);
+        lv_obj_set_y(choice, -2);
+        lv_obj_set_style_radius(choice, 7, LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(choice, LV_OPA_COVER, LV_STATE_CHECKED);
+        service_gui_theme_style_add(choice, SERVICE_GUI_THEME_BG, SERVICE_GUI_THEME_LINK, LV_STATE_CHECKED);
+        service_gui_theme_style_add(choice, SERVICE_GUI_THEME_TEXT, SERVICE_GUI_THEME_PANEL, LV_STATE_CHECKED);
+        reader->sizes[i] = choice;
+    }
 }
 
 /**
@@ -76,7 +123,6 @@ void service_gui_view_reader_create(Service_GUI_ViewTypeDef *view)
     lv_label_set_long_mode(reader->body, LV_LABEL_LONG_CLIP);
     lv_obj_set_width(reader->body, SERVICE_GUI_READER_WIDTH);
     lv_obj_align(reader->body, LV_ALIGN_TOP_MID, 0, SERVICE_GUI_READER_PADDING);
-    lv_obj_set_style_text_line_space(reader->body, SERVICE_GUI_READER_LINE_GAP, LV_PART_MAIN);
     service_gui_theme_style_add(reader->body, SERVICE_GUI_THEME_TEXT, SERVICE_GUI_THEME_PRINT, LV_PART_MAIN);
 
     reader->heading = lv_label_create(surface);
@@ -86,7 +132,6 @@ void service_gui_view_reader_create(Service_GUI_ViewTypeDef *view)
     lv_obj_set_width(reader->heading, SERVICE_GUI_READER_WIDTH);
     lv_obj_align(reader->heading, LV_ALIGN_TOP_MID, 0, SERVICE_GUI_READER_PADDING);
     lv_obj_set_style_text_align(reader->heading, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_set_style_text_line_space(reader->heading, SERVICE_GUI_READER_LINE_GAP, LV_PART_MAIN);
     service_gui_theme_style_add(reader->heading, SERVICE_GUI_THEME_TEXT, SERVICE_GUI_THEME_PRINT, LV_PART_MAIN);
 
     reader->notice = lv_label_create(surface);
@@ -96,13 +141,7 @@ void service_gui_view_reader_create(Service_GUI_ViewTypeDef *view)
     lv_obj_center(reader->notice);
 
     reader->navigation = reader_panel(surface, LV_ALIGN_TOP_MID, 33);
-    reader->back = reader_button(reader->navigation, LV_ALIGN_LEFT_MID, LV_SYMBOL_LEFT " Books");
-    reader->menu = reader_panel(surface, LV_ALIGN_BOTTOM_MID, 40);
-    reader->done = reader_button(reader->menu, LV_ALIGN_RIGHT_MID, "Done");
-    reader->book_title = lv_label_create(reader->menu);
-    lv_obj_set_style_text_font(reader->book_title, service_gui_font_track_text(), LV_PART_MAIN);
-    service_gui_theme_style_add(reader->book_title, SERVICE_GUI_THEME_TEXT, SERVICE_GUI_THEME_PRINT, LV_PART_MAIN);
-    lv_label_set_long_mode(reader->book_title, LV_LABEL_LONG_DOT);
-    lv_obj_set_size(reader->book_title, 144, service_gui_font_track_text()->line_height);
-    lv_obj_align(reader->book_title, LV_ALIGN_LEFT_MID, 14, 0);
+    reader->back = reader_button(reader->navigation, 0, 80, 33, LV_SYMBOL_LEFT " Books");
+    lv_obj_set_style_pad_left(reader->back, 1, LV_PART_MAIN);
+    reader_menu(reader);
 }
