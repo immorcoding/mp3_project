@@ -16,6 +16,14 @@
 #define BOOKS_LINE_GLYPHS    96U            /* 限制无宽度字符，保证单行连同预读不足一个原文块。 */
 #define BOOKS_PAGE_BYTES     4096U          /* 含显式换行和终止符的 UTF-8 页缓冲。 */
 
+/* books_index.c */
+#define BOOKS_PREFETCH_BYTES 4096U          /* 每步至多预取八个扇区。 */
+
+/* books_chapters.c */
+#define BOOKS_CHAPTERS       10000U         /* 目标章数，另留一份供排除重复目录。 */
+#define BOOKS_TITLE_GLYPHS   54U            /* 独立短行的最大标题长度。 */
+#define BOOKS_SCAN_GLYPHS    96U            /* 容许回目后同一行紧跟正文。 */
+
 /* books_text.c */
 #define BOOKS_ENCODING_PROBE_BYTES 64U      /* 两种编码开头均有效时最多比较的原文字节。 */
 

@@ -32,7 +32,8 @@ static Service_StatusTypeDef open_status;
 static Service_StatusTypeDef read_status;
 static unsigned wakes;
 static unsigned bytes_read;
-static bool opened;
+static unsigned opened;
+static unsigned positions[2];
 static bool read_busy;
 static bool close_busy;
 static bool read_error;
@@ -42,6 +43,8 @@ static const char *content;
 static unsigned short_read;
 static Service_GUI_ReaderStateTypeDef visible;
 static char text[BOOKS_PAGE_BYTES];
+static char heading[BOOKS_PAGE_BYTES];
+static unsigned font_size;
 static char shelf_message[96];
 static uint16_t shown;
 
@@ -53,8 +56,25 @@ static uint16_t shown;
  */
 Service_StatusTypeDef Service_GUI_ReaderApply(Service_GUI_ReaderStateTypeDef state, const char *body)
 {
+    heading[0] = 0;
     visible = state;
     strcpy(text, state == SERVICE_GUI_READER_TEXT ? body : "");
+    return SERVICE_OK;
+}
+
+/**
+ * @brief 记录单独居中的章名与其下方的正文，确认标题没有占满屏幕。
+ * @param[in] title 已断行标题。
+ * @param[in] rows 标题占用的行数。
+ * @param[in] body 接排正文。
+ * @return 接收成功。
+ */
+Service_StatusTypeDef Service_GUI_ReaderOpening(const char *title, uint16_t rows, const char *body)
+{
+    assert(rows > 0 && rows < (font_size ? (295U / (font_size + 10U)) : 2U));
+    visible = SERVICE_GUI_READER_TEXT;
+    strcpy(heading, title);
+    strcpy(text, body);
     return SERVICE_OK;
 }
 
@@ -80,7 +100,7 @@ Service_StatusTypeDef Service_GUI_BooksApply(const Service_GUI_BookTypeDef *item
  * @param[in] volume 目标卷。
  * @param[in] path 相对路径。
  * @param[in] mode 打开模式。
- * @param[out] file 成功时占用唯一文件槽。
+ * @param[out] file 成功时占用正文或预取槽。
  * @return 路径有效时成功，否则文件不存在。
  */
 Service_StatusTypeDef Service_Filesystem_OpenFile(Service_Filesystem_VolumeTypeDef volume,
@@ -88,7 +108,7 @@ Service_StatusTypeDef Service_Filesystem_OpenFile(Service_Filesystem_VolumeTypeD
                                                   Service_Filesystem_FileHandleTypeDef *file)
 {
     assert(volume == SERVICE_FILESYSTEM_VOLUME_SD && mode == SERVICE_FILESYSTEM_FILE_MODE_READ);
-    assert(!opened);
+    assert(opened != 3);
     if (strcmp(path, "Books/Z/Same.txt") != 0)
     {
         return SERVICE_NOT_FOUND;
@@ -99,9 +119,10 @@ Service_StatusTypeDef Service_Filesystem_OpenFile(Service_Filesystem_VolumeTypeD
         sd.Sequence += 2;
         remount_on_open = false;
     }
-    file->Token = sd.Sequence;
-    opened = true;
-    offset = 0;
+    unsigned slot = opened & 1U;
+    file->Token = 2U * sd.Sequence + slot;
+    opened |= 1U << slot;
+    positions[slot] = 0;
     return SERVICE_OK;
 }
 
@@ -113,7 +134,7 @@ Service_StatusTypeDef Service_Filesystem_OpenFile(Service_Filesystem_VolumeTypeD
  */
 Service_StatusTypeDef Service_Filesystem_GetFileSize(Service_Filesystem_FileHandleTypeDef file, uint64_t *size)
 {
-    assert(opened && file.Token == sd.Sequence);
+    assert((opened & (1U << (file.Token & 1U))) && file.Token / 2U == sd.Sequence);
     *size = file_size;
     return SERVICE_OK;
 }
@@ -126,8 +147,8 @@ Service_StatusTypeDef Service_Filesystem_GetFileSize(Service_Filesystem_FileHand
  */
 Service_StatusTypeDef Service_Filesystem_SeekFile(Service_Filesystem_FileHandleTypeDef file, uint64_t target)
 {
-    assert(opened && file.Token == sd.Sequence && target <= file_size);
-    offset = (unsigned)target;
+    assert((opened & (1U << (file.Token & 1U))) && file.Token / 2U == sd.Sequence && target <= file_size);
+    positions[file.Token & 1U] = (unsigned)target;
     return SERVICE_OK;
 }
 
@@ -142,12 +163,13 @@ Service_StatusTypeDef Service_Filesystem_SeekFile(Service_Filesystem_FileHandleT
 Service_StatusTypeDef Service_Filesystem_ReadFile(Service_Filesystem_FileHandleTypeDef file, void *buffer,
                                                   uint32_t requested, uint32_t *transferred)
 {
-    assert(opened && file.Token == sd.Sequence);
+    assert((opened & (1U << (file.Token & 1U))) && file.Token / 2U == sd.Sequence);
     if (read_busy || read_error)
     {
         return read_busy ? SERVICE_BUSY : SERVICE_ERROR;
     }
-    assert(requested > 0 && requested <= 2048 && requested + offset <= file_size);
+    offset = positions[file.Token & 1U];
+    assert(requested > 0 && requested <= 4096 && requested + offset <= file_size);
     if (content == NULL)
     {
         for (unsigned i = 0; i < requested; i++)
@@ -164,28 +186,30 @@ Service_StatusTypeDef Service_Filesystem_ReadFile(Service_Filesystem_FileHandleT
         memcpy(buffer, content + offset, requested);
     }
     offset += requested;
+    positions[file.Token & 1U] = offset;
     bytes_read += requested;
     *transferred = requested;
     return SERVICE_OK;
 }
 
 /**
- * @brief 释放唯一假卡文件槽。
+ * @brief 释放指定的假卡文件槽。
  * @param[in] file 当前文件令牌。
  * @return 成功或注入的关闭忙。
  */
 Service_StatusTypeDef Service_Filesystem_CloseFile(Service_Filesystem_FileHandleTypeDef file)
 {
-    if (file.Token != sd.Sequence)
+    if (file.Token / 2U != sd.Sequence)
     {
+        opened &= ~(1U << (file.Token & 1U));
         return SERVICE_INVALID_HANDLE;
     }
-    assert(opened);
+    assert(opened & (1U << (file.Token & 1U)));
     if (close_busy)
     {
         return SERVICE_BUSY;
     }
-    opened = false;
+    opened &= ~(1U << (file.Token & 1U));
     return SERVICE_OK;
 }
 
@@ -195,6 +219,13 @@ Service_StatusTypeDef Service_Filesystem_CloseFile(Service_Filesystem_FileHandle
 void foreground_task_wake(void)
 {
     wakes++;
+}
+
+/**
+ * @brief 测试主动调用后台步骤，不依赖真实调度。
+ */
+void background_task_wake(void)
+{
 }
 
 /**
@@ -330,6 +361,10 @@ static void scan(void)
  */
 static uint16_t glyph_width(uint32_t cp, uint32_t next)
 {
+    if (font_size)
+    {
+        return cp < 128 ? font_size / 2U : font_size;
+    }
     if (cp == 'A' && next == 'V')
     {
         return 1;
@@ -351,7 +386,8 @@ Service_StatusTypeDef Service_GUI_ReaderMeasure(Service_GUI_ReaderMetricsTypeDef
         sd.Mounted = false;
         sd.Sequence++;
     }
-    *metrics = (Service_GUI_ReaderMetricsTypeDef){32, 2, glyph_width};
+    *metrics = font_size ? (Service_GUI_ReaderMetricsTypeDef){208, 295U / (font_size + 10U), glyph_width} :
+                          (Service_GUI_ReaderMetricsTypeDef){32, 2, glyph_width};
     return SERVICE_OK;
 }
 
@@ -409,14 +445,14 @@ static void test_all_splits(void)
 static void show_page(Service_GUI_InputCommandTypeDef command)
 {
     const Service_GUI_InputTypeDef action = {command, 1};
-    text[0] = 0;
+    heading[0] = text[0] = 0;
     gui_books_step(&action);
-    for (unsigned i = 0; i < 300 && text[0] == 0; i++)
+    for (unsigned i = 0; i < 300 && text[0] == 0 && heading[0] == 0; i++)
     {
         books_foreground_step();
         gui_books_step(NULL);
     }
-    assert(visible == SERVICE_GUI_READER_TEXT && text[0] != 0);
+    assert(visible == SERVICE_GUI_READER_TEXT && (text[0] != 0 || heading[0] != 0));
 }
 
 /** @brief 前台已送出首块，下一帧前拔卡。即使后台尚未调度，也不得出现旧正文或重选旧书。 */
@@ -469,6 +505,45 @@ static void test_remount_during_open(void)
     assert(strcmp(text, "New") == 0 && bytes_read == before + 3 && !opened);
     gui_books_step(&back);
     assert(books_foreground_step() == UINT32_MAX);
+}
+
+/**
+ * @brief 首屏之后的预取等待卷闸时换卡，新令牌只能关闭。旧书两份令牌释放后重新选择，按新卡 GBK 正确分章。
+ */
+static void test_remount_during_prefetch_open(void)
+{
+    static char old[4100];
+    memset(old, 'a', sizeof(old) - 1U);
+    memcpy(old, "序章\n", sizeof("序章\n") - 1U);
+    content = old;
+    file_size = strlen(content);
+    show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
+    assert(opened == 1 && !strncmp(text, "序章", 6U));
+    unsigned before = bytes_read;
+    remount_on_open = true;
+    close_busy = true;
+    assert(books_foreground_step() == 10 && opened == 3);
+    assert(bytes_read == before);
+    gui_books_step(NULL);
+    assert(visible == SERVICE_GUI_READER_CLOSED && !shown && strstr(shelf_message, "Scanning"));
+    assert(books_foreground_step() == 10 && bytes_read == before);
+    close_busy = false;
+    assert(books_foreground_step() == UINT32_MAX && !opened);
+    scan();
+    gui_books_step(NULL);
+    assert(shown == 30 && bytes_read == before);
+
+    content = "\xb5\xda\xb6\xfe\xd5\xc2\r\n\xb6\xab\xb8\xdb"; /* GBK 第二章、东港。 */
+    file_size = strlen(content);
+    show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
+    assert(!strcmp(text, "第二章\n东港"));
+    books_foreground_step();
+    books_background_step();
+    gui_books_step(NULL);
+    assert(!strcmp(heading, "第二章") && !strcmp(text, "东港"));
+    const Service_GUI_InputTypeDef back = {SERVICE_GUI_INPUT_BOOK_BACK, 0};
+    gui_books_step(&back);
+    assert(books_foreground_step() == UINT32_MAX && !opened);
 }
 
 /** @brief GUI 已取走结果，解码字库期间卷任务抢占并卸载，交给下一帧的必须是无卡书架。 */
@@ -673,6 +748,50 @@ static void test_equivalent_reader_books(void)
     }
 }
 
+/**
+ * @brief 未确定编码的首屏先读。预取边界切开章名时，后台按同一编码识别，GUI 仍用原文字节接排和逆翻。
+ */
+static void test_index_after_ascii(void)
+{
+    static char book[BOOKS_PREFETCH_BYTES + 64U];
+    const Service_GUI_InputTypeDef back = {SERVICE_GUI_INPUT_BOOK_BACK, 0};
+    for (unsigned i = 0; i < sizeof(books_test_texts) / sizeof(books_test_texts[0]); ++i)
+    {
+        const Books_TestTextTypeDef *fixture = &books_test_texts[i];
+        uint32_t prefix = BOOKS_PREFETCH_BYTES - 8U - fixture->Start;
+        memcpy(book, fixture->Source, fixture->Start);
+        memset(book + fixture->Start, 'a', prefix);
+        strcpy(book + fixture->Start + prefix, fixture->Source + fixture->Start);
+        content = book;
+        file_size = strlen(book);
+        bytes_read = 0;
+        show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
+        assert(bytes_read == BOOKS_BLOCK_BYTES);
+        for (unsigned j = 0; j < 2; ++j)
+        {
+            books_foreground_step();
+            books_background_step();
+            gui_books_step(NULL);
+        }
+        for (unsigned j = 1; j < 128; ++j)
+        {
+            show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+        }
+        assert(strstr(text, "ASCII") && !heading[0]);
+        show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+        assert(!strcmp(heading, "第一章") && !strcmp(text, "东港"));
+        show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+        assert(!heading[0] && !strcmp(text, "The end."));
+        show_page(SERVICE_GUI_INPUT_BOOK_PREVIOUS);
+        assert(!strcmp(heading, "第一章") && !strcmp(text, "东港"));
+        show_page(SERVICE_GUI_INPUT_BOOK_PREVIOUS);
+        assert(strstr(text, "ASCII") && !heading[0]);
+        gui_books_step(&back);
+        books_foreground_step();
+        assert(!opened);
+    }
+}
+
 /** @brief 共享字节先按后续证据判断，无额外证据时显示 UTF-8。 */
 static void test_ambiguous_book(void)
 {
@@ -867,6 +986,226 @@ static void test_trailing_blank_lines(void)
 }
 
 /**
+ * @brief 首屏可读后才触发顺读，后台完成才发布一次汇总。正文与预取独立定位，结束全部释放。
+ */
+static void test_chapter_job(void)
+{
+    static char book[8200];
+    memset(book, 'a', sizeof(book));
+    memcpy(book, "开头\n", 7);
+    strcpy(book + 8188, "\n楔子\nB");
+    content = book;
+    file_size = strlen(content);
+    lock_env_log_reset();
+    bytes_read = 0;
+    show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
+    assert(bytes_read == 1024 && strstr(text, "开头") == text);
+    for (unsigned i = 0; i < 12; ++i)
+    {
+        books_foreground_step();
+        books_background_step();
+    }
+    assert(lock_env_log_count() == 2);
+    assert(strstr(lock_env_log_text(1), "Index ready count=1") != NULL);
+    assert(bytes_read == file_size + 1024 && opened == 1);
+    const Service_GUI_InputTypeDef back = {SERVICE_GUI_INPUT_BOOK_BACK, 0};
+    gui_books_step(&back);
+    books_foreground_step();
+    assert(!opened);
+}
+
+/**
+ * @brief 首屏先读到章名，目录补齐后收短到章首；空行不能产生额外空页，标题后接正文。
+ */
+static void test_chapter_turns(void)
+{
+    content = "前言\n第一章 早春\n甲\n\n\n第二章\n后记\n乙";
+    file_size = strlen(content);
+    show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
+    assert(strcmp(text, "前言\n第一章 早春") == 0);
+    books_foreground_step();
+    books_background_step();
+    gui_books_step(NULL);
+    assert(strcmp(text, "前言") == 0);
+    show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+    assert(strcmp(heading, "第一章 早春") == 0 && strcmp(text, "甲") == 0);
+    show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+    assert(strcmp(heading, "第二章") == 0 && text[0] == 0);
+    show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+    assert(strcmp(heading, "后记") == 0 && strcmp(text, "乙") == 0);
+    show_page(SERVICE_GUI_INPUT_BOOK_PREVIOUS);
+    assert(strcmp(heading, "第二章") == 0 && text[0] == 0);
+    show_page(SERVICE_GUI_INPUT_BOOK_PREVIOUS);
+    assert(strcmp(heading, "第一章 早春") == 0 && strcmp(text, "甲") == 0);
+    show_page(SERVICE_GUI_INPUT_BOOK_PREVIOUS);
+    assert(strcmp(text, "前言") == 0 && heading[0] == 0);
+    const Service_GUI_InputTypeDef back = {SERVICE_GUI_INPUT_BOOK_BACK, 0};
+    gui_books_step(&back);
+    books_foreground_step();
+    assert(!opened);
+}
+
+/**
+ * @brief 逐档核对长标题换行、原始回目的分行及其后正文，正反向返回同一文字。
+ */
+static void test_chapter_sizes(void)
+{
+    const char *title = "第二章 山川大海与看不见的灯塔山川大海与看不见的灯塔山川大海与看不见的灯塔山川大海与看不见的灯塔";
+    static char book[512];
+    snprintf(book, sizeof(book), "第一回\n春风拂柳岸　夜雨过石桥\n原文\n%s\n乙\n尾声\n丙", title);
+    content = book;
+    file_size = strlen(content);
+    for (font_size = 14; font_size <= 20; font_size += 2)
+    {
+        show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
+        books_foreground_step();
+        books_background_step();
+        gui_books_step(NULL);
+        assert(strncmp(heading, "第一回\n", 10) == 0 && strcmp(text, "原文") == 0);
+        show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+        assert(strcmp(text, "乙") == 0 && strchr(heading, '\n'));
+        char copy[512];
+        strcpy(copy, heading);
+        char *out = copy;
+        for (char *s = copy; *s; s++)
+        {
+            if (*s != '\n')
+            {
+                *out++ = *s;
+            }
+        }
+        *out = 0;
+        assert(strcmp(copy, title) == 0);
+        strcpy(copy, heading);
+        show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+        assert(strcmp(heading, "尾声") == 0 && strcmp(text, "丙") == 0);
+        show_page(SERVICE_GUI_INPUT_BOOK_PREVIOUS);
+        assert(strcmp(heading, copy) == 0 && strcmp(text, "乙") == 0);
+        const Service_GUI_InputTypeDef back = {SERVICE_GUI_INPUT_BOOK_BACK, 0};
+        gui_books_step(&back);
+        books_foreground_step();
+    }
+    font_size = 0;
+}
+
+/**
+ * @brief 索引晚到时保留第三段原文页首。旧版第二页回退会跨章，重排应当阻止它。
+ */
+static void test_late_chapters(void)
+{
+    content = "序章\n前言\n甲\n乙\n丙\n丁\n尾声\n戊";
+    file_size = strlen(content);
+    show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
+    show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+    assert(strcmp(text, "甲\n乙") == 0);
+    books_foreground_step();
+    books_background_step();
+    gui_books_step(NULL);
+    assert(strcmp(text, "甲\n乙") == 0 && !heading[0]);
+    show_page(SERVICE_GUI_INPUT_BOOK_PREVIOUS);
+    assert(strcmp(heading, "序章") == 0 && strcmp(text, "前言") == 0);
+    show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+    assert(strcmp(text, "甲\n乙") == 0 && !heading[0]);
+    show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+    assert(strcmp(text, "丙\n丁") == 0);
+    show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+    assert(strcmp(heading, "尾声") == 0 && strcmp(text, "戊") == 0);
+    const Service_GUI_InputTypeDef back = {SERVICE_GUI_INPUT_BOOK_BACK, 0};
+    gui_books_step(&back);
+    books_foreground_step();
+}
+
+/**
+ * @brief 预取进行中换书，旧卷最后一块已发布也不能被新会话使用。新书无章节必须可正常读。
+ */
+static void test_cancel_index(void)
+{
+    const Service_GUI_InputTypeDef back = {SERVICE_GUI_INPUT_BOOK_BACK, 0};
+    content = "第一章\n上一册";
+    file_size = strlen(content);
+    show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
+    books_foreground_step();
+    gui_books_step(&back);
+    books_foreground_step();
+    content = "别册\n无章节";
+    file_size = strlen(content);
+    show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
+    books_background_step();
+    gui_books_step(NULL);
+    assert(!heading[0] && !strcmp(text, "别册\n无章节"));
+    books_foreground_step();
+    books_background_step();
+    gui_books_step(NULL);
+    assert(!heading[0] && !strcmp(text, "别册\n无章节"));
+    gui_books_step(&back);
+    books_foreground_step();
+
+    content = NULL;
+    file_size = 50U * 1024U * 1024U;
+    show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
+    books_foreground_step();
+    assert(opened == 3U);
+    close_busy = true;
+    gui_books_step(&back);
+    assert(books_foreground_step() == 10U && opened == 3U);
+    close_busy = false;
+    books_foreground_step();
+    assert(!opened);
+    books_background_step();
+}
+
+/**
+ * @brief 前台同时收到正文请求和后台还块，先答正文，再保证至少有下一轮继续预取。
+ */
+static void test_prefetch_resume(void)
+{
+    content = NULL;
+    file_size = 50U * 1024U * 1024U;
+    show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
+    books_foreground_step();
+    assert(opened == 3U);
+    for (unsigned i = 1; i < 31; ++i)
+    {
+        show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+    }
+    const Service_GUI_InputTypeDef next = {SERVICE_GUI_INPUT_BOOK_NEXT, 0};
+    gui_books_step(&next);
+    books_background_step();
+    unsigned before = wakes;
+    uint32_t wait = books_foreground_step();
+    assert(offset == 2048 && (wait == 0U || wakes != before));
+    books_foreground_step();
+    assert(offset == 8192);
+    const Service_GUI_InputTypeDef back = {SERVICE_GUI_INPUT_BOOK_BACK, 0};
+    gui_books_step(&back);
+    books_foreground_step();
+    books_background_step();
+    assert(!opened);
+}
+
+/**
+ * @brief 两个槽都在使用且原文块已移交后台时拔卡，失效令牌需释放，不得发布目录完成。
+ */
+static void test_index_unmount(void)
+{
+    content = NULL;
+    file_size = 50U * 1024U * 1024U;
+    show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
+    books_foreground_step();
+    assert(opened == 3U);
+    Volume_StatusTypeDef mounted = sd;
+    sd = (Volume_StatusTypeDef){false, mounted.Sequence + 1};
+    lock_env_log_reset();
+    assert(books_foreground_step() == UINT32_MAX && !opened);
+    scan();
+    gui_books_step(NULL);
+    assert(visible == SERVICE_GUI_READER_CLOSED && lock_env_log_count() == 0);
+    sd = (Volume_StatusTypeDef){true, mounted.Sequence + 2};
+    scan();
+    gui_books_step(NULL);
+}
+
+/**
  * @brief 验证挂载、八层目录、超额、同名选择与换卡时序，并核对每次有效扫描只记录一条汇总。
  * @return 所有断言通过为零。
  */
@@ -1037,13 +1376,22 @@ int main(void)
     test_equivalent_text_pages();
     test_restore_character_boundaries();
     test_equivalent_reader_books();
+    test_index_after_ascii();
     test_ambiguous_book();
     test_gbk_utf8_prefix();
     test_decode_failures();
     test_checkpoint_replay();
     test_trailing_blank_lines();
+    test_chapter_job();
+    test_chapter_turns();
+    test_chapter_sizes();
+    test_late_chapters();
+    test_cancel_index();
+    test_prefetch_resume();
+    test_index_unmount();
     test_removal_before_first_frame();
     test_remount_during_open();
+    test_remount_during_prefetch_open();
     test_removal_during_font_load();
     test_removal_during_scan();
     test_remount_with_late_block();

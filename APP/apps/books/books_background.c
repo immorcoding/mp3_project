@@ -3,6 +3,7 @@
  * @brief 后台单步扫描 SD 卡 Books，挂载期间只占一个目录槽。
  */
 #include "APP/apps/books/books_app.h"
+#include "APP/apps/books/books_index.h"
 #include "APP/tasks/background/background_task.h"
 #include "APP/tasks/volume/volume_event.h"
 #include "Service/filesystem/filesystem_directory.h"
@@ -173,6 +174,7 @@ uint32_t books_background_step(void)
 {
     Volume_StatusTypeDef sd = volume_status(VOLUME_ID_SD);
     Service_StatusTypeDef status;
+    books_index_step(sd.Mounted ? sd.Sequence : 0U);
     bool changed = scan.Shelf.VolumeSequence != sd.Sequence;
     if ((scan.Phase == BOOKS_RELEASE) || (changed && ((scan.Phase == BOOKS_READ) || (scan.Phase == BOOKS_CLOSE))))
     {

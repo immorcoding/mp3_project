@@ -79,6 +79,16 @@ void service_gui_view_reader_create(Service_GUI_ViewTypeDef *view)
     lv_obj_set_style_text_line_space(reader->body, SERVICE_GUI_READER_LINE_GAP, LV_PART_MAIN);
     service_gui_theme_style_add(reader->body, SERVICE_GUI_THEME_TEXT, SERVICE_GUI_THEME_PRINT, LV_PART_MAIN);
 
+    reader->heading = lv_label_create(surface);
+    lv_obj_add_flag(reader->heading, LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_text(reader->heading, "");
+    lv_label_set_long_mode(reader->heading, LV_LABEL_LONG_CLIP);
+    lv_obj_set_width(reader->heading, SERVICE_GUI_READER_WIDTH);
+    lv_obj_align(reader->heading, LV_ALIGN_TOP_MID, 0, SERVICE_GUI_READER_PADDING);
+    lv_obj_set_style_text_align(reader->heading, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_style_text_line_space(reader->heading, SERVICE_GUI_READER_LINE_GAP, LV_PART_MAIN);
+    service_gui_theme_style_add(reader->heading, SERVICE_GUI_THEME_TEXT, SERVICE_GUI_THEME_PRINT, LV_PART_MAIN);
+
     reader->notice = lv_label_create(surface);
     lv_obj_set_style_text_font(reader->notice, &lv_font_montserrat_14, LV_PART_MAIN);
     lv_obj_set_style_text_align(reader->notice, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);

@@ -82,6 +82,7 @@ typedef struct
 } Service_GUI_ReaderMetricsTypeDef;
 
 Service_StatusTypeDef Service_GUI_ReaderMeasure(Service_GUI_ReaderMetricsTypeDef *metrics);
+Service_StatusTypeDef Service_GUI_ReaderOpening(const char *title, uint16_t rows, const char *body);
 Service_StatusTypeDef Service_GUI_ReaderApply(Service_GUI_ReaderStateTypeDef state, const char *body);
 
 Service_StatusTypeDef Service_GUI_Init(uint32_t notify_index);
