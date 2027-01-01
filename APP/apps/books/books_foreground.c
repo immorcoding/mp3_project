@@ -107,8 +107,8 @@ static bool books_request_current(void)
 }
 
 /**
- * @brief 前台只打开 SD 文件，短读时保留当前进度。一个步骤最多读一次。
- * @return 成功或文件错误，读到部分字节时调用者下一步继续。
+ * @brief 前台只打开 SD 文件，每次调用最多读一次。离屏取样时调用方可在同一步内限次补读。
+ * @return 成功或文件错误，短读保留当前进度供下一次调用继续。
  */
 static Service_StatusTypeDef books_read(void)
 {

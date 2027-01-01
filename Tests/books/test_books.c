@@ -1307,6 +1307,41 @@ static void test_reverse_during_index(void)
     font_size = 0;
 }
 
+/** @brief 50 MiB 无章书跳到九成后停调后台。仅前台和 GUI 仍能连续逆翻并逐页原路返回。 */
+static void test_reverse_without_index(void)
+{
+    static char book[50U * 1024U * 1024U];
+    static char pages[300][BOOKS_PAGE_BYTES];
+    memcpy(book, "\xef\xbb\xbf", 3);
+    for (unsigned i = 3; i < sizeof(book); ++i)
+    {
+        static const char pattern[] = "东港XYZ";
+        book[i] = pattern[(i - 3) % (sizeof(pattern) - 1U)];
+    }
+    content = book;
+    file_size = sizeof(book);
+    memset(&books_flash, 0, sizeof(books_flash));
+    resize_screen = true;
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    gui_books_step(&(Service_GUI_InputTypeDef){SERVICE_GUI_INPUT_BOOK_SEEK, 900});
+    reader_steps(400);
+    assert(navigation.Progress >= 899 && !strcmp(navigation.Status, "Indexing..."));
+    for (unsigned i = 0; i < 300; ++i)
+    {
+        assert(!strchr(text, '?'));
+        strcpy(pages[i], text);
+        show_page(SERVICE_GUI_INPUT_BOOK_PREVIOUS);
+    }
+    for (unsigned i = 300; i > 0; --i)
+    {
+        show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+        assert(!strcmp(text, pages[i - 1]));
+    }
+    resize_screen = false;
+    font_size = 0;
+}
+
 /**
  * @brief 开机停留 Music 不核验候选。离架取消深定位，锁屏保留页首但释放正文和预取槽。
  */
@@ -2743,6 +2778,7 @@ int main(int argc, char **argv)
     test_retry_sample();
     test_gbk_after_reflow();
     test_reverse_during_index();
+    test_reverse_without_index();
     test_hidden_books();
     test_partial_line_at_anchor();
     test_seek_across_block();

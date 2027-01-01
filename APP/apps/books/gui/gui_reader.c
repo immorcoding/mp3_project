@@ -319,6 +319,10 @@ static void begin_page(uint64_t start)
     {
         session.Limit = session.Rewind;
     }
+    if (session.Stop && session.Stop < session.Limit)
+    {
+        session.Limit = session.Stop;
+    }
     uint64_t cut = replay_boundary(start, next, true);
     if (cut > start && cut < session.Limit)
     {
@@ -407,7 +411,7 @@ static void seek_page(uint64_t target)
  */
 static bool align_window(void)
 {
-    uint64_t goal = session.Seek;
+    uint64_t goal = session.Stop ? session.Stop : session.Seek;
     uint32_t limit = session.Length;
     if (session.Offset + limit > goal)
     {
@@ -419,8 +423,21 @@ static bool align_window(void)
         bool safe = session.Encoding == BOOKS_ENCODING_UTF8 ? ((b & 0xC0U) != 0x80U) : (b < 0x40U);
         if (safe && (b != '\n'))
         {
-            reflow(session.Offset + i);
-            session.Seek = goal;
+            if (session.Stop)
+            {
+                /* 深跳前尚未遍历过的区间，用原有检查点保存本段起点，正翻也在这里切页。 */
+                uint64_t cut = session.Offset + i;
+                uint32_t bucket = cut / session.Stride;
+                previous[bucket] = cut;
+                session.Known[bucket / 8U] |= 1U << (bucket % 8U);
+                session.Align = false;
+                begin_page(cut);
+            }
+            else
+            {
+                reflow(session.Offset + i);
+                session.Seek = goal;
+            }
             return true;
         }
     }
@@ -428,9 +445,16 @@ static bool align_window(void)
     {
         uint64_t start = session.Page.Start;
         uint64_t prior = start > session.First + BOOKS_BLOCK_BYTES ? start - BOOKS_BLOCK_BYTES : session.First;
-        reflow(prior);
-        session.Seek = goal;
-        session.Align = session.Anchor != session.First;
+        if (session.Stop)
+        {
+            begin_page(prior);
+        }
+        else
+        {
+            reflow(prior);
+            session.Seek = goal;
+        }
+        session.Align = prior != session.First;
     }
     return false;
 }
@@ -470,6 +494,10 @@ static void receive_block(void)
     {
         session.Size = result->Size;
         session.Stride = result->Size / BOOKS_CHECKPOINTS + 1U;
+        if (session.Stride < sizeof(session.Window))
+        {
+            session.Stride = sizeof(session.Window);
+        }
         session.Offset = result->Offset;
         session.First = result->Offset;
         if (result->Utf8Bom)
@@ -523,7 +551,7 @@ static void receive_block(void)
 /**
  * @brief 逆翻先查近期完整页，再从所在桶首个页界的前一页顺排，绝不猜测字符边界。
  * @param[in] start 当前可见页首，严格大于书首。
- * @return 可信页首。第一桶或首个正文所在桶回到正文起点。
+ * @return 可信页首或需经 Align 核实的邻近原文位置。第一桶从正文起点排。
  */
 static uint64_t previous_start(uint64_t start)
 {
@@ -550,7 +578,27 @@ static uint64_t previous_start(uint64_t start)
     {
         chapter = cut;
     }
-    return (session.Anchor > chapter) && (session.Anchor < start) ? session.Anchor : chapter;
+    if (session.Anchor > chapter && session.Anchor < start)
+    {
+        chapter = session.Anchor;
+    }
+    if (!session.Index.Marks && start <= session.Anchor && session.Encoding != BOOKS_ENCODING_UNKNOWN &&
+        start - chapter > 2U * BOOKS_PREFETCH_BYTES)
+    {
+        /* 越过近期历史后重用邻近分段点，不在走过的范围另起一段。 */
+        while (bucket && start - bucket * session.Stride < 2U * BOOKS_PREFETCH_BYTES)
+        {
+            --bucket;
+            if ((session.Known[bucket / 8U] & (1U << (bucket % 8U))) && previous[bucket] > chapter)
+            {
+                return previous[bucket];
+            }
+        }
+        /* 另留一个窗口做字符对齐，避免相邻两段的起点挤入同一个检查点区间。 */
+        session.Align = true;
+        return start - BOOKS_PREFETCH_BYTES - sizeof(session.Window);
+    }
+    return chapter;
 }
 
 /**
@@ -612,6 +660,19 @@ static void layout_step(void)
     }
     /* 探测与章头始终看实际原文。字号锚点等局部上界可以截在自然段中间，只裁断排版。 */
     uint32_t length = session.Length - used;
+    if (!session.Index.Marks && page->End < session.Anchor)
+    {
+        /* 原文窗口至多跨两个区间。正向重走时也在逆翻确定的分段点截页。 */
+        uint32_t last_bucket = (page->End + length) / session.Stride;
+        for (uint32_t i = page->End / session.Stride; i <= last_bucket; ++i)
+        {
+            if ((session.Known[i / 8U] & (1U << (i % 8U))) && previous[i] > page->End &&
+                previous[i] < session.Limit)
+            {
+                session.Limit = previous[i];
+            }
+        }
+    }
     bool last = page->End + length == session.Size;
     const uint8_t *src = session.Window + used;
     if (session.Encoding == BOOKS_ENCODING_UNKNOWN)
@@ -711,7 +772,8 @@ static void layout_step(void)
         range.End = session.Size;
     }
     session.Recent[session.Cursor++ % BOOKS_RECENT_PAGES] = range;
-    if ((page->End < session.Size) && (page->Start / session.Stride != page->End / session.Stride))
+    if ((session.Index.Marks || page->End > session.Anchor) && (page->End < session.Size) &&
+        (page->Start / session.Stride != page->End / session.Stride))
     {
         uint32_t bucket = (uint32_t)(page->End / session.Stride);
         previous[bucket] = page->Start;
