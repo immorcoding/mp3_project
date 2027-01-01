@@ -36,8 +36,62 @@
 - 自动锁屏与自定义按键触发：到期自动锁屏成功后输出 `Auto-lock -> Lock (<档位>)`；`Main` / `Lock` 态下按下自定义按键输出 `Key <N> -> <动作> (locked=0|1)`（播放队列满时记 `WARN` 带 `dropped`），`Boot` 期按键直接忽略不记日志。
 - 双槽写盘：每次同步落盘完成输出一条 `INFO`（`Saved slot A/B gen=...`）；写盘失败输出一条 `WARN` 并进入 `Session only` 降级直到 Flash 卷序号变化，不刷屏。
 
+## 静态内存段与固件占用增量（对照 `main` `88b8dd5e`）
+
+不新增 RTOS 任务、不改动链接脚本 `STM32H743xG_flash.ld`，全部状态按 `ARC-28` 与 `HWD-2` 放既有静态段并在 `settings_boot_init()` / `gui_settings_init()` 整块清零初始化。对照基准 `main`（`88b8dd5e`，无钩子构建）的 ELF/MAP 精确占用如下：
+
+| 节区 / 区域 | `main` Debug | `settings-256` Debug | Debug 增量 | `main` Release | `settings-256` Release | Release 增量 |
+|---|---:|---:|---:|---:|---:|---:|
+| `.text` | 315,648 B | 335,248 B | +19,600 B | 222,692 B | 240,860 B | +18,168 B |
+| `.rodata` | 18,344 B | 20,016 B | +1,672 B | 16,480 B | 17,940 B | +1,460 B |
+| `.data` | 788 B | 788 B | +0 B | 700 B | 700 B | +0 B |
+| **内部 Flash 合计（`.text`+`.rodata`+`.data`）** | **334,780 B** | **356,052 B** | **+21,272 B** | **239,872 B** | **259,500 B** | **+19,628 B** |
+| `FLASH` Bank 1（512 KiB，含 `.isr_vector`/`.gui_assets`） | 481,692 B（91.88%） | 502,964 B（95.93%） | +21,272 B | 386,784 B（73.77%） | 406,412 B（77.52%） | +19,628 B |
+| `FLASH2`（512 KiB，`.lvgl_flash2`） | 317,084 B（60.48%） | 317,084 B（60.48%） | +0 B | 216,760 B（41.34%） | 216,760 B（41.34%） | +0 B |
+| DTCM `.bss`（总 `DTCMRAM` 128 KiB） | 107,156 B（83.53%） | 107,612 B（83.88%） | +456 B | 106,792 B（83.18%） | 107,216 B（83.51%） | +424 B |
+| **`.app_axi_ram`（AXI NOLOAD）** | **37,760 B（`0x9380`）** | **37,856 B（`0x93e0`）** | **+96 B** | **37,760 B（`0x9380`）** | **37,856 B（`0x93e0`）** | **+96 B** |
+| **`.apps_sdram`（SDRAM NOLOAD）** | **73,856 B（`0x12080`）** | **74,208 B（`0x121e0`）** | **+352 B** | **73,856 B（`0x12080`）** | **74,208 B（`0x121e0`）** | **+352 B** |
+
+- `.app_axi_ram`（+96 B）：`settings_about.c` 两格存储（28 B / Release 25 B）、`settings_keys.c` 环形队列（16 B）、`settings_persistence.c` 两格存储（48 B）、`settings_store.c` 只读快照本体（6 B）加段对齐共 96 B。
+- `.apps_sdram`（+352 B）：`gui_settings.c` 运行态（128 B）、`settings_foreground.c` 运行态（48 B）、`settings_persistence.c` 后台状态机（160 B）加段对齐共 352 B。
+- DTCM `.bss`（+456 B Debug / +424 B Release）：静态互斥量控制块、`ui_cell` 句柄元数据与 Settings 视图句柄字段。
+
+## 前台单步耗时预算（`settings_foreground_step()`）
+
+- **绝不碰文件接口（`ARC-26`）**：`settings_foreground.c` 不包含也不调用任何 `Service_Filesystem_*`，只做无锁 `volume_status()`、`volume_event_capacity()` 与 `ui_cell` 内存拷贝。
+- **离屏或锁屏态**：不触发 ADC 采样，单步纯内存操作 `< 50 µs` 并立即返回 `FOREGROUND_WAIT_FOREVER`。
+- **Settings 前台可见态**：每 `2000 ms`（`SETTINGS_TEMP_SAMPLE_PERIOD_MS`）调用一次 `Platform_Temp_Read()` 读取 ADC3 双 Rank（Temperature Sensor + VREFINT）。
+  - 正常硬件转换耗时：`Core/Src/main.c` 配置 `PLL2P = 10 MHz`（`HSE 25 MHz / 5 × 104 / 52`），`Core/Src/adc.c` 为两 Rank 各 `810.5` 周期采样 + SAR 转换，约 `1638` 个 ADC 周期，典型耗时约 **0.2～0.4 ms**。
+  - 与 `Monitor Task` 并发冲突：无锁原子忙标志立即返回 `PLATFORM_BUSY`（`< 1 µs`），前台 20 ms 短重试。
+  - 外设故障超时硬上界：`2 × TEMP_STM32HAL_POLL_TIMEOUT_MS`（`2 × 10 ms = 20 ms`），仍远小于 `FOREGROUND_STEP_WARN_US`（`50 ms`）。
+
+## Service Log 45 块消息池余量核算（`DIAG-3`）
+
+- 全部 `SETTINGS` 日志均使用静态 tag `"SETTINGS"`，最长一条（含双槽单损恢复提示）不超过 60 字节，远小于 Service Log 单条 128 B 上限；所有高频交互均经 500 ms 停稳窗口合并，不在每帧路径发日志。
+- **同一时刻最坏并发条数**：
+  - 后台任务（`settings_persistence.c`）：开机探测结论与保存完成/失败分别跨多步 QSPI 文件 I/O 完成，单时刻至多 **1 行**（写盘失败置 `write_failed` 后止损不再刷屏）。
+  - GUI 任务（`gui_settings.c`）：单次用户动作（外观切换或按键按下）至多 **1 行**；500 ms 停稳日志（音量/自动锁屏/按键绑定）与按键动作同拍到期至多再加 **1 行**；`Auto-lock -> Lock` 需至少 60 s 完全无操作触发，与用户点击/按键互斥。
+  - 合计：典型最坏同拍 **2 行**，极端理论同拍（后台落盘完成 + 按键触发 + 停稳日志同刻到期）至多 **3 行**（已由 `test_settings_e2e.c` 验证）。
+- **45 块消息池余量（`LOG_SERVICE_QUEUE_LENGTH = 45`）**：
+  - 既有保守口径最坏并发：`MONITOR_TASK_CONCURRENT_MAX (11) + MONITOR_BATCH_FIXED_LINES (5) + MONITOR_POOL_OTHER_WORST_LINES (18) = 34` 行，余 `11` 块（比 `MONITOR_POOL_SPARE_MIN = 8` 多留 `3` 块）。
+  - 叠加 Settings 极端同拍 `3` 行后为 `34 + 3 = 37 <= 45`，仍保留 **`8` 块余量（满足 `MONITOR_POOL_SPARE_MIN = 8`）**，且 Settings 不新增 RTOS 任务（`MONITOR_TASK_CONCURRENT_MAX` 保持 `11`）。
+  - 因此本分支**无需修改** `APP/tasks/monitor/monitor_task_config.h` 与 `Service/log/log_service_config.h`，与并行 `integration/books-233` 分支保持零冲突；待两条集成分支共同并入 `main` 时，在 `main` 上一并复核总池深（`books-233` 已将池深扩至 `56` 以容纳 Books 11 行 + 压力 3 行，双线合流后若叠加 Settings 3 行应同步评估调至 `59`）。
+
+## 并行分支（`integration/books-233`）高危共享区零侵入核对
+
+执行 `git diff --name-only main...HEAD` 逐项复核，以下电子书高冲突共享区改动均为 **0**：
+
+- 链接脚本 `STM32H743xG_flash.ld`；
+- 生成器配置头 `lv_conf.h`、`FreeRTOSConfig.h`、`ffconf.h`；
+- 字库与资源加载 `Service/gui/font/*`、`Service/resource/*`、`Components/resource_pack/*`；
+- 主题角色枚举与调色板 `Service/gui/theme/*`；
+- 背景模糊模块 `Service/gui/main/background/*` 与主界面顶部状态栏构造；
+- 机内 Flash 底层与启动策略 `Platform/flash/*`、`APP/tasks/volume/flash/*`；
+- 日志池与 Monitor 配置 `APP/tasks/monitor/monitor_task_config.h`、`Service/log/log_service_config.h`。
+
 ## 编译期依赖与验证
 
 - 依赖：`Service/gui/gui_service.h`、`Service/filesystem/filesystem_file.h`、`Service/log/log_service.h`、`APP/ui_cell/ui_cell.h`、`APP/tasks/playback/playback_contract.h`、`APP/tasks/volume/volume_event.h`、`Platform/temp/platform_temp.h`、`generated/fw_version.h`、`APP/tasks/foreground/foreground_task[_config].h`、`APP/tasks/background/background_task[_config].h`、FreeRTOS 静态互斥量与 tick。
-- 主机行为测试：`Tests/settings/`（`set_app_tests`、`set_pers_tests`、`set_about_tests`、`set_keys_tests`）。
-- 界面像素回归：`Tools/gui_simulator/`（`settings_*`、`lock_anim` 与 `pager` 场景）。
+- 主机行为测试：`Tests/settings/`（`set_app_tests`、`set_about_tests`、`set_pers_tests`、`set_keys_tests`、`set_e2e_tests`）。
+- 界面像素回归：`Tools/gui_simulator/`（`settings_navigation`、`settings_appearance`、`settings_volume`、`settings_font_fallback`、`settings_saved`、`settings_session_only`、`settings_about`、`settings_about_flash_unavailable`、`settings_keys_cycle`、`settings_autolock_blind`、`settings_e2e_journey`、`lock_anim` 与 `pager` 场景）。
+- 真机一次集中板级验收清单：[清单 4：0.12.0 Settings](../../../docs/agents/board-test/settings-0.12.0.md)。

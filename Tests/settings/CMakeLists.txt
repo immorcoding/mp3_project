@@ -115,3 +115,31 @@ target_compile_features(set_keys_tests PRIVATE c_std_11)
 target_compile_options(set_keys_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 
 add_test(NAME settings_keys_autolock COMMAND set_keys_tests)
+
+# 端到端全链路联测目标取短名（set_e2e_tests），防 Windows MAX_PATH 溢出。
+add_executable(set_e2e_tests
+    test_settings_e2e.c
+    ../../APP/apps/settings/settings_about.c
+    ../../APP/apps/settings/settings_app.c
+    ../../APP/apps/settings/settings_background.c
+    ../../APP/apps/settings/settings_foreground.c
+    ../../APP/apps/settings/settings_keys.c
+    ../../APP/apps/settings/settings_persistence.c
+    ../../APP/apps/settings/settings_store.c
+    ../../APP/apps/settings/gui/gui_settings.c
+    ../../APP/ui_cell/ui_cell.c
+    ../../APP/ui_cell/ui_cell_stats.c
+    ../stubs/freertos/freertos_stub.c
+    ../stubs/lock_env/lock_env_cycle_counter.c
+    ../stubs/lock_env/lock_env_log.c
+)
+
+target_include_directories(set_e2e_tests BEFORE PRIVATE ../stubs/freertos ../stubs/lock_env ../..)
+target_compile_definitions(set_e2e_tests PRIVATE
+    SETTINGS_ABOUT_FW_VERSION_OVERRIDE="testfw"
+    SETTINGS_ABOUT_FW_BUILD_TYPE_OVERRIDE="Host"
+)
+target_compile_features(set_e2e_tests PRIVATE c_std_11)
+target_compile_options(set_e2e_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+
+add_test(NAME settings_e2e COMMAND set_e2e_tests)

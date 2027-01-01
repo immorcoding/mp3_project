@@ -275,16 +275,20 @@ static Service_StatusTypeDef gui_settings_apply_appearance(
         return SERVICE_OK;
     }
 
-    if ((status == SERVICE_BUSY) && allow_defer_busy)
+    if (status == SERVICE_BUSY)
     {
-        gui_settings_state.appearance_apply_pending = true;
-        gui_settings_state.appearance_pending_from_user = from_user;
-        gui_settings_state.pending_appearance = target;
-        if (from_user)
+        if (allow_defer_busy)
         {
-            /* 保留用户早改意图，防止晚挂载的盘上旧外观覆盖本次未落地的切换。 */
-            gui_settings_state.user_edited_mask |= SETTINGS_FIELD_APPEARANCE;
+            gui_settings_state.appearance_apply_pending = true;
+            gui_settings_state.appearance_pending_from_user = from_user;
+            gui_settings_state.pending_appearance = target;
+            if (from_user)
+            {
+                /* 保留用户早改意图，防止晚挂载的盘上旧外观覆盖本次未落地的切换。 */
+                gui_settings_state.user_edited_mask |= SETTINGS_FIELD_APPEARANCE;
+            }
         }
+        /* 非延迟调用遇 SERVICE_BUSY 时只返回忙状态，不误清已挂起的开机追平外观。 */
         return SERVICE_BUSY;
     }
 
