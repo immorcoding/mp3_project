@@ -20,6 +20,7 @@ typedef struct
 typedef struct
 {
     bool Failed;
+    bool Retry; /**< 取样失败后每个停稳的新页和退出各可重试一次。 */
     bool Dirty;
     uint64_t ReadOrder;
     bool Preserve;
@@ -124,8 +125,7 @@ static GuiResume_PendingTypeDef *enqueue(const char *path, Books_FingerprintType
     for (unsigned i = 0; i < resume.Count; ++i)
     {
         const Books_RecordTypeDef *old = &resume.Pending[i].Record;
-        if ((old->Identity.Size == identity.Size) && (old->Identity.Head == identity.Head) &&
-            (old->Identity.Tail == identity.Tail) && (strcmp(old->Path, path) == 0))
+        if (books_record_matches(old, path, identity))
         {
             --resume.Count;
             memmove(resume.Pending + i, resume.Pending + i + 1, (resume.Count - i) * sizeof(resume.Pending[0]));
@@ -182,6 +182,7 @@ void gui_resume_exit(void)
     if (resume.Visible)
     {
         /* 即使 Flash 还没挂载，离开也应马上完成 SD 取样并形成独立快照。 */
+        resume.Pages[resume.Selected].Retry = true;
         resume.Pages[resume.Selected].Since = xTaskGetTickCount() - BOOKS_SETTLE_MS;
         queue_page(resume.Selected);
     }
@@ -221,6 +222,10 @@ void gui_resume_visible(uint64_t offset, uint64_t size, Books_EncodingTypeDef en
     page->Size = size;
     page->Rewind = (uint32_t)rewind;
     page->Encoding = encoding;
+    if (!resume.Visible || page->Offset != offset)
+    {
+        page->Retry = true;
+    }
     page->Offset = offset;
     page->Since = xTaskGetTickCount();
     page->Dirty = true;
@@ -290,8 +295,7 @@ static const Books_RecordTypeDef *pending_page(uint16_t index)
         }
         const Books_RecordTypeDef *record = sent ? &resume.Request.Save : &resume.Pending[i].Record;
         bool preserve = sent ? resume.Request.Preserve : resume.Pending[i].Preserve;
-        if (!preserve && (identity.Size == record->Identity.Size) && (identity.Head == record->Identity.Head) &&
-            (identity.Tail == record->Identity.Tail) && (strcmp(record->Path, resume.Shelf->Paths[index]) == 0))
+        if (!preserve && books_record_matches(record, resume.Shelf->Paths[index], identity))
         {
             return record;
         }
@@ -374,7 +378,7 @@ bool gui_resume_preferences(uint8_t *pixels, bool *night)
  */
 void gui_resume_set_preferences(uint8_t pixels, bool night, uint8_t changed)
 {
-    if (!(changed & (BOOKS_PREF_SIZE | BOOKS_PREF_NIGHT)) || (pixels < 14U) || (pixels > 20U) || (pixels % 2U))
+    if (!(changed & (BOOKS_PREF_SIZE | BOOKS_PREF_NIGHT)) || !Service_GUI_ReaderSizeValid(pixels))
     {
         return;
     }
@@ -409,13 +413,18 @@ void gui_resume_set_preferences(uint8_t pixels, bool night, uint8_t changed)
  */
 void gui_resume_interrupt(void)
 {
+    if (resume.Probing && resume.Pages[resume.ProbeIndex].Failed)
+    {
+        resume.Pages[resume.ProbeIndex].Retry = true;
+    }
     resume.Probing = false;
 }
 
 /**
  * @brief 仅在正文不等块时复用同一前台令牌。优先当前书或待保存书，再核对在架候选。
+ * @param[in] visible 书架或阅读是否仍在前台，离开后仅收尾待保存页。
  */
-void gui_resume_idle(void)
+void gui_resume_idle(bool visible)
 {
     if (resume.Probing)
     {
@@ -430,13 +439,14 @@ void gui_resume_idle(void)
         unsigned index = resume.ProbeIndex;
         if (!sample->Available || (sample->Size == 0))
         {
-            resume.Pages[index].Failed = true;
-            if (resume.Pages[index].Dirty)
+            if (!resume.Pages[index].Failed && resume.Pages[index].Dirty)
             {
                 gui_resume_warn("Can't save position");
             }
+            resume.Pages[index].Failed = true;
             return;
         }
+        resume.Pages[index].Failed = false;
         resume.Request.Checked[index] = (Books_FingerprintTypeDef){sample->Size, sample->HeadCrc, sample->TailCrc};
         resume.Changed = true;
         return;
@@ -449,11 +459,12 @@ void gui_resume_idle(void)
     for (uint16_t i = 0; i < resume.Shelf->Count; ++i)
     {
         GuiResume_PageTypeDef *page = &resume.Pages[i];
-        if (resume.Request.Checked[i].Size || page->Failed)
+        bool settled = xTaskGetTickCount() - page->Since >= BOOKS_SETTLE_MS;
+        if (resume.Request.Checked[i].Size || (page->Failed && !(page->Dirty && page->Retry && settled)))
         {
             continue;
         }
-        if (page->Dirty && (resume.View.Ready || (xTaskGetTickCount() - page->Since >= BOOKS_SETTLE_MS)))
+        if (page->Dirty && (resume.View.Ready || settled))
         {
             best = i;
             if (i == resume.Selected)
@@ -461,7 +472,7 @@ void gui_resume_idle(void)
                 break;
             }
         }
-        else if ((best == BOOKS_MAX_COUNT) && (resume.Selected == BOOKS_MAX_COUNT) &&
+        else if (visible && (best == BOOKS_MAX_COUNT) && (resume.Selected == BOOKS_MAX_COUNT) &&
                  (resume.View.Volume == resume.Shelf->VolumeSequence) && resume.View.Positions[i].Candidate)
         {
             best = i;
@@ -473,9 +484,14 @@ void gui_resume_idle(void)
         resume.Probe.VolumeSequence = resume.Shelf->VolumeSequence;
         strcpy(resume.Probe.Path, resume.Shelf->Paths[best]);
         resume.Probe.Identify = true;
-        resume.Probe.OnShelf = resume.Selected == BOOKS_MAX_COUNT;
+        resume.Probe.Short = !visible;
+        resume.Probe.OnShelf = !visible || resume.Selected == BOOKS_MAX_COUNT;
         resume.ProbeIndex = best;
         resume.Probing = ui_cell_try_write(&books_selection_cell, &resume.Probe);
+        if (resume.Probing && resume.Pages[best].Failed)
+        {
+            resume.Pages[best].Retry = false;
+        }
     }
 }
 

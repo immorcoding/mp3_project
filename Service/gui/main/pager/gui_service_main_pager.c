@@ -587,3 +587,13 @@ Service_StatusTypeDef service_gui_main_pager_prepare(void)
 
     return service_gui_main_pager_bind_scroll_end_event();
 }
+
+/**
+ * @brief GUI 任务在处理应用需求时只读当前 Screen 和已经吸附的逻辑页。
+ * @return 书架或阅读层位于前台时为真，开机动画、锁屏和其他 Main 页为假。
+ */
+bool Service_GUI_BooksVisible(void)
+{
+    return service_gui_main_pager_view && (lv_scr_act() == service_gui_main_pager_view->screen) &&
+           (service_gui_main_pager_active_page == service_gui_main_pager_view->books_page);
+}

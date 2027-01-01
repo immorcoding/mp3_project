@@ -195,27 +195,3 @@ Books_EncodingTypeDef books_probe_encoding(const uint8_t *src, uint32_t length, 
     }
     return eof ? BOOKS_ENCODING_UTF8 : BOOKS_ENCODING_UNKNOWN;
 }
-
-/**
- * @brief 从可信起点向前对齐原文落点，避免把 GBK 尾字节或 CRLF 的 LF 当作起点。
- * @param[in] encoding 会话编码。
- * @param[in] src 从可信字符起点开始的连续原文。
- * @param[in] length 可检查的原文字节数。
- * @param[in] offset 目标位置，相对 src 的字节数。
- * @param[in] eof 此块是否包含文件结尾。
- * @return 不超过目标的最后一个已确认边界，相对 src 的字节数。
- */
-uint32_t books_boundary(Books_EncodingTypeDef encoding, const uint8_t *src, uint32_t length, uint32_t offset, bool eof)
-{
-    uint32_t pos = 0U;
-    while ((pos < offset) && (pos < length))
-    {
-        Books_CharTypeDef ch = books_decode(encoding, src + pos, length - pos, eof);
-        if ((ch.Bytes == 0U) || (ch.Bytes > offset - pos))
-        {
-            break;
-        }
-        pos += ch.Bytes;
-    }
-    return pos;
-}

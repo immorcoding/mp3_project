@@ -15,7 +15,7 @@ void gui_resume_select(uint16_t index);
 void gui_resume_exit(void);
 bool gui_resume_step(void);
 const Books_PositionTypeDef *gui_resume_saved(uint16_t shelf_index);
-void gui_resume_idle(void);
+void gui_resume_idle(bool visible);
 void gui_resume_interrupt(void);
 void gui_resume_visible(uint64_t offset, uint64_t size, Books_EncodingTypeDef encoding, uint64_t rewind,
                         uint16_t progress, const char *chapter);

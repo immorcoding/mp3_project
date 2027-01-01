@@ -22,7 +22,7 @@
 | `name` | 前台任务的 step 耗时日志 | 日志里标明是哪个应用的 step 慢（短名，例如 `music`） |
 | `boot_init` | `APP/tasks/app_tasks.c`（Boot 任务，`app_table_boot_init()`） | 创建前台任务和 GUI 任务**之前**调用一次：初始化应用的界面数据格子、缓存键表、`.apps_sdram` 里的组装缓冲（音乐还含曲库锁与扫描状态 `catalog_boot_init()`）。栈只有 192 word，函数要浅，不调文件接口 |
 | `gui_init` | `APP/tasks/gui/gui_task.c` | `Service_GUI_Init()` 成功之后调用一次 |
-| `gui_step` | `APP/tasks/gui/gui_task.c` | 每圈 `Service_GUI_ConsumeInput()` 之后、`Service_GUI_Process()` 之前；不等文件、不查询卷状态 |
+| `gui_step` | `APP/tasks/gui/gui_task.c` | 每圈 `Service_GUI_ConsumeInput()` 之后、`Service_GUI_Process()` 之前；不等文件，Books 只读无锁 SD 卷状态字以撤销旧架 |
 | `foreground_step` | `APP/tasks/foreground/foreground_task.c` | 前台任务每圈每个应用恰好一次；返回“多少 ms 后再叫我”（0 马上，`FOREGROUND_WAIT_FOREVER` 等通知），取所有应用里的最小值 |
 | `background_step` | `APP/tasks/background/background_jobs.c`（`background_jobs_build()` 在后台任务入口拼作业表） | 后台任务每圈每个作业恰好一次（内置的回收作业在前，各应用的 `background_step` 在后）；返回“多少 ms 后再叫我”（0 马上，`BACKGROUND_WAIT_FOREVER` 等通知）；一步最多一次可能耗时的文件调用或约 10 ms 的 CPU（ARC-22）；卷事件和 `background_task_wake()` 都会叫醒后台任务 |
 
@@ -34,7 +34,7 @@
 
 `foreground_step` 在所有应用共用的前台任务里运行，一步太长会拖住别的应用：
 
-- **一步最多读一个文件的一行（打开、取长度、至多 4 次读取、关闭）加约 1 ms CPU**（初值，板测修正），step 里不放大局部变量，**不碰 Flash 卷**（后台写 32 KiB 约 1.5 s，前台等就全停）。音乐读完一行即关。[Books](books/README.md) 读取正文时可跨步持有 1 个 SD 文件，需求取消后下一步关闭。SD 的 4 个文件槽可供音频流、Books、音乐标签和其他短暂读取各用 1 个，曲库扫描开目录不占文件槽。
+- **一步最多读一个文件的一行（打开、取长度、至多 4 次读取、关闭）加约 1 ms CPU**（初值，板测修正），step 里不放大局部变量，**不碰 Flash 卷**（后台写 32 KiB 约 1.5 s，前台等就全停）。音乐读完一行即关。[Books](books/README.md) 可见时可跨步持有正文和索引预取各 1 个 SD 文件。离开或锁屏后下一步关闭，待保存身份取样只在单步内借槽。SD 的 4 个文件槽按音频流 1、Books 最多 2、音乐标签等短读共用 1 计算。曲库和书架扫描使用目录槽。
 - 一步要多次文件调用的活（读 12 行标签）拆成多步，每步做一点，返回 0（马上再调）或 1 ms；活做完返回 `FOREGROUND_WAIT_FOREVER` 等需求或事件叫醒。没活时必须睡，不能返回 0 空转。
 - 重活（CPU 吃重、Flash）进后台任务，不进前台。
 - 前台任务量每个 step 的耗时，超过 50 ms 记一行 WARN（`Foreground step slow app=<name> us=<N> limit=50000`），只记录不停机，没有锁或断言能拦住长 step，所以靠这行发现（见 [前台任务](../tasks/foreground/README.md)）。
@@ -46,7 +46,7 @@
 应用的大块缓冲与跨任务交接数据按用途放段（HWD-2，链接脚本一个字没改）：
 
 - `.app_axi_ram`（AXI SRAM，NOLOAD）：静态创建的任务栈和 GUI 与前台任务共享的数据（界面数据格子、GUI 一侧的结果副本）。NOLOAD 不清零：格子由 `boot_init` 整块写入，栈由 `xTaskCreateStatic` 填充。
-- `.apps_sdram`（SDRAM，NOLOAD，由链接脚本的 `ASSERT` 卡在 8 MiB 以内）：应用的缓冲和状态，Books 的扫描状态与界面副本详见 [Books 内存说明](books/README.md)，音乐有两块：前台流程的行缓存的行内容与键表、窗口组装缓冲、曲名组装区与临时一行、曲库读全结果、流程状态变量（40224 B），和曲库扫描的遍历状态（目录栈、当前路径、目录项、句柄、计数，`catalog.c`，33608 B，#220）；两块共用一个段名宏 `MUSIC_SDRAM_SECTION`（`music_config.h`），合计 0x12080 = 73856 B（Debug 与 Release map 一致），不放 DMA 缓冲，只经 CPU 读写。ARC-28：应用内存默认放这里，DTCM 留给任务栈与内核；step 里不放大局部变量（临时的大对象也放这里）。启动自检之后才有主，`boot_init` 在 SDRAM 自检之后整块写入。
+- `.apps_sdram`（SDRAM，NOLOAD，由链接脚本的 `ASSERT` 卡在 8 MiB 以内）：应用的缓冲和状态，Books 的扫描状态与界面副本详见 [Books 内存说明](books/README.md)，音乐有两块：前台流程的行缓存的行内容与键表、窗口组装缓冲、曲名组装区与临时一行、曲库读全结果、流程状态变量（40224 B），和曲库扫描的遍历状态（目录栈、当前路径、目录项、句柄、计数，`catalog.c`，33608 B，#220）；两块共用一个段名宏 `MUSIC_SDRAM_SECTION`（`music_config.h`），音乐部分计入全应用段，含 Books 的段总量为 0x4ee600 = 5,170,688 B（Debug 与 Release 一致），不放 DMA 缓冲，只经 CPU 读写。ARC-28：应用内存默认放这里，DTCM 留给任务栈与内核；step 里不放大局部变量（临时的大对象也放这里）。启动自检之后才有主，`boot_init` 在 SDRAM 自检之后整块写入。
 - DTCM `.bss`：小的状态（缓存键表要求启动时清零，所以放这里）。
 
 分配与总量见 [前台任务](../tasks/foreground/README.md)“栈、内存与段”。

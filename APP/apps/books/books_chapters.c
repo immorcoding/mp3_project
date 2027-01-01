@@ -26,6 +26,7 @@ typedef struct
     bool BadNumbers;
     uint32_t BodyLines;
     bool Overflow;
+    Books_ChapterTypeDef *Preview; /**< GUI 只要首个显式章头，不接触后台目录和块首标记。 */
 } Books_ParserTypeDef;
 
 static uint8_t marks[BOOKS_MARKS] __attribute__((section(BOOKS_DATA_SECTION)));
@@ -261,37 +262,47 @@ static bool couplet(const char *line)
 
 /**
  * @brief 登记一个完整候选。比较书首密集列表与后文相同位置的回目，每步只比较本条。
+ * @param[in,out] parser 本次调用方独占的行识别状态。
  */
-static void append(void)
+static void append(Books_ParserTypeDef *parser)
 {
-    scan.AwaitCouplet = false;
-    if (scan.Count == 2U * BOOKS_CHAPTERS)
+    parser->AwaitCouplet = false;
+    if (parser->Preview != NULL)
     {
-        scan.Overflow = true;
+        if (parser->Count == 0U)
+        {
+            *parser->Preview = parser->Candidate;
+            parser->Count = 1U;
+        }
         return;
     }
-    if (scan.Explicit)
+    if (parser->Count == 2U * BOOKS_CHAPTERS)
     {
-        if (scan.Count && !scan.BodyLines && !strcmp(entries[scan.Count - 1U].Title, scan.Candidate.Title))
+        parser->Overflow = true;
+        return;
+    }
+    if (parser->Explicit)
+    {
+        if (parser->Count && !parser->BodyLines && !strcmp(entries[parser->Count - 1U].Title, parser->Candidate.Title))
         {
             /* 只去掉目录中相邻的重复项，第二次印出的原文仍按正文排。 */
             return;
         }
-        if (!scan.Sparse && !scan.Repeated && (scan.Count >= 2U) &&
-            !strcmp(entries[0].Title, scan.Candidate.Title))
+        if (!parser->Sparse && !parser->Repeated && (parser->Count >= 2U) &&
+            !strcmp(entries[0].Title, parser->Candidate.Title))
         {
-            scan.Repeated = scan.Count;
+            parser->Repeated = parser->Count;
         }
-        if (scan.Repeated && (scan.Count < 2U * scan.Repeated) &&
-            strcmp(entries[scan.Count - scan.Repeated].Title, scan.Candidate.Title))
+        if (parser->Repeated && (parser->Count < 2U * parser->Repeated) &&
+            strcmp(entries[parser->Count - parser->Repeated].Title, parser->Candidate.Title))
         {
-            scan.Repeated = 0U;
-            scan.Sparse = true;
+            parser->Repeated = 0U;
+            parser->Sparse = true;
         }
-        scan.Sparse |= (scan.Count != 0U) && (scan.BodyLines > 1U);
+        parser->Sparse |= (parser->Count != 0U) && (parser->BodyLines > 1U);
     }
-    entries[scan.Count++] = scan.Candidate;
-    scan.BodyLines = 0U;
+    entries[parser->Count++] = parser->Candidate;
+    parser->BodyLines = 0U;
 }
 
 /**
@@ -313,44 +324,45 @@ static bool divider(const char *line)
 
 /**
  * @brief 每个换行或文件末尾处理一次。暂存独占一行的回号，待下一个非空行判定是否分行。
+ * @param[in,out] parser 本次调用方独占的行识别状态。
  */
-static void finish_line(void)
+static void finish_line(Books_ParserTypeDef *parser)
 {
-    if (scan.Length == 0U)
+    if (parser->Length == 0U)
     {
         return;
     }
-    const char *line = scan.Line;
-    if ((scan.Length <= BOOKS_SCAN_GLYPHS) && (scan.Line[scan.Bytes - 1U] == ' '))
+    const char *line = parser->Line;
+    if ((parser->Length <= BOOKS_SCAN_GLYPHS) && (parser->Line[parser->Bytes - 1U] == ' '))
     {
-        --scan.Bytes;
-        --scan.Length;
+        --parser->Bytes;
+        --parser->Length;
     }
-    scan.Line[scan.Bytes] = 0;
-    if ((scan.Length <= BOOKS_SCAN_GLYPHS) && divider(line))
+    parser->Line[parser->Bytes] = 0;
+    if ((parser->Length <= BOOKS_SCAN_GLYPHS) && divider(line))
     {
         return;
     }
-    if (scan.AwaitCouplet)
+    if (parser->AwaitCouplet)
     {
-        size_t bytes = strlen(scan.Candidate.Title);
-        if ((scan.Length <= 27U) && (bytes + 1U + scan.Bytes < sizeof(scan.Candidate.Title)) && couplet(line))
+        size_t bytes = strlen(parser->Candidate.Title);
+        if ((parser->Length <= 27U) && (bytes + 1U + parser->Bytes < sizeof(parser->Candidate.Title)) && couplet(line))
         {
-            scan.Candidate.Split = (uint8_t)bytes;
-            scan.Candidate.Title[bytes] = ' ';
-            strcpy(scan.Candidate.Title + bytes + 1U, line);
-            scan.Candidate.Body = scan.Offset;
-            append();
+            parser->Candidate.Split = (uint8_t)bytes;
+            parser->Candidate.Title[bytes] = ' ';
+            strcpy(parser->Candidate.Title + bytes + 1U, line);
+            parser->Candidate.Body = parser->Offset;
+            append(parser);
             return;
         }
-        append();
+        append(parser);
     }
-    if (scan.Length > BOOKS_SCAN_GLYPHS)
+    if (parser->Length > BOOKS_SCAN_GLYPHS)
     {
-        ++scan.BodyLines;
+        ++parser->BodyLines;
         return;
     }
-    uint32_t body = scan.Offset;
+    uint32_t body = parser->Offset;
     const char *suffix = numbered(line);
     bool is_hui = (suffix != NULL) && !strncmp(suffix - 3, "回", 3U);
     if (is_hui && *suffix)
@@ -363,17 +375,17 @@ static void finish_line(void)
         if ((story != NULL) && (story - suffix >= 7))
         {
             *story = 0;
-            scan.Length = 0U;
+            parser->Length = 0U;
             for (const char *p = line; p < story; ++p)
             {
-                scan.Length += ((uint8_t)*p & 0xC0U) != 0x80U;
+                parser->Length += ((uint8_t)*p & 0xC0U) != 0x80U;
             }
-            body = scan.Source[scan.Length + 1U];
+            body = parser->Source[parser->Length + 1U];
         }
     }
-    if (scan.Length > BOOKS_TITLE_GLYPHS)
+    if (parser->Length > BOOKS_TITLE_GLYPHS)
     {
-        ++scan.BodyLines;
+        ++parser->BodyLines;
         return;
     }
     if ((suffix != NULL) || special(line))
@@ -382,77 +394,128 @@ static void finish_line(void)
         {
             return;
         }
-        if (!scan.Explicit)
+        if (!parser->Explicit)
         {
-            scan.Explicit = true;
-            scan.Count = 0U;
+            parser->Explicit = true;
+            parser->Count = 0U;
         }
     }
     else
     {
-        unsigned value = scan.Explicit ? 0U : section_number(line);
+        unsigned value = parser->Explicit ? 0U : section_number(line);
         if (value == 0U)
         {
-            ++scan.BodyLines;
+            ++parser->BodyLines;
             return;
         }
-        scan.BadNumbers |= (value != scan.Count + 1U) || ((scan.Count != 0U) && !scan.BodyLines);
-        if (scan.BadNumbers)
+        parser->BadNumbers |= (value != parser->Count + 1U) || ((parser->Count != 0U) && !parser->BodyLines);
+        if (parser->BadNumbers)
         {
             return;
         }
     }
-    scan.Candidate.Split = 0U;
-    scan.Candidate.Start = scan.Start;
-    scan.Candidate.Body = body;
-    strcpy(scan.Candidate.Title, line);
-    scan.AwaitCouplet = is_hui && !*suffix;
-    if (!scan.AwaitCouplet)
+    parser->Candidate.Split = 0U;
+    parser->Candidate.Start = parser->Start;
+    parser->Candidate.Body = body;
+    strcpy(parser->Candidate.Title, line);
+    parser->AwaitCouplet = is_hui && !*suffix;
+    if (!parser->AwaitCouplet)
     {
-        append();
+        append(parser);
     }
 }
 
 /**
  * @brief 折叠标题空格，按原始字节推进。长行越过上限后只找换行。
  * @param[in] ch 完整的原文字符及其 UTF-8 表示。
+ * @param[in,out] parser 本次调用方独占的行识别状态。
  */
-static void consume(Books_CharTypeDef ch)
+static void consume(Books_ParserTypeDef *parser, Books_CharTypeDef ch)
 {
-    uint32_t offset = scan.Offset;
-    scan.Offset += ch.Bytes;
+    uint32_t offset = parser->Offset;
+    parser->Offset += ch.Bytes;
     /* 记录跨过块首的完整字符，包括 CRLF 与 GBK 歧义尾字节。恰在边界结束时无需回退。 */
-    uint32_t index = scan.Offset / BOOKS_BLOCK_BYTES;
-    if ((index < BOOKS_MARKS) && (index != offset / BOOKS_BLOCK_BYTES))
+    uint32_t index = parser->Offset / BOOKS_BLOCK_BYTES;
+    if (!parser->Preview && (index < BOOKS_MARKS) && (index != offset / BOOKS_BLOCK_BYTES))
     {
-        marks[index] = scan.Offset % BOOKS_BLOCK_BYTES ? index * BOOKS_BLOCK_BYTES - offset : 0U;
+        marks[index] = parser->Offset % BOOKS_BLOCK_BYTES ? index * BOOKS_BLOCK_BYTES - offset : 0U;
     }
     if (ch.Codepoint == '\n')
     {
-        finish_line();
-        scan.Start = scan.Offset;
-        scan.Bytes = scan.Length = 0U;
+        finish_line(parser);
+        parser->Start = parser->Offset;
+        parser->Bytes = parser->Length = 0U;
         return;
     }
-    if (scan.Length > BOOKS_SCAN_GLYPHS)
+    if (parser->Length > BOOKS_SCAN_GLYPHS)
     {
         return;
     }
     if ((ch.Codepoint == ' ') || (ch.Codepoint == '\t') || (ch.Codepoint == 0x3000U))
     {
-        if ((scan.Bytes == 0U) || (scan.Line[scan.Bytes - 1U] == ' '))
+        if ((parser->Bytes == 0U) || (parser->Line[parser->Bytes - 1U] == ' '))
         {
             return;
         }
         ch.Length = 1U;
         ch.Text[0] = ' ';
     }
-    if (scan.Length++ < BOOKS_SCAN_GLYPHS)
+    if (parser->Length++ < BOOKS_SCAN_GLYPHS)
     {
-        scan.Source[scan.Length - 1U] = offset;
-        memcpy(scan.Line + scan.Bytes, ch.Text, ch.Length);
-        scan.Bytes += ch.Length;
+        parser->Source[parser->Length - 1U] = offset;
+        memcpy(parser->Line + parser->Bytes, ch.Text, ch.Length);
+        parser->Bytes += ch.Length;
     }
+}
+
+/**
+ * @brief GUI 在当前原文窗口内找首个明确章头。与后台复用逐字和逐行判定，不发布全书推断。
+ * @param[in] encoding 当前会话编码，未定时仅传入共通前缀。
+ * @param[in] src 从可信字符边界开始的原文。
+ * @param[in,out] length 可用字节数，末尾未完短行留给下一窗口。
+ * @param[in] offset 窗口首字节在书中的位置。
+ * @param[in] line_start 窗口从自然段首开始，换页折行不算。
+ * @param[in] eof 是否已抵达文件末尾。
+ * @return GUI 独占至下一次调用的首个章头，未命中返回空。
+ */
+const Books_ChapterTypeDef *books_chapters_preview(Books_EncodingTypeDef encoding, const uint8_t *src,
+                                                  uint32_t *length, uint32_t offset, bool line_start, bool eof)
+{
+    static Books_ParserTypeDef window __attribute__((section(BOOKS_DATA_SECTION)));
+    static Books_ChapterTypeDef heading __attribute__((section(BOOKS_DATA_SECTION)));
+    memset(&window, 0, sizeof(window));
+    window.Preview = &heading;
+    window.Explicit = true;
+    window.Start = window.Offset = offset;
+    window.Length = line_start ? 0U : BOOKS_SCAN_GLYPHS + 1U;
+    for (uint32_t pos = 0; pos < *length && !window.Count;)
+    {
+        Books_CharTypeDef ch = books_decode(encoding, src + pos, *length - pos, eof);
+        if (!ch.Bytes)
+        {
+            break;
+        }
+        consume(&window, ch);
+        pos += ch.Bytes;
+    }
+    if (eof && !window.Count)
+    {
+        finish_line(&window);
+    }
+    if (!window.Count)
+    {
+        /* 短行可能横跨原文块。回号另留一行给分行回目，合计不能超过保留窗口。 */
+        uint32_t start = window.AwaitCouplet ? window.Candidate.Start : window.Start;
+        if (!eof && (window.Length <= BOOKS_SCAN_GLYPHS) && (*length - (start - offset) < BOOKS_BLOCK_BYTES))
+        {
+            *length = start - offset;
+        }
+        else if (window.AwaitCouplet)
+        {
+            append(&window);
+        }
+    }
+    return window.Count ? &heading : NULL;
 }
 
 /**
@@ -481,7 +544,7 @@ static uint32_t feed_prefix(const uint8_t *src, uint32_t length, bool eof)
         {
             break;
         }
-        consume(ch);
+        consume(&scan, ch);
         pos += ch.Bytes;
     }
     return pos;
@@ -518,10 +581,10 @@ Books_IndexTypeDef books_chapters_feed(const uint8_t *src, uint32_t length, bool
     {
         return (Books_IndexTypeDef){.State = BOOKS_INDEX_PENDING};
     }
-    finish_line();
+    finish_line(&scan);
     if (scan.AwaitCouplet)
     {
-        append();
+        append(&scan);
     }
     if (!scan.Explicit && (scan.BadNumbers || (scan.Count < 3U)))
     {

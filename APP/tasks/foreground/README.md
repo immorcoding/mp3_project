@@ -1,6 +1,6 @@
 # Foreground Task
 
-前台任务轮流调用注册表里各应用的 `foreground_step`，取最小返回值当睡眠时长，任何通知都提前叫醒，订阅卷事件，并量每个 step 的耗时。所有应用共用这一个任务：一步太长会拖住别的应用，没有锁或断言能拦住，所以靠耗时记录发现（ARC-26）。决定见 [ADR-0023](../../../docs/adr/0023-task-split-and-app-contract.md)、[architecture.apps](../../../docs/shape/architecture.apps.md)（ARC-23 至 ARC-27）与 [#202](https://github.com/immorcoding/mp3_project/issues/202) E、G 节；0.10.0 前台一次切（[#218](https://github.com/immorcoding/mp3_project/issues/218)）时落地，前台流程见 [music](../../apps/music/README.md) 和 [Books](../../apps/books/README.md)。Books 在正文空闲时用第二个 SD 槽顺读每次至多 4 KiB，交给后台识别章节，退出或换卷时一起关闭。
+前台任务轮流调用注册表里各应用的 `foreground_step`，取最小返回值当睡眠时长，任何通知都提前叫醒，订阅卷事件，并量每个 step 的耗时。所有应用共用这一个任务：一步太长会拖住别的应用，没有锁或断言能拦住，所以靠耗时记录发现（ARC-26）。决定见 [ADR-0023](../../../docs/adr/0023-task-split-and-app-contract.md)、[architecture.apps](../../../docs/shape/architecture.apps.md)（ARC-23 至 ARC-27）与 [#202](https://github.com/immorcoding/mp3_project/issues/202) E、G 节；0.10.0 前台一次切（[#218](https://github.com/immorcoding/mp3_project/issues/218)）时落地，前台流程见 [music](../../apps/music/README.md) 和 [Books](../../apps/books/README.md)。Books 在正文空闲时用第二个 SD 槽顺读每次至多 4 KiB，交给后台识别章节，退出、切页、锁屏或换卷时一起关闭。离开 Books 后只为已显示而待保存的页首在同一步内打开、验卷、取长、取首尾并关闭。深定位等待由前台最长耗时和 FSLOCK 观测。
 
 分工规则：会等的不进 GUI，吃 CPU 的不进前台任务。前台任务只做“读一行文件、拷内存、发布界面数据”这类短活，不碰 Flash 卷，不做 CPU 重活（重活进后台任务）。
 
@@ -24,7 +24,7 @@ for(;;)
 
 ## 前台的一小步（ARC-26）
 
-- **一步最多读一个文件的一行（打开、取长度、至多 4 次读取、关闭）加约 1 ms CPU**（初值），step 里不放大局部变量（大对象放 `.apps_sdram`，栈上只有几十字节的局部变量），不碰 Flash 卷（Flash 卷只有一把锁，后台写 32 KiB 约 1.5 s，前台一等所有应用的 step 都停）。**音乐现在的实现一步读一整行标签（5 至 11 次 Service 调用），与“一次文件调用”字面不符，见下文“已知偏差”，留给用户决定。**
+- **一步最多读一个文件的一行（打开、取长度、至多 4 次读取、关闭）加约 1 ms CPU**（初值），step 里不放大局部变量（大对象放 `.apps_sdram`，栈上只有几十字节的局部变量），不碰 Flash 卷（Flash 卷只有一把锁，后台写 32 KiB 约 1.5 s，前台一等所有应用的 step 都停）。音乐一步读取一行标签，见下文的历史方案比较。
 - 任务量每个 step 的耗时（DWT 周期计数器，32 位无符号差，回绕不影响），记下**每个应用的最长值**；**超过 50 ms（`FOREGROUND_STEP_WARN_US`，初值，R5.6 核对）且刷新了该应用的最长值时记一行 WARN**，只记录不停机（所以一个持续偏慢的应用不会刷屏，SD 单块 500 ms 超时这类故障路径也不会误伤：它只刷新一次最长值）。
 - 没超阈值的最长值刷新**不立刻记**，汇总成一行 INFO，至多每 10 s 一行（`FOREGROUND_MAX_LOG_PERIOD_MS`），没有新刷新就不记，供板级验收读各应用的最长耗时（R5.6）。两种行里的应用名取自注册表的 `name` 字段（这就是 `name` 字段的用途），消息池核算里计 1 行。
 - 计数器没启动（频率 0）时耗时记 0，不会误报。
@@ -72,7 +72,12 @@ for(;;)
 | GUI 一侧的结果副本（窗口、曲名） | `.app_axi_ram` | 6572 B（`gui_music.c`） |
 | 行缓存的行内容（64 行）与键表（64 个 `{代次, 位置}`）、窗口组装缓冲、曲名结果组装区、曲名读取用的临时一行（504 B）、曲库一次读全的结果（约 300 B）、前台流程的状态变量 | `.apps_sdram`（SDRAM，NOLOAD，`ASSERT` 卡 8 MiB；ARC-28：应用内存默认放这里，DTCM 留给任务栈与内核） | 40224 B（`music_row_cache.c`、`music_foreground.c`） |
 
-**段总量**（Debug 构建 map，`mp3_project.map`）：`.app_axi_ram` 0x9380 = **37760 B**（五个任务栈 24576 B：卷 4096、音频读取 4096、Flash 启动 4096、后台 6144、前台 6144；加格子本体 6588、GUI 副本 6572、没有别的贡献者；起点 `0x2404b600`），比上一票多 19328 B；`.apps_sdram` 0x9d20 = **40224 B**（上限 8 MiB；审阅修复里把前台流程的状态、曲库读全结果、行缓存键表和曲名临时一行从 DTCM 与任务栈挪进来，比第一版的 0x97c0 = 38848 B 多 1376 B）。内存区（Debug，`build/firmware-debug`，五个钩子都显式关）：AXI RAM 区 346496 / 524288 B（66.09 %，余 177792 B）；DTCM 109408 / 131072 B（83.47 %，余 21664 B；比上一票 3eac3e6 的 113912 B 少用 4504 B：窗口槽、名称槽迁出约 6.5 KiB，日志消息池加大 15 块加约 2 KiB，其余是新状态；审阅修复把 864 B 的前台状态与缓存键表挪到 `.apps_sdram`，池多一块加 136 B，净少 720 B）；SDRAM 8597568 B（25.62 %）；内部 Flash 474404 / 524288 B（90.49 %，余 49884 B）。Release：DTCM 108936 B（83.11 %），Flash 381040 B（72.68 %）。曲名读取用的 504 B 临时行原来是 `process_title` 的局部变量，在前台任务栈上（AXI 段，不占 DTCM），现在挪走后栈上没有大局部变量。链接脚本、`FreeRTOSConfig.h`、CubeMX 生成文件、Vendor、`ffconf.h`、`lv_conf.h` 一个字没改。
+**段总量**（#233 软件复核，默认配置的两份 `mp3_project.map`）。`.app_axi_ram` 从 `0x2404b600` 起，0x9380 = 37,760 B，含五个任务栈 24,576 B、音乐格子本体和 GUI 副本。音乐前台的 40,224 B 只占应用段一部分。全应用 `.apps_sdram` 含 Books 扫描、阅读、索引及记录，0x4ee600 = 5,170,688 B，上限 8 MiB。
+
+| 构建 | DTCM | AXI SRAM | SDRAM | FLASH | FLASH2 |
+|---|---:|---:|---:|---:|---:|
+| Debug | 112,096 B | 346,496 B | 19,907,872 B | 504,532 B | 354,020 B |
+| Release | 111,584 B | 346,496 B | 19,907,872 B | 406,100 B | 246,184 B |
 
 NOLOAD 段不清零：栈靠 `xTaskCreateStatic` 填充（`app_tasks.c`、`foreground_task.c` 各有一个 `_Static_assert` 核对这个前提），格子和 `.apps_sdram` 里的缓冲与状态由 Boot 里的 `boot_init` 在第一次使用前整块写入，行缓存的行内容靠键表判断有效（键表在 `boot_init` 里清零）。格子、副本和 SDRAM 状态只经 CPU 读写，不作 DMA，不需要 Cache 维护。
 
@@ -93,24 +98,9 @@ NOLOAD 段不清零：栈靠 `xTaskCreateStatic` 填充（`app_tasks.c`、`foreg
 
 ## 日志与消息池核算（DIAG-3）
 
-加前台任务之后新增的常开或 Debug 行：Monitor 一批多一行栈占用；前台 step 耗时的 WARN 或最长值汇总（二选一，1 行；注册表的 `name` 字段就是这两种行里的应用名，没有它日志里分不出是哪个应用的 step 慢）；`ui_cell` 持锁统计（Debug，每 10 s 1 行）；显示延迟汇总（Debug，每 10 s 1 行）；前台遇到 `SERVICE_BUSY` 的 WARN（异常路径，第 1 次和之后每满 100 次各 1 行，约 1 s 一行，见下）。最坏同时到达行数（按 [音频读取任务](../audio_reader/README.md)“日志与消息池”的保守口径）从 29 行变成 34 行，Service Log 消息池从 30 块加大到 **45 块**：
+前台 step 耗时的 WARN 或最长值汇总占 1 行，`ui_cell` 持锁统计与显示延迟汇总各 1 行，文件槽忙由音乐限频报告。当前 [Monitor 消息池预算](../monitor/README.md) 包括原有 34 行与 Books 11 行，最坏同批 45 行，池深 56 块。单开 Flash 压力钩子再加 3 行后仍余 8 块。日志每 5 ms 最多转交一条，45 行至少要 225 ms。
 
-| 项 | 行数 |
-|---|---|
-| Monitor 一批（开机后 `MountFlash` 期间 11 个任务加 5 行固定行，#220 删掉 Storage Task 少一行；#218 当时 12 个任务、17 行） | 16 |
-| Filesystem 持锁统计 | 3 |
-| 曲库短锁统计 | 1 |
-| `ui_cell` 持锁统计（本票） | 1 |
-| 显示延迟汇总（本票） | 1 |
-| 前台 step 耗时（WARN 或汇总，本票） | 1 |
-| 一次拔卡（保守口径：卷路径日志 5、读取被打断、`Stop reason`、`CARD_REMOVED lat`） | 8 |
-| `SERVICE_BUSY`（异常路径：音频读取任务与前台任务各 1 行，文件槽用尽时会同时到） | 2 |
-| Flash 回收失败（#220：后台任务的回收作业，失败一次就停，只有 1 条） | 1 |
-| **最坏同时到达** | **34，留 11 块**（池 45；#218 当时 Monitor 17 + 17 = 34，#220 是 Monitor 16 + 18） |
-
-Flash 压力钩子构建再加统计行 1、卷满 1、停下 1 共 3 行，37 行，留 8 块；翻页注入钩子构建再加补满耗时 1 行，35 行，留 10 块。池深在 `Service/log/log_service_config.h`，`monitor_task.c` 的 `_Static_assert` 核对 `MONITOR_TASK_CONCURRENT_MAX + 5 + MONITOR_POOL_OTHER_WORST_LINES + MONITOR_POOL_SPARE_MIN <= LOG_SERVICE_QUEUE_LENGTH`（#220：11 + 5 + 18 + 8 = 42 ≤ 45；#218 当时 12 + 5 + 17 + 8），每加一个任务或一种常开日志行就要重算。排空按每 5 ms 一行，34 行约 170 ms。
-
-**前台的 `SERVICE_BUSY` 日志**（WARN，标签 `MUSIC`，`SERVICE_BUSY pos=<位置> n=<连续第几次>`）：BUSY 是瞬时的，前台一律过约 10 ms 重试，不设次数上限、不显示回退名（ARC-27），所以日志必须节制：连续 BUSY 只在第 1 次和之后每满 `MUSIC_BUSY_LOG_EVERY`（100）次各记一行，读到非 BUSY 的结果后计数清零。BUSY 的终止靠卷事件、曲库代次变化或新需求（窗口以空窗收尾、曲名答代次 0）。正常情况下这一行不应出现（SD 同时最多 2 个文件，见 [音频读取任务](../audio_reader/README.md) R4.12），出现了就是文件槽被别处占着，R5、R6.10 核对日志里没有它。
+**前台的 `SERVICE_BUSY` 日志**（WARN，标签 `MUSIC`，`SERVICE_BUSY pos=<位置> n=<连续第几次>`）：BUSY 是瞬时的，前台一律过约 10 ms 重试，不设次数上限、不显示回退名（ARC-27），所以日志必须节制：连续 BUSY 只在第 1 次和之后每满 `MUSIC_BUSY_LOG_EVERY`（100）次各记一行，读到非 BUSY 的结果后计数清零。BUSY 的终止靠卷事件、曲库代次变化或新需求（窗口以空窗收尾、曲名答代次 0）。正常情况下这一行不应出现（SD 共 4 槽，音频流 1、可见的 Books 正文与预取最多 2、音乐标签短读 1），出现了就是文件槽被别处占着，R5、R6.10 核对日志里没有它。
 
 ## 翻页注入测试钩子（DIAG-7，R5.4，默认关闭，只允许 Debug）
 
@@ -151,7 +141,7 @@ spec G 原写“前台一步最多一次文件调用加约 1 ms CPU”；用户 
 
 1. `catalog_track_text_read()`（`APP/apps/music/catalog/catalog_track_text.c`）要从“一次读完”拆成可恢复的小步状态机：打开、取长度、读第 N 块、解析、关闭各是一步；纯函数 `catalog_track_text()`（`catalog_text.c`）现在靠“按偏移读”回调同步取数据，要改成“先给出读取计划（下一次读哪个偏移、多少字节），由调用者读完再喂回来”的可恢复形式，工作缓冲和进度放静态存储（`.apps_sdram`）。
 2. 前台流程（`music_foreground.c`）要持有“正在读的那一行”的状态（打开的 `Service_Filesystem_FileHandleTypeDef`、当前读到第几块、曲名还是窗口行、位置与代次），`music_file_call_used` 的含义改成“本步已做一次 Service 调用”，命中缓存的行仍可连拼；曲名需求优先时要决定是否打断正在读的窗口行（要么关掉重来，要么跨步等它读完）。
-3. 失败与终止路径：跨步持有的文件在卷事件、代次变化、新需求覆盖、读取错误时必须关闭（现在“读完即关”所以不需要这套清理），`SERVICE_BUSY` 和卷不可用要落到状态机的每一步；ARC-27 的“最多 2 个”和 SD 4 个文件槽核算（音频流 1 + 前台 1）要重新核对，持有期间读取任务的让路与卷任务的对账会和前台交错得更细。
+3. 失败与终止路径：跨步持有的文件在卷事件、代次变化、新需求覆盖、读取错误时必须关闭（现在“读完即关”所以不需要这套清理），`SERVICE_BUSY` 和卷不可用要落到状态机的每一步；ARC-27 的“最多 2 个”和 SD 4 个文件槽核算（音频流 1、Books 最多 2、音乐标签短读 1）要重新核对，持有期间读取任务的让路与卷任务的对账会和前台交错得更细。
 4. 诊断与计时：`catalog_track_diag_*()` 的单行耗时、`OpenUs`、窗口汇总现在在一步内算完，改成跨步要累加；`Tests/music_catalog`、`Tests/music_foreground`（假 `catalog_track_text_read()` 要变成多步）和模拟器的 `fakes/music_sim.c` 都要跟着改。
 5. 代价：同一行的总耗时变长（每步之间多一次调度与别的任务插入），但每步更短、GUI 与前台的时间片更均匀；是否值得由 R5.6 的 step 最长值和 R5.1 的显示延迟决定。
 

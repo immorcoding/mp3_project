@@ -25,6 +25,5 @@ typedef struct
 
 Books_CharTypeDef books_decode(Books_EncodingTypeDef encoding, const uint8_t *src, uint32_t length, bool eof);
 Books_EncodingTypeDef books_probe_encoding(const uint8_t *src, uint32_t length, bool eof, uint32_t *shared);
-uint32_t books_boundary(Books_EncodingTypeDef encoding, const uint8_t *src, uint32_t length, uint32_t offset, bool eof);
 
 #endif /* BOOKS_TEXT_H */

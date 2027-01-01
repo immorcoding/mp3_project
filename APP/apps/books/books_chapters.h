@@ -1,6 +1,6 @@
 /**
  * @file books_chapters.h
- * @brief 后台独占顺读识别，完成后通过只读视图交给 GUI，直到下一次选书。
+ * @brief 后台顺读后发布只读目录。GUI 在独立窗口判定显式章头，不接触后台可写状态。
  */
 #ifndef BOOKS_CHAPTERS_H
 #define BOOKS_CHAPTERS_H
@@ -33,6 +33,8 @@ typedef struct
     Books_EncodingTypeDef Encoding; /**< 后台顺读确认的编码，用于长 ASCII 前缀后的跳转。 */
 } Books_IndexTypeDef;
 
+const Books_ChapterTypeDef *books_chapters_preview(Books_EncodingTypeDef encoding, const uint8_t *src,
+                                                  uint32_t *length, uint32_t offset, bool line_start, bool eof);
 void books_chapters_begin(uint32_t first, Books_EncodingTypeDef encoding);
 Books_IndexTypeDef books_chapters_feed(const uint8_t *src, uint32_t length, bool eof);
 
