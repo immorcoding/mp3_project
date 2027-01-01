@@ -19,8 +19,10 @@
 #include <string.h>
 
 #include "APP/apps/settings/settings_config.h"
+#include "APP/apps/settings/settings_persistence.h"
 #include "APP/apps/settings/settings_snapshot.h"
 #include "APP/apps/settings/settings_store.h"
+#include "APP/ui_cell/ui_cell.h"
 #include "Middlewares/Third_Party/FreeRTOS/Source/include/FreeRTOS.h"
 #include "Middlewares/Third_Party/FreeRTOS/Source/include/task.h"
 #include "Service/log/log_service.h"
@@ -33,15 +35,70 @@ typedef struct
 {
     Settings_SnapshotTypeDef current;
     bool appearance_apply_pending;
+    bool appearance_pending_from_user;
     Settings_AppearanceTypeDef pending_appearance;
     bool session_only;
     bool volume_log_dirty;
     uint32_t volume_log_dirty_tick_ms;
     uint8_t volume_last_logged;
+
+    uint8_t user_edited_mask;
+    uint32_t edit_seq;
+    uint32_t last_edit_tick_ms;
+    uint32_t flush_seq;
+    uint32_t seen_load_seq;
+    uint32_t saved_edit_seq;
+    uint32_t persist_status_seen;
+    bool save_request_pending_publish;
+    bool was_settings_visible;
 } GUI_SettingsStateTypeDef;
 
 static GUI_SettingsStateTypeDef gui_settings_state
     __attribute__((section(SETTINGS_SDRAM_SECTION), aligned(4)));
+
+/**
+ * @brief 非阻塞地把当前保存需求写入 settings_cell_save_request；锁忙时保留待发布标志下圈重试。
+ */
+static void gui_settings_try_publish_save_request(void)
+{
+    Settings_SaveRequestTypeDef req;
+
+    if (!gui_settings_state.save_request_pending_publish)
+    {
+        return;
+    }
+
+    req.Snapshot = gui_settings_state.current;
+    if (gui_settings_state.appearance_apply_pending)
+    {
+        /* Boot 期间若目标外观尚在等待重试，保存需求携带预期外观而非兜底外观。 */
+        req.Snapshot.Appearance = gui_settings_state.pending_appearance;
+    }
+    req.EditSeq = gui_settings_state.edit_seq;
+    req.LastEditTickMs = gui_settings_state.last_edit_tick_ms;
+    req.FlushSeq = gui_settings_state.flush_seq;
+    req.AckedLoadSeq = gui_settings_state.seen_load_seq;
+    req.UserEditedMask = gui_settings_state.user_edited_mask;
+
+    if (ui_cell_try_write(&settings_cell_save_request, &req))
+    {
+        gui_settings_state.save_request_pending_publish = false;
+    }
+}
+
+/**
+ * @brief 登记一次用户主动修改，更新逐项修改掩码与停稳时间戳并通知后台作业。
+ * @param[in] field_bit 被修改设置项的位掩码（SETTINGS_FIELD_*）。
+ * @param[in] now_ms 当前 FreeRTOS tick（ms）。
+ */
+static void gui_settings_note_user_edit(uint8_t field_bit, uint32_t now_ms)
+{
+    gui_settings_state.user_edited_mask |= field_bit;
+    gui_settings_state.edit_seq++;
+    gui_settings_state.last_edit_tick_ms = now_ms;
+    gui_settings_state.save_request_pending_publish = true;
+    gui_settings_try_publish_save_request();
+}
 
 /**
  * @brief 把当前系统设置快照转换为 Service GUI 视图纯显示结构并刷新界面。
@@ -89,14 +146,18 @@ static void gui_settings_log_volume(uint8_t volume_percent)
 }
 
 /**
- * @brief 尝试向 GUI Service 应用目标外观，成功时同步快照、视图并记日志。
+ * @brief 尝试向 GUI Service 应用目标外观，成功时同步快照、视图并按需记日志与通知落盘。
  * @param[in] target 目标外观枚举。
  * @param[in] allow_defer_busy 为真时遇到 SERVICE_BUSY 保留待应用标记供后续周期重试。
+ * @param[in] from_user true 表示由用户操作触发（需记日志并标记写盘），false 表示开机异步追平。
+ * @param[in] now_ms 当前系统毫秒时钟（1 kHz FreeRTOS tick）。
  * @return Service_GUI_ThemeApply() 的返回状态；目标已生效且无待应用时返回 SERVICE_OK。
  */
 static Service_StatusTypeDef gui_settings_apply_appearance(
     Settings_AppearanceTypeDef target,
-    bool allow_defer_busy)
+    bool allow_defer_busy,
+    bool from_user,
+    uint32_t now_ms)
 {
     Service_StatusTypeDef status;
     uint8_t theme_id;
@@ -120,11 +181,13 @@ static Service_StatusTypeDef gui_settings_apply_appearance(
 
         gui_settings_state.current.Appearance = target;
         gui_settings_state.appearance_apply_pending = false;
+        gui_settings_state.appearance_pending_from_user = false;
         settings_store_publish(&gui_settings_state.current);
         gui_settings_apply_view();
-        if (changed)
+        if (from_user && changed)
         {
             gui_settings_log_appearance(target);
+            gui_settings_note_user_edit(SETTINGS_FIELD_APPEARANCE, now_ms);
         }
         return SERVICE_OK;
     }
@@ -132,16 +195,23 @@ static Service_StatusTypeDef gui_settings_apply_appearance(
     if ((status == SERVICE_BUSY) && allow_defer_busy)
     {
         gui_settings_state.appearance_apply_pending = true;
+        gui_settings_state.appearance_pending_from_user = from_user;
         gui_settings_state.pending_appearance = target;
+        if (from_user)
+        {
+            /* 保留用户早改意图，防止晚挂载的盘上旧外观覆盖本次未落地的切换。 */
+            gui_settings_state.user_edited_mask |= SETTINGS_FIELD_APPEARANCE;
+        }
         return SERVICE_BUSY;
     }
 
     gui_settings_state.appearance_apply_pending = false;
+    gui_settings_state.appearance_pending_from_user = false;
     return status;
 }
 
 /**
- * @brief 提交新音量：若数值有变化则当圈更新快照与视图，并刷新停稳日志窗口。
+ * @brief 提交新音量：若数值有变化则当圈更新快照与视图，刷新停稳日志窗口并通知后台落盘。
  * @param[in] next_volume 夹紧后的新音量百分比（0..100）。
  * @param[in] now_ms 当前系统毫秒时钟（1 kHz FreeRTOS tick）。
  */
@@ -162,6 +232,7 @@ static void gui_settings_commit_volume(uint8_t next_volume, uint32_t now_ms)
     gui_settings_apply_view();
     gui_settings_state.volume_log_dirty = true;
     gui_settings_state.volume_log_dirty_tick_ms = now_ms;
+    gui_settings_note_user_edit(SETTINGS_FIELD_VOLUME, now_ms);
 }
 
 /**
@@ -189,6 +260,85 @@ static void gui_settings_flush_volume_log_if_due(uint32_t now_ms)
 }
 
 /**
+ * @brief 非阻塞消费后台持久化状态格：同步 Session only 标志、已存序号与开机异步追平记录。
+ * @param[in] now_ms 当前系统毫秒时钟（1 kHz FreeRTOS tick）。
+ * @param[out] appearance_attempted 若本步已调用过一次外观应用则置为 true，避免同圈重复调用。
+ */
+static void gui_settings_poll_persist_status(uint32_t now_ms, bool *appearance_attempted)
+{
+    Settings_PersistStatusTypeDef status;
+    bool view_dirty = false;
+
+    if (!ui_cell_read_if_changed(&settings_cell_persist_status,
+                                 &status,
+                                 &gui_settings_state.persist_status_seen))
+    {
+        return;
+    }
+
+    gui_settings_state.saved_edit_seq = status.SavedEditSeq;
+
+    if (status.SessionOnly != gui_settings_state.session_only)
+    {
+        gui_settings_state.session_only = status.SessionOnly;
+        view_dirty = true;
+    }
+
+    if (status.LoadSeq != gui_settings_state.seen_load_seq)
+    {
+        gui_settings_state.seen_load_seq = status.LoadSeq;
+
+        if (status.HasLoadedRecord)
+        {
+            const Settings_AppearanceTypeDef prev_appearance = gui_settings_state.current.Appearance;
+            const bool appearance_untouched =
+                ((gui_settings_state.user_edited_mask & SETTINGS_FIELD_APPEARANCE) == 0U);
+
+            /* 先按逐项修改掩码回填未改动项，但外观须经 ThemeApply 成功后再写入 current。 */
+            settings_persistence_merge_loaded(&gui_settings_state.current,
+                                              &status.LoadedSnapshot,
+                                              gui_settings_state.user_edited_mask);
+            gui_settings_state.current.Appearance = prev_appearance;
+
+            if ((gui_settings_state.user_edited_mask & SETTINGS_FIELD_VOLUME) == 0U)
+            {
+                gui_settings_state.volume_last_logged = gui_settings_state.current.VolumePercent;
+            }
+
+            settings_store_publish(&gui_settings_state.current);
+            view_dirty = true;
+
+            if (appearance_untouched)
+            {
+                const Service_StatusTypeDef apply_status =
+                    gui_settings_apply_appearance(status.LoadedSnapshot.Appearance,
+                                                  true,
+                                                  false,
+                                                  now_ms);
+
+                *appearance_attempted = true;
+                if ((apply_status == SERVICE_OK) &&
+                    (status.LoadedSnapshot.Appearance != prev_appearance))
+                {
+                    /* ThemeApply 成功时内部已刷新一次视图，无需重复刷新。 */
+                    view_dirty = false;
+                }
+            }
+        }
+
+        if (gui_settings_state.edit_seq != 0U)
+        {
+            gui_settings_state.save_request_pending_publish = true;
+        }
+    }
+
+    if (view_dirty)
+    {
+        gui_settings_apply_view();
+    }
+}
+
+/**
  * @brief 初始化设置应用的 GUI 分区，清零 NOLOAD 状态并把当前快照刷新到 Settings 视图。
  * @note  由 GUI Task 在 Service_GUI_Init() 成功后经应用注册表调用一次。
  */
@@ -197,11 +347,12 @@ void gui_settings_init(void)
     (void)memset(&gui_settings_state, 0, sizeof(gui_settings_state));
     Settings_SnapshotRead(&gui_settings_state.current);
     gui_settings_state.volume_last_logged = gui_settings_state.current.VolumePercent;
+    gui_settings_state.was_settings_visible = Service_GUI_IsSettingsVisible();
     gui_settings_apply_view();
 }
 
 /**
- * @brief 推进设置应用 GUI 分区一步：处理外观切换、音量调节、待重试外观与防刷屏日志。
+ * @brief 推进设置应用 GUI 分区一步：消费后台恢复状态、处理界面点按、重试待应用外观与防刷屏日志。
  * @param[in] input 本圈已消费的 GUI 输入；NULL 视为 NONE。
  * @note  只由 GUI Task 调用，不阻塞、不碰文件接口。
  */
@@ -210,6 +361,9 @@ void gui_settings_step(const Service_GUI_InputTypeDef *input)
     const Service_GUI_InputCommandTypeDef command =
         (input == NULL) ? SERVICE_GUI_INPUT_NONE : input->command;
     const uint32_t now_ms = (uint32_t)xTaskGetTickCount();
+    bool appearance_attempted = false;
+
+    gui_settings_poll_persist_status(now_ms, &appearance_attempted);
 
     switch (command)
     {
@@ -218,7 +372,10 @@ void gui_settings_step(const Service_GUI_InputTypeDef *input)
             {
                 (void)gui_settings_apply_appearance(
                     (Settings_AppearanceTypeDef)input->param,
-                    true);
+                    true,
+                    true,
+                    now_ms);
+                appearance_attempted = true;
             }
             break;
 
@@ -251,11 +408,28 @@ void gui_settings_step(const Service_GUI_InputTypeDef *input)
             break;
     }
 
-    if (gui_settings_state.appearance_apply_pending)
+    if (!appearance_attempted && gui_settings_state.appearance_apply_pending)
     {
-        (void)gui_settings_apply_appearance(gui_settings_state.pending_appearance, true);
+        (void)gui_settings_apply_appearance(gui_settings_state.pending_appearance,
+                                            true,
+                                            gui_settings_state.appearance_pending_from_user,
+                                            now_ms);
     }
 
+    {
+        const bool settings_visible = Service_GUI_IsSettingsVisible();
+
+        if (gui_settings_state.was_settings_visible && !settings_visible &&
+            (gui_settings_state.edit_seq != gui_settings_state.saved_edit_seq))
+        {
+            /* 离开 Settings 页或切回锁屏且仍有未落盘修改时，立即唤醒后台跳过停稳等待。 */
+            gui_settings_state.flush_seq++;
+            gui_settings_state.save_request_pending_publish = true;
+        }
+        gui_settings_state.was_settings_visible = settings_visible;
+    }
+
+    gui_settings_try_publish_save_request();
     gui_settings_flush_volume_log_if_due(now_ms);
 }
 
@@ -266,10 +440,11 @@ void gui_settings_step(const Service_GUI_InputTypeDef *input)
  */
 Service_StatusTypeDef gui_settings_toggle_appearance(void)
 {
+    const uint32_t now_ms = (uint32_t)xTaskGetTickCount();
     const Settings_AppearanceTypeDef next =
         (gui_settings_state.current.Appearance == SETTINGS_APPEARANCE_DEFAULT)
             ? SETTINGS_APPEARANCE_SOLID
             : SETTINGS_APPEARANCE_DEFAULT;
 
-    return gui_settings_apply_appearance(next, false);
+    return gui_settings_apply_appearance(next, false, true, now_ms);
 }

@@ -661,3 +661,26 @@ Service_StatusTypeDef Service_GUI_SettingsApply(
 {
     return service_gui_main_settings_apply(state);
 }
+
+/**
+ * @brief 查询当前是否正处于 Main Screen 且逻辑活动页为 Settings 页。
+ * @retval true 当前在主界面展示 Settings 页（非 Boot / BootReveal / Lock）。
+ * @retval false GUI 未就绪、处于启动或锁屏界面、或当前停在 Music / Books 页。
+ * @note 只能由 GUI Task 调用，不阻塞。
+ */
+bool Service_GUI_IsSettingsVisible(void)
+{
+    const Service_GUI_ViewTypeDef *view = service_gui_view_get();
+
+    if (!service_gui_ready || (view->main.screen == NULL))
+    {
+        return false;
+    }
+
+    if (lv_scr_act() != view->main.screen)
+    {
+        return false;
+    }
+
+    return service_gui_main_is_settings_active();
+}

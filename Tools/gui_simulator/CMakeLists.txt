@@ -88,6 +88,7 @@ list(APPEND APP_GUI_MUSIC_SOURCES
     "${REPO_ROOT}/APP/apps/settings/settings_app.c"
     "${REPO_ROOT}/APP/apps/settings/settings_background.c"
     "${REPO_ROOT}/APP/apps/settings/settings_foreground.c"
+    "${REPO_ROOT}/APP/apps/settings/settings_persistence.c"
     "${REPO_ROOT}/APP/apps/settings/settings_store.c"
     "${REPO_ROOT}/APP/apps/settings/gui/gui_settings.c"
     "${REPO_ROOT}/APP/ui_cell/ui_cell.c"
@@ -125,6 +126,7 @@ add_executable(gui_simulator
     fakes/playback_sim.c
     fakes/log_sim.c
     fakes/music_background_sim.c
+    fakes/settings_flash_sim.c
     ${SERVICE_GUI_SOURCES}
     ${RESOURCE_PACK_SOURCES}
     ${APP_GUI_MUSIC_SOURCES}

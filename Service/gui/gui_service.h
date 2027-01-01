@@ -85,5 +85,6 @@ typedef struct
 
 Service_StatusTypeDef Service_GUI_SettingsApply(
     const Service_GUI_SettingsStateTypeDef *state);
+bool Service_GUI_IsSettingsVisible(void);
 
 #endif /* GUI_SERVICE_H */

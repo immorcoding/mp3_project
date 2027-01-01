@@ -1,0 +1,6 @@
+# Inbox: settings-253
+
+- 2027-01-02 · architecture/apps · cite · ARC-22 · Settings 双槽持久化由 `APP/apps/settings/settings_persistence.c` 实现并经 `settings_background_step()` 注册为后台单步作业：每步至多一次可能耗时的 `Service_Filesystem_*` 调用，遇 `SERVICE_BUSY` 延后 10 ms 重试、不视为文件错误，同时至多持有 1 个 Flash 文件句柄；前台与 GUI 任务不接触机内盘（#253、ADR-0027）。
+- 2027-01-02 · architecture/apps · cite · ARC-24 · Settings GUI 分区与后台持久化通过两格严格单写者 `ui_cell` 交接（`settings_cell_save_request` 由 GUI 用 `ui_cell_try_write` 写入并调用 `background_task_wake()`，`settings_cell_persist_status` 由后台用 `ui_cell_write` 写入）；后台在 `ui_cell_read_if_changed()` 返回假时检查 `ui_cell_changed()` 并在锁忙时返回 1 ms 重试，GUI 写忙保留待发布标志下一帧补写（#253）。
+- 2027-01-02 · storage/volumes · cite · STOR-9 · Settings 持久化仅消费 `volume_status(VOLUME_ID_FLASH)`，机内盘未挂载或读写失败时降级 `Session only` 并保持内存可调，不触发自动格式化，也不阻塞开机与 SD 扫描；根目录双槽文件使用无盘符相对路径 `SETTINGA.DAT` / `SETTINGB.DAT`，优先 `READ_WRITE` + `SeekFile(0)` 原位覆写与 `SyncFile`（#253）。
+- 2027-01-02 · gui/ownership · cite · GUI-4 · #253 接入模拟器假机内盘（`fakes/settings_flash_sim.c`）与 `settings_background_step()` 后，既有全部 47 个场景逐帧哈希不变；新增 `settings_saved`（3 帧：预置 `SETTINGA.DAT` 经 Boot 期 `SERVICE_BUSY` 重试自动追平为 `Default / 75% / 3m / Prev,Vol+,Vol-` 并输出 `Loaded slot A gen=3` 与编辑后 `Saved slot B gen=4`）与 `settings_session_only`（2 帧：无盘降级态下 `Solid` 与 `Default` 两套外观的页头 `Session only` 胶囊），逐帧目视核对 PNG 截图确认文字清晰、边框与配色协调、无重叠且内存调节生效。
