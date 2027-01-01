@@ -1,6 +1,6 @@
 # AGENTS.md
 
-本仓库是 STM32H743 便携式媒体播放器固件。技术文档、代码注释与用户回复使用中文；本文件是 Claude Code 与 Codex 共用入口，同目录 `CLAUDE.md` 只引用它。
+本仓库是 STM32H743 便携式媒体播放器固件。技术文档、代码注释与用户回复使用中文；本文件是 Claude Code、Codex 与 Antigravity 共用入口，同目录 `CLAUDE.md` 只引用它。
 
 ## 开始任务
 
@@ -12,19 +12,19 @@
 
 ## 模型分工
 
-Claude Code 和 Codex 各按对应列选择模型与 effort。规划默认用 medium，困难规划用 high。
+Claude Code、Codex 和 Antigravity 各按对应列选择模型与 effort（Antigravity 暂只用 Carbon 与 Neon）。规划默认用 medium，困难规划用 high。
 
-| 阶段 | Claude Code | Effort | Codex | Effort | 典型工作 |
-|---|---|---|---|---|---|
-| 规划 | Opus 5.5 | medium / high | Astra 6.3 | medium / high | wayfinder、grilling、写 spec、拆 ticket、边界与架构决定 |
-| 实施 | Sonnet 5.5 | high | Sol 6.2 | high | 常规票：按 ticket 改代码与文档、跑验证、修审阅发现 |
-| 稍难实施 | Opus 5.5 | medium | Astra 6.3 | high | 原因不明、要先复现或摸清状态机与时序的票；派发时由编排会话判定 |
-| 视觉实施 | Opus 5.5 | medium | Astra 6.3 | high | 带 `visual` 标签的票整张实施（布局、外观、动效、视觉资源、GUI 基线变更） |
-| 调研与探索 | Haiku 5.5 | max | Sol 6.2 | medium | 查代码与文档、检索上游资料、汇总事实等重复性工作 |
+| 阶段 | Claude Code | Effort | Codex | Effort | Antigravity | Effort | 典型工作 |
+|---|---|---|---|---|---|---|---|
+| 规划 | Opus 5.5 | medium / high | Astra 6.3 | medium / high | Carbon | medium / high | wayfinder、grilling、写 spec、拆 ticket、边界与架构决定 |
+| 实施 | Sonnet 5.5 | high | Sol 6.2 | high | Neon | high | 常规票：按 ticket 改代码与文档、跑验证、修审阅发现 |
+| 稍难实施 | Opus 5.5 | medium | Astra 6.3 | high | Neon | xhigh | 原因不明、要先复现或摸清状态机与时序的票；派发时由编排会话判定 |
+| 视觉实施 | Opus 5.5 | medium | Astra 6.3 | high | Neon | xhigh | 带 `visual` 标签的票整张实施（布局、外观、动效、视觉资源、GUI 基线变更） |
+| 调研与探索 | Haiku 5.5 | max | Sol 6.2 | medium | Neon | medium | 查代码与文档、检索上游资料、汇总事实等重复性工作 |
 
 派 subagent 实施票时先读 [implementer-brief](docs/agents/implementer-brief.md)。
 
-派 subagent 时，Claude Code 按表设 `model`（`opus` / `sonnet` / `haiku`）与 `effort`，Codex 按表设 `model`（`gpt-6.3-astra` / `gpt-6.2-sol`）与 `reasoning_effort`。主会话所处阶段与当前模型或 effort 不符时，提示用户切换。Claude Code 使用 `/model`、`/effort`。
+派 subagent 时，Claude Code 按表设 `model`（`opus` / `sonnet` / `haiku`）与 `effort`，Codex 按表设 `model`（`gpt-6.3-astra` / `gpt-6.2-sol`）与 `reasoning_effort`，Antigravity 按表设 `Model`（`Gemini Carbon (Medium|High)` / `Gemini Neon (Medium|High|XHigh)`）。主会话所处阶段与当前模型或 effort 不符时，提示用户切换。Claude Code 使用 `/model`、`/effort`，Antigravity 在 Model Selection（或 CLI `/model`）切换。
 
 ## Shape 使用方式
 

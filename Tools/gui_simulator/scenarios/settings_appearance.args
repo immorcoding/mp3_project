@@ -1,0 +1,17 @@
+# Settings 外观往返切换与键盘 T 键单真值同步：点击 Default -> 滚底看 Default 全卡 -> T 切 Solid -> T 切 Default -> 点 Solid
+--drag 6000:120,290:120,80:250
+--drag 7500:30,160:220,160:200
+--shot 8200:solid_initial
+--tap 8400:172,110
+--shot 8700:default_via_tap
+--drag 8900:120,240:120,40:250
+--drag 9700:120,240:120,40:250
+--shot 10600:default_bottom
+--drag 10800:120,60:120,260:250
+--drag 11600:120,60:120,260:250
+--key 12500:t
+--shot 12800:solid_via_t_key
+--key 13000:t
+--shot 13300:default_via_t_key
+--tap 13500:68,110
+--shot 13800:solid_via_tap

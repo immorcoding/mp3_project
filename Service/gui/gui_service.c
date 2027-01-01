@@ -19,6 +19,7 @@
 #include "Service/gui/gui_service_config.h"
 #include "Service/gui/main/gui_service_main.h"
 #include "Service/gui/main/queue/gui_service_main_queue.h"
+#include "Service/gui/main/settings/gui_service_main_settings.h"
 #include "Service/gui/main/title/gui_service_main_title.h"
 #include "Service/gui/main/transport/gui_service_main_transport.h"
 #include "Service/gui/main/vinyl/gui_service_main_vinyl.h"
@@ -64,6 +65,9 @@ static uint32_t service_gui_notify_index;
 /** @brief Service_GUI_Init() 已完整成功；之前不接受运行时外观切换。 */
 static bool service_gui_ready;
 
+/** @brief 有效屏幕触摸（按下或持续滑动）单调活动计数，供无操作自动锁屏重置计时。 */
+static uint32_t service_gui_touch_activity_count;
+
 /**
   * @brief  向 LVGL 提供当前触摸状态。
   * @param  indev_drv 当前 LVGL Pointer 输入驱动。
@@ -107,6 +111,7 @@ static void service_gui_touch_read_callback(
     data->point.x = (lv_coord_t)raw_point.X;
     data->point.y = (lv_coord_t)raw_point.Y;
     data->state = LV_INDEV_STATE_PRESSED;
+    service_gui_touch_activity_count++;
 }
 
 /** @brief 触摸故障日志的 tag（静态存储期，DIAG-1）。 */
@@ -286,6 +291,7 @@ Service_StatusTypeDef Service_GUI_Init(uint32_t notify_index)
     }
 
     service_gui_notify_index = notify_index;
+    service_gui_touch_activity_count = 0U;
 
     lv_init();
 
@@ -606,10 +612,10 @@ Service_StatusTypeDef Service_GUI_QueueApply(
  * @retval SERVICE_OK 已切换。
  * @retval SERVICE_INVALID_PARAM id 非法；或首次生成毛玻璃失败（已回滚）。当前外观不变。
  * @retval SERVICE_NOT_READY Service_GUI_Init() 尚未成功，当前外观不变。
- * @retval SERVICE_BUSY 启动序列尚未结束（Boot 仍存在），当前外观不变。
- * @note 只能由 GUI Task 调用。Boot 显示期间拒绝切换：Boot 可能直接显示共享 Canvas
- *       工作帧，此时按需模糊会改写它。首次切到 Default 时按需生成 Music 毛玻璃，
- *       之后切换不再重复模糊。
+ * @retval SERVICE_BUSY 启动视觉序列（Boot / BootReveal / 淡入 Lock）尚未结束，当前外观不变。
+ * @note 只能由 GUI Task 调用。整个启动视觉序列（0..5200 ms）完成前均拒绝切换：既避免
+ *       Boot 显示期间改写共享 Canvas 工作帧，也保证 BootReveal 尾段不提前跳变外观。
+ *       首次切到 Default 时按需生成 Music 毛玻璃，之后切换不再重复模糊。
  */
 Service_StatusTypeDef Service_GUI_ThemeApply(uint8_t id)
 {
@@ -622,7 +628,7 @@ Service_StatusTypeDef Service_GUI_ThemeApply(uint8_t id)
         return SERVICE_NOT_READY;
     }
 
-    if (view->boot.screen != NULL)
+    if (service_gui_boot_is_active())
     {
         return SERVICE_BUSY;
     }
@@ -645,4 +651,179 @@ Service_StatusTypeDef Service_GUI_ThemeApply(uint8_t id)
     }
 
     return status;
+}
+
+/**
+ * @brief 把纯显示参数刷新到 Settings 页的 A 版分组卡片控件。
+ * @param[in] state 外观、音量百分比、自动锁屏档位、三键动作下标与 Session only 标志。
+ * @retval SERVICE_OK 已刷新显示。
+ * @retval SERVICE_INVALID_PARAM state 为空。
+ * @retval SERVICE_NOT_READY Settings 视图尚未准备。
+ * @note 只能由同一 GUI Task 在 Service_GUI_Init() 成功后调用。
+ */
+Service_StatusTypeDef Service_GUI_SettingsApply(
+    const Service_GUI_SettingsStateTypeDef *state)
+{
+    return service_gui_main_settings_apply(state);
+}
+
+/**
+ * @brief 把纯显示参数刷新到 Settings 页的 About 卡片 5 行与 Internal Flash 强调色。
+ * @param[in] about About 5 行只读文本及强调色标记。
+ * @retval SERVICE_OK 已刷新显示。
+ * @retval SERVICE_INVALID_PARAM about 为空。
+ * @retval SERVICE_NOT_READY Settings 视图尚未准备。
+ * @note 只能由同一 GUI Task 在 Service_GUI_Init() 成功后调用。
+ */
+Service_StatusTypeDef Service_GUI_SettingsAboutApply(
+    const Service_GUI_SettingsAboutTypeDef *about)
+{
+    return service_gui_main_settings_apply_about(about);
+}
+
+/**
+ * @brief 查询 Settings 页当前是否处于主界面前台可见态（非 Boot / BootReveal / Lock / 锁屏过渡 / 其他主页面）。
+ * @retval true 当前在主界面且分页器已吸附停稳在 Settings 页。
+ * @retval false GUI 未就绪、处于启动或锁屏界面（含已发起回锁过渡）、处于切页吸附途中，或当前停在 Music / Books 页。
+ * @note 只能由同一 GUI Task 调用，不阻塞。
+ */
+bool Service_GUI_IsSettingsVisible(void)
+{
+    const Service_GUI_ViewTypeDef *view;
+
+    if (!service_gui_ready || (service_gui_display == NULL))
+    {
+        return false;
+    }
+
+    view = service_gui_view_get();
+    if (service_gui_boot_is_active() ||
+        (view->main.screen == NULL) ||
+        ((view->lock != NULL) && (service_gui_display->scr_to_load == view->lock)) ||
+        (lv_scr_act() != view->main.screen))
+    {
+        return false;
+    }
+
+    return service_gui_main_is_settings_active();
+}
+
+/**
+ * @brief 查询当前触摸链路是否处于可用状态（透传 Platform Touch 运行状态）。
+ * @return 触摸可用返回 true；初始化失败或连续故障停用返回 false。
+ * @note 不触发 I2C 通信，不阻塞。
+ */
+bool Service_GUI_IsTouchAvailable(void)
+{
+    return Platform_Touch_IsAvailable();
+}
+
+/**
+ * @brief 查询 12 px 曲目文本是否已启用可选中文字库（而非回退内建西文 Montserrat）。
+ * @return 已启用解码后的中文字库返回 true；未初始化或回退内建字体返回 false。
+ * @note 直接比对 service_gui_font_track_text() 返回值，不改动字库子模块；只能由 GUI Task 调用。
+ */
+bool Service_GUI_IsTrackFontCjkReady(void)
+{
+    return service_gui_ready && (service_gui_font_track_text() != &lv_font_montserrat_12);
+}
+
+/**
+ * @brief 查询当前顶层活动屏幕所处的生命周期阶段（Boot / Lock / Main）。
+ * @retval SERVICE_GUI_SCREEN_BOOT GUI 未就绪或仍处于 Boot / BootReveal（含淡入 Lock 期间）。
+ * @retval SERVICE_GUI_SCREEN_LOCK 当前活动屏幕为 Lock 待机屏，或已发起向 Lock 的过渡动画。
+ * @retval SERVICE_GUI_SCREEN_MAIN 当前活动屏幕为 Main 主界面，或正处于上滑解锁至 Main 的过渡中。
+ * @note 只能由 GUI Task 调用，不阻塞；纳入 disp->scr_to_load 以消除同帧切屏状态滞后。
+ */
+Service_GUI_ScreenStateTypeDef Service_GUI_GetScreenState(void)
+{
+    const Service_GUI_ViewTypeDef *view = service_gui_view_get();
+    lv_obj_t *active;
+    lv_obj_t *to_load;
+
+    if (!service_gui_ready || (service_gui_display == NULL) || service_gui_boot_is_active())
+    {
+        return SERVICE_GUI_SCREEN_BOOT;
+    }
+
+    active = lv_scr_act();
+    to_load = service_gui_display->scr_to_load;
+    if ((view->lock != NULL) && (to_load == view->lock))
+    {
+        return SERVICE_GUI_SCREEN_LOCK;
+    }
+
+    if ((view->main.screen != NULL) &&
+        ((to_load == view->main.screen) || (active == view->main.screen)))
+    {
+        return SERVICE_GUI_SCREEN_MAIN;
+    }
+
+    if ((view->lock != NULL) && (active == view->lock))
+    {
+        return SERVICE_GUI_SCREEN_LOCK;
+    }
+
+    return SERVICE_GUI_SCREEN_BOOT;
+}
+
+/**
+ * @brief 读取有效触摸按下或持续滑动的单调活动序号。
+ * @return 自 Service_GUI_Init() 以来读到的有效按下采样次数（无符号回绕）。
+ * @note 仅在坐标合法且未发生触摸故障时递增，供应用按差值判定是否重置自动锁屏计时；只能由 GUI Task 调用。
+ */
+uint32_t Service_GUI_TouchActivityCount(void)
+{
+    return service_gui_touch_activity_count;
+}
+
+/**
+ * @brief 从主界面平滑淡出切回 Lock 待机屏（保持 Main 逻辑页状态与播放不中断）。
+ * @retval SERVICE_OK 已发起淡出回 Lock，或当前本就处于 Lock 屏 / 向 Lock 过渡中（幂等，绝不触发解锁）。
+ * @retval SERVICE_NOT_READY GUI 尚未完成初始化或 Screen 句柄未创建。
+ * @retval SERVICE_BUSY 启动视觉序列尚未结束，或存在其他在途切屏动画（如 Lock -> Main 解锁淡出），拒绝重入 lv_scr_load_anim。
+ * @note 只能由 GUI Task 调用；auto_del 为 false，复用 Lock 呼吸动画随屏幕加载/卸载启停的生命周期。
+ */
+Service_StatusTypeDef Service_GUI_LockScreen(void)
+{
+    const Service_GUI_ViewTypeDef *view = service_gui_view_get();
+    lv_obj_t *to_load;
+
+    if (!service_gui_ready || (service_gui_display == NULL) ||
+        (view->lock == NULL) || (view->main.screen == NULL))
+    {
+        return SERVICE_NOT_READY;
+    }
+
+    if (service_gui_boot_is_active())
+    {
+        return SERVICE_BUSY;
+    }
+
+    to_load = service_gui_display->scr_to_load;
+    if (to_load == view->lock)
+    {
+        /* 已处于回 Lock 的淡出过渡中，幂等返回且绝不重入 lv_scr_load_anim。 */
+        return SERVICE_OK;
+    }
+
+    if (to_load != NULL)
+    {
+        /* 存在其他切屏动画在途（如 Lock -> Main 0..900 ms 解锁延迟/淡出）：
+         * LVGL 8.3 重入 lv_scr_load_anim 会误清 scr_to_load 触发空指针崩溃，返回 BUSY 由上层重试。 */
+        return SERVICE_BUSY;
+    }
+
+    if (lv_scr_act() == view->lock)
+    {
+        return SERVICE_OK;
+    }
+
+    lv_scr_load_anim(
+        view->lock,
+        LV_SCR_LOAD_ANIM_FADE_OUT,
+        SERVICE_GUI_LOCK_FADE_MS,
+        0U,
+        false);
+    return SERVICE_OK;
 }

@@ -727,7 +727,10 @@ static void handle_command(Playback_MachineTypeDef *machine, const Playback_Comm
         machine->SwitchStartCycles = switch_start_cycles;
     }
 
-    machine->Snapshot.HandledCommandSeq = command->Seq;
+    if (command->Seq != 0U)
+    {
+        machine->Snapshot.HandledCommandSeq = command->Seq;
+    }
     publish_if_changed(machine);
 }
 
@@ -1223,7 +1226,10 @@ void playback_machine_step(Playback_MachineTypeDef *machine,
             (commands[i + 1U].Kind == PLAYBACK_COMMAND_SEEK))
         {
             /* 最新者胜：同批连续的 SEEK 只执行最后一条；被合并的不执行、不记日志，但回显序号照常推进。 */
-            machine->Snapshot.HandledCommandSeq = commands[i].Seq;
+            if (commands[i].Seq != 0U)
+            {
+                machine->Snapshot.HandledCommandSeq = commands[i].Seq;
+            }
             publish_if_changed(machine);
             continue;
         }

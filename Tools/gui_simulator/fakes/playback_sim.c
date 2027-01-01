@@ -252,7 +252,10 @@ static void playback_sim_handle(const Playback_CommandTypeDef *command)
     {
         snapshot->StopCount++;
         printf("[playback] audio fault latched, stops %u\n", (unsigned)snapshot->StopCount);
-        snapshot->HandledCommandSeq = command->Seq;
+        if (command->Seq != 0U)
+        {
+            snapshot->HandledCommandSeq = command->Seq;
+        }
         return;
     }
 
@@ -327,7 +330,10 @@ static void playback_sim_handle(const Playback_CommandTypeDef *command)
             break;
     }
 
-    snapshot->HandledCommandSeq = command->Seq;
+    if (command->Seq != 0U)
+    {
+        snapshot->HandledCommandSeq = command->Seq;
+    }
 }
 
 /**
@@ -410,7 +416,10 @@ void playback_sim_step(uint32_t now_ms)
         if ((command.Kind == PLAYBACK_COMMAND_SEEK) && (playback_sim.fifo_count > 0U) &&
             (playback_sim.fifo[playback_sim.fifo_head].Kind == PLAYBACK_COMMAND_SEEK))
         {
-            playback_sim.snapshot.HandledCommandSeq = command.Seq;
+            if (command.Seq != 0U)
+            {
+                playback_sim.snapshot.HandledCommandSeq = command.Seq;
+            }
             continue;
         }
         playback_sim_handle(&command);

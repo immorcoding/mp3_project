@@ -15,11 +15,16 @@
 #include "APP/apps/music/music_app.h"
 #include "APP/apps/music/music_background.h"
 #include "APP/apps/music/foreground/music_foreground.h"
+#include "APP/apps/settings/gui/gui_settings.h"
+#include "APP/apps/settings/settings_app.h"
+#include "APP/apps/settings/settings_background.h"
+#include "APP/apps/settings/settings_foreground.h"
 
 const AppTable_EntryTypeDef app_table[] =
 {
     /* name,    boot_init,       gui_init,        gui_step,        foreground_step,      background_step */
     {  "music", music_boot_init, gui_music_init,  gui_music_step,  music_foreground_step, music_background_step },
+    {  "settings", settings_boot_init, gui_settings_init, gui_settings_step, settings_foreground_step, settings_background_step },
 };
 
 const size_t app_table_count = sizeof(app_table) / sizeof(app_table[0]);

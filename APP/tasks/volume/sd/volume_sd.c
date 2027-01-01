@@ -350,6 +350,7 @@ bool volume_sd_start(TaskHandle_t task)
     (void)sd_benchmark_run();
 #endif
 
+    volume_event_set_capacity(VOLUME_ID_SD, card.CapacityBytes);
     volume_sd_post_boot_line(VOLUME_PATH_MOUNT, &card, "ok", before, volume_publish_ready(VOLUME_ID_SD));
     return true;
 }
@@ -485,6 +486,7 @@ static void volume_sd_settle(Volume_SdSettleTypeDef *result)
         result->MountOk = volume_sd_mount();
         if (result->MountOk)
         {
+            volume_event_set_capacity(VOLUME_ID_SD, result->Card.CapacityBytes);
             (void)volume_publish_ready(VOLUME_ID_SD);
         }
     }

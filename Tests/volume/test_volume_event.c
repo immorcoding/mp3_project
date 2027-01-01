@@ -331,6 +331,71 @@ static void test_published_edge_belongs_to_the_event_that_carries_it(void)
     volume_event_note_edge((Volume_IdTypeDef)VOLUME_ID_COUNT, 1U);  /* 越界什么都不做，不越界写。 */
 }
 
+/** @brief 叫醒那一刻读到的卷容量快照。 */
+typedef struct
+{
+    bool ok;
+    uint64_t bytes;
+} CapacityWakeRecord;
+
+/**
+ * @brief 通知钩子：记下叫醒那一刻读到的 SD 容量快照。
+ * @param[in] task 目标任务（未使用）。
+ * @param[in] index 槽号（未使用）。
+ * @param[in] value 通知值（未使用）。
+ * @param[in,out] context 指向 CapacityWakeRecord。
+ */
+static void record_capacity_at_wake(TaskHandle_t task, UBaseType_t index, uint32_t value, void *context)
+{
+    CapacityWakeRecord *record = (CapacityWakeRecord *)context;
+
+    (void)task;
+    (void)index;
+    (void)value;
+    record->ok = volume_event_capacity(VOLUME_ID_SD, &record->bytes);
+}
+
+/**
+ * @brief 卷容量无锁快照：初值为 0；就绪前写入并在叫醒时立即可见；消失时清零；两卷独立；越界与空指针拒绝。
+ */
+static void test_capacity_snapshot_updates_before_ready_and_clears_on_gone(void)
+{
+    CapacityWakeRecord record = {false, 0ULL};
+    TaskHandle_t task;
+    uint64_t bytes = 999ULL;
+
+    freertos_stub_reset();
+    task = freertos_stub_task_create();
+    assert(volume_subscribe(task, TEST_NOTIFY_INDEX, TEST_FLAG_A));
+    freertos_stub_set_notify_hook(record_capacity_at_wake, &record);
+
+    assert(volume_event_capacity(VOLUME_ID_SD, &bytes));
+    assert(bytes == 0ULL);
+
+    volume_event_set_capacity(VOLUME_ID_SD, 31914983424ULL);
+    (void)volume_publish_ready(VOLUME_ID_SD);
+    assert(record.ok);
+    assert(record.bytes == 31914983424ULL);
+    assert(volume_event_capacity(VOLUME_ID_SD, &bytes));
+    assert(bytes == 31914983424ULL);
+
+    /* Flash 卷互不影响。 */
+    assert(volume_event_capacity(VOLUME_ID_FLASH, &bytes));
+    assert(bytes == 0ULL);
+
+    /* 卷消失时自动清零容量快照。 */
+    (void)volume_publish_gone(VOLUME_ID_SD);
+    assert(volume_event_capacity(VOLUME_ID_SD, &bytes));
+    assert(bytes == 0ULL);
+
+    /* 非法参数安全拒绝，不改输出。 */
+    bytes = 777ULL;
+    assert(!volume_event_capacity((Volume_IdTypeDef)VOLUME_ID_COUNT, &bytes));
+    assert(bytes == 777ULL);
+    assert(!volume_event_capacity(VOLUME_ID_SD, NULL));
+    volume_event_set_capacity((Volume_IdTypeDef)VOLUME_ID_COUNT, 1234ULL);
+}
+
 /**
  * @brief 按命令行参数运行一个用例。
  * @param[in] argc 参数个数。
@@ -376,6 +441,10 @@ int main(int argc, char **argv)
     else if (strcmp(name, "published_edge") == 0)
     {
         test_published_edge_belongs_to_the_event_that_carries_it();
+    }
+    else if (strcmp(name, "capacity_snapshot") == 0)
+    {
+        test_capacity_snapshot_updates_before_ready_and_clears_on_gone();
     }
     else
     {

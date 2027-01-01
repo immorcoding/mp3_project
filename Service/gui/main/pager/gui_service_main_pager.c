@@ -587,3 +587,17 @@ Service_StatusTypeDef service_gui_main_pager_prepare(void)
 
     return service_gui_main_pager_bind_scroll_end_event();
 }
+
+/**
+ * @brief 查询 Main 分页器当前是否已吸附停稳在 Settings 逻辑页。
+ * @retval true 已完成吸附且逻辑活动页为 Settings 页。
+ * @retval false 分页器尚未准备、吸附动画进行中或当前位于 Music / Books 页。
+ * @note  只读查询，由 GUI Task 调用；吸附途中返回 false，避免在横滑动画期间更新子页文本触发布局重算干扰滚动。
+ */
+bool service_gui_main_pager_is_settings_active(void)
+{
+    return (service_gui_main_pager_view != NULL) &&
+           (service_gui_main_pager_view->settings_page != NULL) &&
+           !service_gui_main_pager_snap_in_progress &&
+           (service_gui_main_pager_active_page == service_gui_main_pager_view->settings_page);
+}

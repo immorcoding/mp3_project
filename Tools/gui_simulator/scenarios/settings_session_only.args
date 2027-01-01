@@ -1,0 +1,8 @@
+# Settings 机内盘不可用降级呈现：显示 Session only 胶囊，并在 Solid 与 Default 外观下均可正常内存调节
+--flash-unavailable
+--drag 6000:120,290:120,80:250
+--drag 7500:30,160:220,160:200
+--shot 8200:session_only_solid
+--tap 8400:172,110
+--tap 8700:210,164
+--shot 9200:session_only_default

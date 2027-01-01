@@ -62,6 +62,11 @@ bool volume_subscribe(TaskHandle_t task, UBaseType_t notify_index, uint32_t flag
 void volume_event_note_edge(Volume_IdTypeDef volume, uint32_t tick);
 bool volume_event_published_edge(Volume_IdTypeDef volume, uint32_t *tick);
 
+/* 卷容量只读快照（字节数，供 About 本机信息无锁读取）：发布者在 volume_publish_ready() 之前写入，
+ * volume_publish_gone() 发布卷消失后清零；读者以奇偶序号做无锁一致性读取，读不到或越界返回假且不改 *capacity_bytes。 */
+void volume_event_set_capacity(Volume_IdTypeDef volume, uint64_t capacity_bytes);
+bool volume_event_capacity(Volume_IdTypeDef volume, uint64_t *capacity_bytes);
+
 /* 发布者调用：SD 只有卷任务，Flash 只有 Flash 启动任务。不得从 ISR 调用。 */
 uint32_t volume_publish_ready(Volume_IdTypeDef volume);
 uint32_t volume_publish_gone(Volume_IdTypeDef volume);

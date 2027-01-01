@@ -18,6 +18,7 @@
 #include "Service/gui/main/background/gui_service_main_background.h"
 #include "Service/gui/main/pager/gui_service_main_pager.h"
 #include "Service/gui/main/queue/gui_service_main_queue.h"
+#include "Service/gui/main/settings/gui_service_main_settings.h"
 #include "Service/gui/main/title/gui_service_main_title.h"
 #include "Service/gui/main/transport/gui_service_main_transport.h"
 #include "Service/gui/main/vinyl/gui_service_main_vinyl.h"
@@ -74,6 +75,13 @@ Service_StatusTypeDef service_gui_main_prepare(
         return status;
     }
 
+    status = service_gui_main_settings_prepare();
+
+    if (status != SERVICE_OK)
+    {
+        return status;
+    }
+
     return service_gui_main_background_prepare(clear_wallpaper);
 }
 
@@ -87,4 +95,14 @@ Service_StatusTypeDef service_gui_main_prepare(
 Service_StatusTypeDef service_gui_main_apply_theme(void)
 {
     return service_gui_main_background_apply();
+}
+
+/**
+ * @brief 查询 Main Screen 当前逻辑活动页是否为 Settings 页。
+ * @retval true 当前活动页是 Settings 页。
+ * @retval false Main 尚未准备或当前停在 Music / Books 页。
+ */
+bool service_gui_main_is_settings_active(void)
+{
+    return service_gui_main_pager_is_settings_active();
 }

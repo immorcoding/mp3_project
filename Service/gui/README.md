@@ -4,15 +4,15 @@
 
 它不实现 ST7789 命令、SPI DMA、FT6X36 寄存器协议、FMC/SDRAM 初始化，也不创建 FreeRTOS Task；这些职责分别属于 Platform、下层 Component/Adapter 和 APP。
 
-**内容页按应用分区（ARC-23、ADR-0023，目标）：** Service/gui 的内容页（`main/` 下的 Screen 内容与 `view/` 的手写 view）按应用分区，每个应用一块，不算共用层；共用的是 `canvas/`、`font/`、`theme/`、`boot/` 与输入、休眠。现状是还没有搬动：音乐的 LVGL 部分仍在 `main/` 的按控件分的子目录（`background`、`pager`、`queue`、`title`、`transport`、`vinyl`）里，没有 `main/<app>/` 目录；加第二个应用时再按应用分区，APP 一侧的分区见 [应用接入约定](../../APP/apps/README.md)。
+**内容页按应用分区（ARC-23、ADR-0023）：** Service/gui 的内容页（`main/` 下的 Screen 内容与 `view/` 的手写 view）按应用分区，每个应用一块，不算共用层；共用的是 `canvas/`、`font/`、`theme/`、`boot/` 与输入、休眠。目前第二个应用 `Settings` 已按应用落地在 `main/settings/` 与 `view/gui_service_view_settings.c`；音乐的 LVGL 部分仍保留在 `main/` 原有按控件分子目录（`background`、`pager`、`queue`、`title`、`transport`、`vinyl`）里待后续迁移，APP 一侧的分区见 [应用接入约定](../../APP/apps/README.md)。
 
 ## 公开 Interface
 
 - `Service_GUI_Init(notify_index)`：仅由 GUI Task 调用一次。`notify_index` 是本任务 `GUI_NotifyIndexTypeDef` 给出的 LCD DMA 完成槽。初始化 LVGL，注册 v8 显示驱动与 Pointer 输入驱动，绑定 LCD DMA 最终回调；以 STARTUP 外观初始化共享颜色 style，由 `view/` 创建全部 Screen 并加载 Boot，再应用 Screen 外观、准备 Main 与 Boot。
-- `Service_GUI_ThemeApply(id)`：仅由同一 GUI Task 在 `Init()` 成功后调用，之前返回 `SERVICE_NOT_READY`；启动序列未结束（Boot 仍存在）时返回 `SERVICE_BUSY`，因为 Boot 可能正显示共享 Canvas 工作帧。首次生成毛玻璃失败时回滚到原外观。切换 Default/Solid 调色板，刷新共享颜色 style 与 BootReveal/Lock/Main 的壁纸或 Ground，再设置 Music Tab 毛玻璃或薄层；首次切到 Default 时按需生成长期模糊壁纸。
+- `Service_GUI_ThemeApply(id)`：仅由同一 GUI Task 在 `Init()` 成功后调用，之前返回 `SERVICE_NOT_READY`；整段启动视觉序列（Boot / BootReveal / 淡入 Lock，`0..5200 ms`，由 `service_gui_boot_is_active()` 判定）结束前返回 `SERVICE_BUSY`，既避免 Boot 期间改写共享 Canvas 工作帧，也防止 BootReveal 尾段提前跳变外观。首次生成毛玻璃失败时回滚到原外观。切换 Default/Solid 调色板，刷新共享颜色 style 与 BootReveal/Lock/Main 的壁纸或 Ground，再设置 Music Tab 毛玻璃或薄层；首次切到 Default 时按需生成长期模糊壁纸。
 - `uint32_t Service_GUI_Process()`：仅在同一 GUI Task 上下文周期调用。按 FreeRTOS Tick 推进 LVGL 时间，并调用 `lv_timer_handler()` 处理刷新、动画和输入。返回值是调用者本圈结束后该睡的毫秒数（GUI-28），恒为 1 至 `SERVICE_GUI_SLEEP_MAX_MS`（16，等于 `LV_DISP_DEF_REFR_PERIOD`，`gui_service.c` 用 `_Static_assert` 守住）：`lv_timer_handler()` 的返回值减去本圈实际耗时（FreeRTOS Tick），再夹上下限。不能直接按 handler 的返回值睡：`lv_tick` 只在每圈开头推进，handler 运行期间时间不动，返回值接近一整个周期，直接睡会把渲染耗时叠到帧间隔上。输入槽里有尚未取走的命令时只给下限 `SERVICE_GUI_SLEEP_MIN_MS`（1），让下一圈马上 `ConsumeInput`；没有定时器待命（`LV_NO_TIMER_READY`）、handler 已到期或本圈耗时超过返回值，分别落在上限、下限、下限。本函数自己不睡眠，由 GUI Task 在其测量段之外 `vTaskDelay`；忽略返回值（GUI 模拟器每圈固定推进 5 ms）只是不让出 CPU，LVGL 行为不变。新结果到达不提前唤醒 GUI。下限 1 ms 只睡到下一个 Tick，实际 0 至 1 ms。
 - `Service_GUI_QueueApply(titles, artists, length, window_index, current_index)`：仅由同一 GUI Task 调用。把一窗曲名与歌手填进 Queue 可见行：第 i 行曲名 Label 显示 `titles[i]`，歌手 Label 显示 `artists[i]`；`artists` 与 `titles` 平行，`NULL` 表示全部行歌手为空，单项可为 `""`（GUI-25：不替换成 `--`，不解析路径）。`length` 为 0 时全部 Hidden，`titles`/`artists` 可为 NULL。`window_index` 是本窗在播放列表上的起点，用于已有行转 head。`current_index` 是正在播放的播放列表下标；无当前曲时为 `SERVICE_GUI_QUEUE_NO_CURRENT`。不包含 APP 的任何头（`music_cells.h`、`ui_cell.h` 等）。Label 会拷贝文本。
-- `Service_GUI_ConsumeInput(input)`：仅由同一 GUI Task 调用。取走上一圈 `Process()` 记下的一次点击。无点击时 `command` 为 `SERVICE_GUI_INPUT_NONE` 且返回 `SERVICE_OK`，不用 `SERVICE_NOT_READY` 表示空闲。`MUSIC_QUEUE_SELECT` 时 `param` 为播放列表下标；进度条手势 `MUSIC_SEEK_PRESS` / `MUSIC_SEEK_DRAG` / `MUSIC_SEEK_RELEASE` 时为 0..`SERVICE_GUI_SEEK_SCALE`（1000）千分比，`MUSIC_SEEK_CANCEL`（触摸丢失）时为 0。输入是单槽，后一次覆盖未取走的一次，唯一的合并是：未取走的 `SEEK_PRESS` 遇到 `SEEK_DRAG` 时保留按下、比例取拖动的值（LVGL 同一次读触摸先发 PRESSED 再发 PRESSING）。不包含 APP 的任何头（`music_cells.h`、`ui_cell.h` 等）。
+- `Service_GUI_ConsumeInput(input)`：仅由同一 GUI Task 调用。取走上一圈 `Process()` 记下的一次点击。无点击时 `command` 为 `SERVICE_GUI_INPUT_NONE` 且返回 `SERVICE_OK`，不用 `SERVICE_NOT_READY` 表示空闲。`MUSIC_QUEUE_SELECT` 时 `param` 为播放列表下标；进度条手势 `MUSIC_SEEK_PRESS` / `MUSIC_SEEK_DRAG` / `MUSIC_SEEK_RELEASE` 时为 0..`SERVICE_GUI_SEEK_SCALE`（1000）千分比，`MUSIC_SEEK_CANCEL`（触摸丢失）时为 0；Settings 页控件投递 `SETTINGS_APPEARANCE`（`0` Solid / `1` Default）、`SETTINGS_VOLUME_DOWN` / `UP`、`SETTINGS_VOLUME_SEGMENT`（`0..9`）、`SETTINGS_AUTOLOCK`（`0..3`）与 `SETTINGS_KEY_PREV` / `NEXT`（键槽 `0..2`）。输入是单槽，后一次覆盖未取走的一次，唯一的合并是：未取走的 `SEEK_PRESS` 遇到 `SEEK_DRAG` 时保留按下、比例取拖动的值（LVGL 同一次读触摸先发 PRESSED 再发 PRESSING）。不包含 APP 的任何头（`music_cells.h`、`ui_cell.h` 等）。
 - `Service_GUI_TransportApply(playing)`：仅由同一 GUI Task 调用。把 `MusicPlayPauseIcon` 换成 `LV_SYMBOL_PAUSE` 或 `LV_SYMBOL_PLAY`。
 - `Service_GUI_ProgressApply(percent)`：仅由同一 GUI Task 调用。把 `MusicPlayingSlider` 设为 0..100 百分比（进度条内部量程为千分比，乘 10）；Slider 处于 `PRESSED` 时不覆盖当前拖动。不解码、不发跳转命令。
 - `Service_GUI_SeekEnable(enabled)`：仅由同一 GUI Task 调用。为假时进度条不响应按压：按下当圈吞掉这次按压（`lv_indev_wait_release`，进度条离开 `PRESSED`），不跟手、不 post 手势事件、父对象不滚动，外观不变（不置灰，GUI-19）；若此刻正在拖动，按 `SeekCancel` 结束。Init 后为假，由调用方按播放快照打开（GUI-10：总时长未知含停止态时不响应）。
@@ -26,6 +26,14 @@
 - `Service_GUI_TitleApply(text, artist)`：仅由同一 GUI Task 在 `Init()` 成功后调用，之前返回 `SERVICE_NOT_READY`；`text` 为 NULL 返回 `SERVICE_INVALID_PARAM`（两列都不改）。曲名与歌手在同一次调用里写入 Now Playing 的曲名 Label（view 句柄 `music.title_label`）与歌手 Label（`music.artist_label`，曲名下方），两者属于同一次应答的曲目身份、同时出现、同时清空（GUI-26）。`text` 是调用方给出的 UTF-8 曲名：曲目显示名、空串（留空）或 `--`；`artist` 为歌手，`NULL` 或 `""` 表示无歌手（留空）；占位文案 `Unknown Artist` 由调用方（GUI 音乐分区）决定，Service 不认识这些语义，只负责画。歌手 Label 为 Ink、Opa `SERVICE_GUI_MUSIC_ARTIST_OPA`（180），宽同曲名，超宽 `LV_LABEL_LONG_DOT` 截断加省略号，文本相同不重写。曲名每次文本变化后按 Label 字体量出像素宽度：宽于 `SERVICE_GUI_MUSIC_TITLE_WIDTH`（192 px）用 `LV_LABEL_LONG_SCROLL_CIRCULAR` 单行循环滚动（`SERVICE_GUI_MUSIC_TITLE_SPEED`，24 px/s），否则 `LV_LABEL_LONG_CLIP` 静止居中；不换行、不截断、不加省略号。文本相同不重写，避免重启滚动。Label 拷贝文本，调用返回后调用方可改写自己的曲名副本。Init 时曲名写入初始 `--`、歌手为空。两个 Label 同用 `font/` 给出的字体：资源包 FONT 解码成功为 Noto Sans CJK SC 12 px（GB2312 与 ASCII），否则回退 `lv_font_montserrat_12`；字集外的字符画占位框（GUI-24）。不包含 APP 的任何头（`music_cells.h`、`ui_cell.h` 等）。
 - `Service_GUI_VinylApply(playing, reset_angle)`：仅由同一 GUI Task 调用。`playing` 为真时唱盘从当前角度顺时针匀速续转（`SERVICE_GUI_MAIN_VINYL_REVOLUTION_MS`，6 s 一圈），为假时停在当前角度；`reset_angle` 为真先把角度归零，用于切歌、同曲重选与停止归零。调用方按播放快照在三态变化或需要归零时调用，Service 不读播放快照；重复调用不叠加动画。
 - `Service_GUI_QueueScrollLead()`：仅由同一 GUI Task 调用。返回 `QueueTab` 顶部已滚出的整行数，供窗口协议计算下一窗 `Index`。换窗时从当前 `scroll_y` 扣整行高度，不把列表吸回整页。
+- `Service_GUI_SettingsApply(state)`：仅由同一 GUI Task 在 `Init()` 成功后调用。把 `Service_GUI_SettingsStateTypeDef` 纯显示参数（外观、音量百分比、自动锁屏下标、三键动作下标 `key_actions[SERVICE_GUI_SETTINGS_CUSTOM_KEYS]`、页头 `Session only` 徽标）刷新到 Settings 页的 A 版分组卡片控件；不包含 APP 枚举头。
+- `Service_GUI_IsSettingsVisible()`：仅由同一 GUI Task 调用，不阻塞。仅在 GUI 就绪、启动视觉序列已结束、未处于向 Lock 过渡（`disp->scr_to_load != view->lock`）、活动屏幕为 Main 且分页器已吸附停稳在 Settings 页时返回 `true`；用于 About 低频结温采样门控与离页立即落盘检测。
+- `Service_GUI_SettingsAboutApply(about)`：仅由同一 GUI Task 在 `Init()` 成功后调用。把 `Service_GUI_SettingsAboutTypeDef` 纯显示参数（`Firmware`、`SD Card`、`Internal Flash`、`MCU Temp`、`Touch / Font` 5 行文本及 `Internal Flash` 强调色标志）刷新到 Settings 页的 About 卡片；文本未变不重写 Label。
+- `Service_GUI_IsTouchAvailable()`：不触发 I2C、不阻塞，透传 `Platform_Touch_IsAvailable()` 报告当前触摸链路是否可用。
+- `Service_GUI_IsTrackFontCjkReady()`：仅由 GUI Task 调用，查询 12 px 曲目字体是否已成功解码启用中文字库（而非回退内建 Montserrat 12）。
+- `Service_GUI_GetScreenState()`：仅由 GUI Task 调用，不阻塞，返回 `Service_GUI_ScreenStateTypeDef`（`SERVICE_GUI_SCREEN_BOOT` / `LOCK` / `MAIN`）。整个启动视觉序列（`0..5200 ms`）期间返回 `BOOT`；启动结束后纳入 `disp->scr_to_load`，发起锁屏同帧立即返回 `LOCK`、解锁过渡中返回 `MAIN`，消除同帧状态滞后。
+- `Service_GUI_TouchActivityCount()`：仅由 GUI Task 调用，返回自 `Init()` 以来有效触摸按压/滑动采样的单调活动序号（无符号回绕），供无操作自动锁屏重置倒计时。
+- `Service_GUI_LockScreen()`：仅由 GUI Task 调用，从 Main 以 `SERVICE_GUI_LOCK_FADE_MS`（300 ms）平滑淡出回 Lock（`auto_del = false`，复用 Lock 呼吸动画生命周期）。若当前已在 Lock 屏或正在向 Lock 过渡中则幂等返回 `SERVICE_OK`（绝不误解锁）；若启动序列未结束或存在其他在途切屏动画（如 `Lock -> Main` 解锁淡出，`disp->scr_to_load != NULL`），绝不重入 `lv_scr_load_anim()`，返回 `SERVICE_BUSY` 由调用方延后重试。
 
 重复调用 `Service_GUI_Init()` 返回 `SERVICE_BUSY`。当前 GUI Task 将初始化失败视为致命并调用
 `Error_Handler()`；GUI Service 尚未提供部分初始化后的回滚或重试 Interface。
@@ -89,7 +97,7 @@ Service_GUI_Process()
 
 ## 私有 Modules 与配置
 
-对外仍只有 `Service_GUI_Init()`、`Service_GUI_Process()`、`Service_GUI_QueueScrollLead()`、`Service_GUI_ConsumeInput()`、`Service_GUI_TransportApply()`、`Service_GUI_ProgressApply()`、`Service_GUI_SeekEnable()`、`Service_GUI_SeekCancel()`、`Service_GUI_TimeApply()`、`Service_GUI_StatusApply()`、`Service_GUI_SkipNoticeApply()`、`Service_GUI_StatusFlash()`、`Service_GUI_TitleApply()`、`Service_GUI_VinylApply()`、`Service_GUI_QueueApply()` 与 `Service_GUI_ThemeApply()`；
+对外全部公开函数与类型清单见上方「公开 Interface」一节（由 `gui_service.h` 声明并导出 `gui_service_config.h` 中的公共尺寸/容量宏）；
 以下是 `Service/gui` 内部的实现拆分，不得被 APP 或其他 Service 直接包含或调用。
 
 ```text
@@ -103,6 +111,7 @@ Service/gui/
 │  ├─ gui_service_view_lock.c        Lock（含上滑解锁与呼吸提示）
 │  ├─ gui_service_view_main.c        Main 外壳：状态栏、分页视口、三张内容页、圆点
 │  ├─ gui_service_view_music.c       Music 标签视图：Now Playing、Queue 容器、Library
+│  ├─ gui_service_view_settings.c    Settings 页：A 版分组直达卡片（页头 + Display & Audio / Custom Keys / About）
 │  ├─ gui_service_view_wallpaper*    默认壁纸描述符与固件 SDRAM 像素区
 │  └─ README.md
 ├─ theme/                            调色板角色与共享颜色 style、Screen 壁纸/Ground
@@ -117,6 +126,7 @@ Service/gui/
 │  ├─ transport/                     Now Playing 三键、进度条手势（按下/拖动/松手/取消）、PLAY/PAUSE 与时间 Label（兼作状态行）
 │  ├─ title/                         Now Playing 曲名与歌手 Label：同次写两列，曲名按像素宽度选静止居中或循环滚动
 │  ├─ vinyl/                         假唱盘第一帧绑到唱盘 Image，并按 playing 旋转
+│  ├─ settings/                      Settings 页点按投递与 A 版分组卡片显示状态刷新
 │  ├─ background/                    壁纸模糊、局部裁剪；Solid 薄层
 │  └─ README.md
 ├─ canvas/                           可复用的 Canvas 离屏处理
@@ -144,8 +154,10 @@ Service/gui/
 - `boot/gui_service_boot.c`：启动视觉序列 Module。Default 下调用通用 Canvas Module 生成并
   绑定 Boot 的模糊背景；`service_gui_boot_start()` 排定 Boot 保持后淡出到 BootReveal（Boot 随切换
   结束被 LVGL 删除），并启动 Arc 相位动画。BootReveal 的 `SCREEN_LOADED` 回调以
-  `lv_async_call()` 延后一轮 LVGL 调度，再发起到 Lock 的 Fade；因此不会重入尚未收尾的
-  前一次 Screen 切换。Boot 直接使用共享 Canvas 工作帧作为背景，故启动期间不得再次
+  `lv_async_call()` 延后一轮 LVGL 调度，再发起到 Lock 的 Fade；Lock 收到该次切换的
+  `SCREEN_LOADED` 并结束淡入后，`service_gui_boot_is_active()` 才转为 `false`，供
+  `Service_GUI_ThemeApply()`、`Service_GUI_GetScreenState()` 与 `Service_GUI_LockScreen()` 统一判定启动是否收尾。
+  Boot 直接使用共享 Canvas 工作帧作为背景，故启动期间不得再次
   执行 Canvas 模糊；GUI Service 先调用 Main Module 复制其长期模糊壁纸，再调用本
   Module 占用共享工作帧，MainPager 的滚动更新只读取 Main 自己的副本，不会改写 Boot。
 - `canvas/gui_service_canvas.c`：通用 Canvas Module。它独占可复用的全屏 SDRAM 模糊工作区，另持有
@@ -154,9 +166,15 @@ Service/gui/
   提供裁剪、毛玻璃区域合成和纯色圆合成；Canvas 不把图片绑到界面对象。
 - `font/gui_service_font_decoder.c`：把资源包 FONT 条目里的 `lv_font_conv` bin 解码成 LVGL `fmt_txt` 字体，只读输入 bin，把字形描述、cmap、字距和重排后的位图写进调用者给定的输出区（先 Measure 取大小，再 Build）；不使用 LVGL 堆。`font/gui_service_font.c` 在 `Service_GUI_Init()` 中（创建 Screen 前）查询 `Service_Resource_GetFont()` 并调用它，结果写进 `.sdram_gui_font`；成功记 INFO（字形数、解码耗时），不可用或失败记 WARN 并让曲名 Label 回退 Montserrat 12，其他 Label 不变。详见 [font/README.md](font/README.md)。
 - `main/gui_service_main.c`：Main Screen 的私有编排入口。它先调用 Pager Module 解析布局、
-  定位 MusicPage 至中间物理槽位并绑定循环分页，再让 Queue 打开 QueueTab 滚动，再绑定 Transport
-  三键与进度条，再绑假唱盘第一帧，最后调用 Background Module。`service_gui_main_apply_theme()`
-  供 ThemeApply 更新 Music 毛玻璃或薄层。入口本身不持有 UI 状态或离屏图像。
+  定位 MusicPage 至中间物理槽位并绑定循环分页，再依次准备 Queue（打开 QueueTab 滚动）、
+  Transport（三键与进度条）、Title（初始 `--`）、Vinyl（假唱盘第一帧）、Settings（绑定
+  A 版分组卡片全部控件点击回调并写入初始显示/About 占位），最后调用 Background Module。
+  `service_gui_main_apply_theme()` 供 ThemeApply 更新 Music 毛玻璃或薄层；`service_gui_main_is_settings_active()`
+  透传 Pager 的 Settings 页停稳可见性。入口本身不持有 UI 状态或离屏图像。
+- `main/settings/`：只持有 Settings 视图句柄引用与 `Internal Flash` 强调色状态；绑定 Appearance、
+  Volume（`-/+` 与 10 格分段柱）、Auto-Lock 四联胶囊与 Custom Keys 三行步进器的 `CLICKED` 回调并
+  经 `gui_service_input` 单槽投递，同时提供 `service_gui_main_settings_apply()` 与
+  `service_gui_main_settings_apply_about()` 刷新显示与页头 `Session only` 徽标。不包含任何 APP 头。
 - `main/pager/`：只持有三张 Main Page 的物理槽位、程序化吸附状态和逻辑圆点状态。它监听
   `MainPageContainer` 的 `LV_EVENT_SCROLL_END`，以 50% 阈值吸附至相邻槽位，并在两端轮换既有
   Page 后无动画回中实现循环。它不依赖 Canvas、Platform LCD 或壁纸资源。
@@ -175,10 +193,7 @@ Service/gui/
   重裁剪背景；Solid 下改为半透明 Wash 薄层、跳过裁剪。它不维护分页槽位、吸附或圆点状态；除
   `MusicModeTabs` 的背景源与背景 Opa 外，不覆盖 `view/` 创建对象的视觉 Style。
 
-`gui_service_config.h` 另保存状态行跳过提示与闪烁的时长（`SERVICE_GUI_MUSIC_SKIP_NOTICE_MS`、`SERVICE_GUI_MUSIC_STATUS_FLASH_MS`），供 `main/transport/` 使用；真机 tick 下的观感进板级验收。
-
-`gui_service_config.h` 保存绘制缓冲行数。改变该值会同时影响 SDRAM 占用、SPI
-刷新分块数量和 LVGL 的双缓冲等待行为，必须结合显示帧率与 D-Cache 约束验证。
+`gui_service_config.h` 集中维护本模块的固定资源与样式配置（绘制缓冲行数、切回 Lock 淡出时长 `SERVICE_GUI_LOCK_FADE_MS`、睡眠上下限、音乐状态行跳过提示与闪烁时长、Now Playing 排版参数，以及 Settings 页分段/档位/按键/About 计数与卡片/胶囊/步进器不透明度常量）；真机 tick 下的观感进板级验收。改变绘制缓冲行数会同时影响 SDRAM 占用、SPI 刷新分块数量和 LVGL 的双缓冲等待行为，必须结合显示帧率与 D-Cache 约束验证。
 
 `boot/gui_service_boot_config.h` 保存启动 Arc 的统一周期、伸缩范围、起始偏移、Boot
 背景模糊半径、Boot 保持与淡出时间，以及 BootReveal 停留/Fade 时间，允许在不改动画流程

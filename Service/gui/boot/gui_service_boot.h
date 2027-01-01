@@ -13,6 +13,8 @@
 #ifndef GUI_SERVICE_BOOT_H
 #define GUI_SERVICE_BOOT_H
 
+#include <stdbool.h>
+
 #include "Service/service.h"
 
 #include "lvgl.h"
@@ -21,5 +23,6 @@ Service_StatusTypeDef service_gui_boot_prepare_background(
     const lv_img_dsc_t *clear_wallpaper);
 
 void service_gui_boot_start(void);
+bool service_gui_boot_is_active(void);
 
 #endif /* GUI_SERVICE_BOOT_H */

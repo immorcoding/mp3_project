@@ -33,6 +33,9 @@ static bool service_gui_boot_lock_request_pending;
 /** @brief 防止启动序列已进入 Lock 后再次发起切屏。 */
 static bool service_gui_boot_lock_transition_started;
 
+/** @brief 整段启动视觉序列（Boot -> BootReveal -> Lock 完成加载）是否仍在进行中。 */
+static bool service_gui_boot_active;
+
 #if (SERVICE_GUI_BOOT_ARC_MIN_SWEEP_DEG >= SERVICE_GUI_BOOT_ARC_MAX_SWEEP_DEG)
 #error "Boot Arc minimum sweep must be smaller than maximum sweep."
 #endif
@@ -252,6 +255,55 @@ static void service_gui_boot_on_reveal_loaded(lv_event_t *event)
 }
 
 /**
+ * @brief Lock Screen 的 SCREEN_LOADED 事件回调：标记启动视觉序列彻底完成。
+ * @param[in] event LVGL Screen Loaded 事件。
+ * @note  仅在 BootReveal -> Lock 过渡已发起且启动序列仍标记活跃时清除活跃标志；
+ *        后续从 Main 回到 Lock 时幂等无副作用。
+ */
+static void service_gui_boot_on_lock_loaded(lv_event_t *event)
+{
+    if ((event == NULL) ||
+        (lv_event_get_code(event) != LV_EVENT_SCREEN_LOADED) ||
+        (lv_event_get_target(event) != service_gui_view_get()->lock))
+    {
+        return;
+    }
+
+    if (service_gui_boot_lock_transition_started && service_gui_boot_active)
+    {
+        service_gui_boot_active = false;
+    }
+}
+
+/**
+ * @brief 查询启动视觉序列（Boot -> BootReveal -> Lock 淡入完成）是否仍在进行中。
+ * @retval true 仍处于启动序列（含 Boot、BootReveal 停留及 BootReveal -> Lock 淡入途中）。
+ * @retval false 启动视觉序列已全部结束，Lock Screen 已正式加载完毕。
+ * @note  只能由 GUI Task 调用；供 ThemeApply 与 GetScreenState 统一拦截启动尾段。
+ */
+bool service_gui_boot_is_active(void)
+{
+    const Service_GUI_ViewTypeDef *view = service_gui_view_get();
+    lv_disp_t *disp = lv_disp_get_default();
+
+    if (service_gui_boot_active || (view->boot.screen != NULL))
+    {
+        return true;
+    }
+
+    if ((view->boot_reveal != NULL) &&
+        ((lv_scr_act() == view->boot_reveal) ||
+         ((disp != NULL) &&
+          ((disp->prev_scr == view->boot_reveal) ||
+           (disp->scr_to_load == view->boot_reveal)))))
+    {
+        return true;
+    }
+
+    return false;
+}
+
+/**
  * @brief 启动 Boot 视觉序列。
  * @note  仅允许由 GUI Task 在界面创建（Boot 已加载）和 Boot 背景资源绑定后调用。
  *        先排定 Boot 保持后淡出到 BootReveal（Boot 随切换结束由 LVGL 删除），再启动
@@ -266,6 +318,13 @@ void service_gui_boot_start(void)
 
     service_gui_boot_lock_request_pending = false;
     service_gui_boot_lock_transition_started = false;
+    service_gui_boot_active = (view->boot_reveal != NULL) && (view->lock != NULL);
+
+    if (view->lock != NULL)
+    {
+        lv_obj_add_event_cb(view->lock, service_gui_boot_on_lock_loaded,
+                            LV_EVENT_SCREEN_LOADED, NULL);
+    }
 
     if (view->boot_reveal != NULL)
     {

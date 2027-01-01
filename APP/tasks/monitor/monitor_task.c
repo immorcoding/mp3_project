@@ -294,18 +294,42 @@ static void monitor_log_stack_snapshot(void)
 /**
   * @brief  读取并记录当前 MCU 结温。
   * @note   温度仅随既有快照周期采集，避免低价值的高频 ADC 采样和日志投递。
-  *         连续失败时仅记录第一条错误；一次成功读取会解除该抑制，以便下次新故障
-  *         仍能被观察到。
+  *         遇瞬态并发占用（PLATFORM_BUSY）最多短退避重试 3 次，耗尽后本轮静默跳过，
+  *         不报 ERROR 也不置位故障抑制标志；仅在真实传感器错误时记录首条 ERROR，
+  *         一次成功读取后解除抑制以便下次新故障仍能被观察到。
   */
 static void monitor_log_temperature(void)
 {
+    enum { MONITOR_TEMP_BUSY_RETRY_MAX = 3U };
     static bool monitor_temperature_error_reported;
+    Platform_StatusTypeDef status = PLATFORM_BUSY;
     int32_t temperature_mC;
     uint32_t magnitude_mC;
     const char *sign;
     char message[MONITOR_LOG_MESSAGE_LENGTH];
 
-    if (Platform_Temp_Read(&temperature_mC) != PLATFORM_OK)
+    /* Foreground Task 浏览 Settings 时也会低频采结温：遇 PLATFORM_BUSY 短退避重试，避免与前台采样撞车。 */
+    for (uint32_t attempt = 0U; attempt < (uint32_t)MONITOR_TEMP_BUSY_RETRY_MAX; attempt++)
+    {
+        status = Platform_Temp_Read(&temperature_mC);
+        if (status != PLATFORM_BUSY)
+        {
+            break;
+        }
+
+        if ((attempt + 1U) < (uint32_t)MONITOR_TEMP_BUSY_RETRY_MAX)
+        {
+            vTaskDelay(pdMS_TO_TICKS(1U));
+        }
+    }
+
+    if (status == PLATFORM_BUSY)
+    {
+        /* 仅说明结温 ADC 正被同周期另一任务持有，不是硬件故障：静默跳过本轮，不锁存错误标志。 */
+        return;
+    }
+
+    if (status != PLATFORM_OK)
     {
         if (!monitor_temperature_error_reported)
         {
