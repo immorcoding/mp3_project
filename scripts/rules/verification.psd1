@@ -377,13 +377,14 @@
             )
         }
         @{
-            # 设置应用（#252、#253）：只读快照存储与默认值、GUI 分区外观/音量/异步追平/离页冲刷、机内盘双槽持久化与单步后台状态机。
+            # 设置应用（#252、#253、#254）：只读快照存储与默认值、GUI 分区外观/音量/自动锁屏/三键绑定与盲操分发、机内盘双槽持久化与单步后台状态机。
             Name = 'settings'
             PathPatterns = @(
                 '^APP/apps/settings/'
                 '^APP/ui_cell/'
                 '^APP/tasks/foreground/foreground_task_config\.h$'
                 '^APP/tasks/background/background_task(?:_config)?\.h$'
+                '^APP/tasks/playback/playback_contract\.h$'
                 '^APP/tasks/volume/volume_event\.h$'
                 '^Service/filesystem/filesystem_(?:file|types)\.h$'
                 '^Service/gui/gui_service\.h$'

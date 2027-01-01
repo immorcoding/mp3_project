@@ -326,8 +326,8 @@ Assert-HarnessEqual -Expected $true -Actual (@($playbackConfigHostImpact.HostMod
     -Message 'T_data 变化必须选中播放任务主机测试'
 
 $playbackContractImpact = Get-HarnessImpact -ChangedPath @('APP/tasks/playback/playback_contract.h')
-Assert-HarnessSequence -Expected @('music_gui', 'playback_task') -Actual $playbackContractImpact.HostModules `
-    -Message '播放任务公开合同变化必须选择播放任务与编译它的音乐 GUI（传输 reducer）主机测试'
+Assert-HarnessSequence -Expected @('music_gui', 'playback_task', 'settings') -Actual $playbackContractImpact.HostModules `
+    -Message '播放任务公开合同变化必须选择播放任务、音乐 GUI 与设置应用（自定义按键播放盲操）主机测试'
 
 $playbackServiceInterfaceImpact = Get-HarnessImpact -ChangedPath @('Service/playback/playback_service.h')
 Assert-HarnessSequence -Expected @('playback_service', 'playback_task') -Actual $playbackServiceInterfaceImpact.HostModules `
@@ -465,14 +465,17 @@ Assert-HarnessSequence -Expected @('audio_reader', 'background_task', 'board_tes
     -Message 'Harness 变化必须回退全部主机测试'
 Assert-HarnessEqual -Expected $true -Actual $harnessImpact.RequiresAllHostTests -Message 'Harness 变化应标记全部测试'
 
-# Settings 应用（#252、#253）：生产路径与测试目录选中 settings 主机测试，且编译进模拟器须跑 GUI 场景回归。
+# Settings 应用（#252、#253、#254）：生产路径与测试目录选中 settings 主机测试，且编译进模拟器须跑 GUI 场景回归。
 $settingsImpact = Get-HarnessImpact -ChangedPath @(
     'APP/apps/settings/settings_snapshot.h'
+    'APP/apps/settings/settings_keys.h'
+    'APP/apps/settings/settings_keys.c'
     'APP/apps/settings/settings_store.c'
     'APP/apps/settings/settings_persistence.c'
     'APP/apps/settings/gui/gui_settings.c'
     'Tests/settings/test_settings_app.c'
-    'Tests/settings/test_settings_persistence.c')
+    'Tests/settings/test_settings_persistence.c'
+    'Tests/settings/test_settings_keys_autolock.c')
 Assert-HarnessSequence -Expected @('settings') -Actual $settingsImpact.HostModules `
     -Message 'Settings 应用生产路径与测试目录变化只选择 settings 主机测试'
 Assert-HarnessEqual -Expected $true -Actual $settingsImpact.RequiresGuiScenarios `

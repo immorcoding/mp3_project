@@ -10,6 +10,7 @@ add_executable(set_app_tests
     ../../APP/apps/settings/settings_app.c
     ../../APP/apps/settings/settings_background.c
     ../../APP/apps/settings/settings_foreground.c
+    ../../APP/apps/settings/settings_keys.c
     ../../APP/apps/settings/settings_persistence.c
     ../../APP/apps/settings/settings_store.c
     ../../APP/apps/settings/gui/gui_settings.c
@@ -31,6 +32,7 @@ add_executable(set_pers_tests
     test_settings_persistence.c
     ../../APP/apps/settings/settings_app.c
     ../../APP/apps/settings/settings_background.c
+    ../../APP/apps/settings/settings_keys.c
     ../../APP/apps/settings/settings_persistence.c
     ../../APP/apps/settings/settings_store.c
     ../../APP/apps/settings/gui/gui_settings.c
@@ -46,3 +48,25 @@ target_compile_features(set_pers_tests PRIVATE c_std_11)
 target_compile_options(set_pers_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 
 add_test(NAME settings_persistence COMMAND set_pers_tests)
+
+# 自动锁屏与三键绑定/盲操分发测试目标取短名（set_keys_tests），防 Windows MAX_PATH 溢出。
+add_executable(set_keys_tests
+    test_settings_keys_autolock.c
+    ../../APP/apps/settings/settings_app.c
+    ../../APP/apps/settings/settings_background.c
+    ../../APP/apps/settings/settings_keys.c
+    ../../APP/apps/settings/settings_persistence.c
+    ../../APP/apps/settings/settings_store.c
+    ../../APP/apps/settings/gui/gui_settings.c
+    ../../APP/ui_cell/ui_cell.c
+    ../../APP/ui_cell/ui_cell_stats.c
+    ../stubs/freertos/freertos_stub.c
+    ../stubs/lock_env/lock_env_cycle_counter.c
+    ../stubs/lock_env/lock_env_log.c
+)
+
+target_include_directories(set_keys_tests BEFORE PRIVATE ../stubs/freertos ../stubs/lock_env ../..)
+target_compile_features(set_keys_tests PRIVATE c_std_11)
+target_compile_options(set_keys_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+
+add_test(NAME settings_keys_autolock COMMAND set_keys_tests)

@@ -65,6 +65,9 @@ static uint32_t service_gui_notify_index;
 /** @brief Service_GUI_Init() 已完整成功；之前不接受运行时外观切换。 */
 static bool service_gui_ready;
 
+/** @brief 有效屏幕触摸（按下或持续滑动）单调活动计数，供无操作自动锁屏重置计时。 */
+static uint32_t service_gui_touch_activity_count;
+
 /**
   * @brief  向 LVGL 提供当前触摸状态。
   * @param  indev_drv 当前 LVGL Pointer 输入驱动。
@@ -108,6 +111,7 @@ static void service_gui_touch_read_callback(
     data->point.x = (lv_coord_t)raw_point.X;
     data->point.y = (lv_coord_t)raw_point.Y;
     data->state = LV_INDEV_STATE_PRESSED;
+    service_gui_touch_activity_count++;
 }
 
 /** @brief 触摸故障日志的 tag（静态存储期，DIAG-1）。 */
@@ -287,6 +291,7 @@ Service_StatusTypeDef Service_GUI_Init(uint32_t notify_index)
     }
 
     service_gui_notify_index = notify_index;
+    service_gui_touch_activity_count = 0U;
 
     lv_init();
 
@@ -683,4 +688,88 @@ bool Service_GUI_IsSettingsVisible(void)
     }
 
     return service_gui_main_is_settings_active();
+}
+
+/**
+ * @brief 查询当前顶层活动屏幕所处的生命周期阶段（Boot / Lock / Main）。
+ * @retval SERVICE_GUI_SCREEN_BOOT GUI 未就绪或仍处于 Boot / BootReveal（含淡入 Lock 期间）。
+ * @retval SERVICE_GUI_SCREEN_LOCK 当前活动屏幕为 Lock 待机屏。
+ * @retval SERVICE_GUI_SCREEN_MAIN 当前活动屏幕为 Main 主界面。
+ * @note 只能由 GUI Task 调用，不阻塞。
+ */
+Service_GUI_ScreenStateTypeDef Service_GUI_GetScreenState(void)
+{
+    const Service_GUI_ViewTypeDef *view = service_gui_view_get();
+    lv_obj_t *active;
+
+    if (!service_gui_ready || (service_gui_display == NULL))
+    {
+        return SERVICE_GUI_SCREEN_BOOT;
+    }
+
+    active = lv_scr_act();
+    if ((view->boot.screen != NULL) ||
+        (active == view->boot_reveal) ||
+        ((view->boot_reveal != NULL) && (service_gui_display->prev_scr == view->boot_reveal)))
+    {
+        return SERVICE_GUI_SCREEN_BOOT;
+    }
+
+    if ((view->main.screen != NULL) && (active == view->main.screen))
+    {
+        return SERVICE_GUI_SCREEN_MAIN;
+    }
+
+    if ((view->lock != NULL) && (active == view->lock))
+    {
+        return SERVICE_GUI_SCREEN_LOCK;
+    }
+
+    return SERVICE_GUI_SCREEN_BOOT;
+}
+
+/**
+ * @brief 读取有效触摸按下或持续滑动的单调活动序号。
+ * @return 自 Service_GUI_Init() 以来读到的有效按下采样次数（无符号回绕）。
+ * @note 仅在坐标合法且未发生触摸故障时递增，供应用按差值判定是否重置自动锁屏计时；只能由 GUI Task 调用。
+ */
+uint32_t Service_GUI_TouchActivityCount(void)
+{
+    return service_gui_touch_activity_count;
+}
+
+/**
+ * @brief 从主界面平滑淡出切回 Lock 待机屏（保持 Main 逻辑页状态与播放不中断）。
+ * @retval SERVICE_OK 已发起淡出回 Lock，或当前本就处于 Lock 屏（幂等，绝不触发解锁）。
+ * @retval SERVICE_NOT_READY GUI 尚未完成初始化或 Screen 句柄未创建。
+ * @retval SERVICE_BUSY 启动视觉序列（Boot / BootReveal）尚未结束，拒绝打断。
+ * @note 只能由 GUI Task 调用；auto_del 为 false，复用 Lock 呼吸动画随屏幕加载/卸载启停的生命周期。
+ */
+Service_StatusTypeDef Service_GUI_LockScreen(void)
+{
+    const Service_GUI_ViewTypeDef *view = service_gui_view_get();
+    const Service_GUI_ScreenStateTypeDef state = Service_GUI_GetScreenState();
+
+    if (!service_gui_ready || (view->lock == NULL) || (view->main.screen == NULL))
+    {
+        return SERVICE_NOT_READY;
+    }
+
+    if (state == SERVICE_GUI_SCREEN_BOOT)
+    {
+        return SERVICE_BUSY;
+    }
+
+    if (state == SERVICE_GUI_SCREEN_LOCK)
+    {
+        return SERVICE_OK;
+    }
+
+    lv_scr_load_anim(
+        view->lock,
+        LV_SCR_LOAD_ANIM_FADE_OUT,
+        SERVICE_GUI_LOCK_FADE_MS,
+        0U,
+        false);
+    return SERVICE_OK;
 }

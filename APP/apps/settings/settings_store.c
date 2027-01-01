@@ -218,3 +218,51 @@ uint8_t settings_appearance_to_gui_theme(Settings_AppearanceTypeDef appearance)
             return SERVICE_GUI_THEME_SOLID;
     }
 }
+
+/**
+ * @brief 将自动锁屏档位枚举换算为无操作超时毫秒数。
+ * @param[in] autolock 自动锁屏档位枚举。
+ * @return 超时毫秒数；`SETTINGS_AUTOLOCK_OFF` 或非法值返回 0（关闭自动锁屏）。
+ */
+uint32_t settings_autolock_timeout_ms(Settings_AutoLockTypeDef autolock)
+{
+    switch (autolock)
+    {
+        case SETTINGS_AUTOLOCK_1_MIN:
+            return SETTINGS_AUTOLOCK_1_MIN_MS;
+
+        case SETTINGS_AUTOLOCK_3_MIN:
+            return SETTINGS_AUTOLOCK_3_MIN_MS;
+
+        case SETTINGS_AUTOLOCK_5_MIN:
+            return SETTINGS_AUTOLOCK_5_MIN_MS;
+
+        case SETTINGS_AUTOLOCK_OFF:
+        default:
+            return 0U;
+    }
+}
+
+/**
+ * @brief 在 7 种自定义按键动作枚举之间向前或向后循环切换一步。
+ * @param[in] current 当前按键动作枚举；非法值按 SETTINGS_KEY_ACTION_LOCK_SCREEN 归一化。
+ * @param[in] forward true 向后循环（+1 环绕），false 向前循环（-1 环绕）。
+ * @return 切换后的合法动作枚举。
+ */
+Settings_KeyActionTypeDef settings_key_action_step(
+    Settings_KeyActionTypeDef current,
+    bool forward)
+{
+    uint32_t idx = ((uint32_t)current < SETTINGS_KEY_ACTION_COUNT) ? (uint32_t)current : 0U;
+
+    if (forward)
+    {
+        idx = (idx + 1U) % SETTINGS_KEY_ACTION_COUNT;
+    }
+    else
+    {
+        idx = (idx == 0U) ? (SETTINGS_KEY_ACTION_COUNT - 1U) : (idx - 1U);
+    }
+
+    return (Settings_KeyActionTypeDef)idx;
+}

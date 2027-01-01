@@ -538,6 +538,32 @@ static void test_burst_of_next_steps_cursor_once_per_command(void)
 }
 
 /**
+ * @brief 序号为 0 的外部控制命令（如自定义物理按键盲操）照常执行切歌与暂停，且不回退 HandledCommandSeq。
+ */
+static void test_unnumbered_command_executes_without_regressing_handled_seq(void)
+{
+    world_reset();
+    world_start_playing(GENERATION, TRACKS);
+
+    Playback_CommandTypeDef numbered = { PLAYBACK_COMMAND_NEXT, 7U, 0U, 0U, 0U };
+    world_step_commands(&numbered, 1U);
+    world_open_ok(GENERATION, TRACKS);
+    assert(world_snapshot().Index == 1U);
+    assert(world_snapshot().HandledCommandSeq == 7U);
+
+    Playback_CommandTypeDef blind_cmds[3] = {
+        { PLAYBACK_COMMAND_NEXT, 0U, 0U, 0U, 0U },
+        { PLAYBACK_COMMAND_PREV, 0U, 0U, 0U, 0U },
+        { PLAYBACK_COMMAND_TOGGLE, 0U, 0U, 0U, 0U }
+    };
+    world_step_commands(blind_cmds, 3U);
+
+    assert(world_snapshot().Index == 1U);
+    assert(world_snapshot().State == PLAYBACK_STATE_PAUSED);
+    assert(world_snapshot().HandledCommandSeq == 7U);
+}
+
+/**
  * @brief 运行全部命令表测试。
  * @return 成功时返回 0。
  */
@@ -565,6 +591,7 @@ int main(void)
     test_select_when_stopped_opens_and_plays();
     test_handled_command_seq_echoes_last_command_including_ignored();
     test_burst_of_next_steps_cursor_once_per_command();
+    test_unnumbered_command_executes_without_regressing_handled_seq();
 
     puts("playback_task_commands: all tests passed");
     return 0;

@@ -11,7 +11,7 @@
   *          fakes/music_sim.c 代替（注册表里的 foreground_step 与 boot_init），播放合同由 fakes/playback_sim.c 代替，
   *          两者每圈先于各应用的 gui_step 推进一次：前台替身 -> 假播放 -> GUI step。
   *
-  *          键盘：T 切换 Default/Solid 主题；C 拔卡/重新挂载（代次 +1，拔卡时假
+  *          键盘：T 切换 Default/Solid 主题；1/2/3 触发自定义物理按键 Key 1..3；C 拔卡/重新挂载（代次 +1，拔卡时假
   *          后端按拔卡停止，当圈发代次 0 的空窗）；G 模拟重扫（代次 +1，不重发窗口，
   *          已显示窗口保留到下一次要窗）；E 重扫得到空库/恢复；S 挂起/恢复假后端的命令处理；B 让假后端之后一次开启为坏
   *          文件；R 让假后端以下一个非 NONE 停止原因停止；A 打印 LVGL 运行中动画数
@@ -32,9 +32,9 @@
 
 #include "APP/apps/app_table.h"
 #include "APP/apps/settings/gui/gui_settings.h"
+#include "APP/apps/settings/settings_keys.h"
 #include "APP/apps/settings/settings_snapshot.h"
 #include "Service/gui/gui_service.h"
-#include "Service/gui/view/gui_service_view.h"
 #include "fakes/playback_sim.h"
 #include "fakes/resource_sim.h"
 #include "fakes/music_sim.h"
@@ -95,8 +95,16 @@ static void sim_handle_key(char key)
     }
     if ((key == 'l') || (key == 'L'))
     {
-        /* 回到 Lock：产品暂无重新锁屏入口，模拟器用它验证 Lock 动画随屏幕重启。 */
-        lv_scr_load_anim(service_gui_view_get()->lock, LV_SCR_LOAD_ANIM_FADE_OUT, 300U, 0U, false);
+        /* 经 GUI Service 锁屏入口淡出回 Lock（复用锁屏呼吸动画随屏幕启停的生命周期）。 */
+        (void)Service_GUI_LockScreen();
+        return;
+    }
+    if ((key >= '1') && (key <= '3'))
+    {
+        const Settings_KeyIdTypeDef key_id = (Settings_KeyIdTypeDef)(key - '1');
+        const Service_StatusTypeDef status = Settings_KeyPress(key_id);
+
+        printf("[sim] custom key %u (status %d)\n", (unsigned)key_id + 1U, (int)status);
         return;
     }
     if ((key == 't') || (key == 'T'))
@@ -241,7 +249,7 @@ int main(int argc, char *argv[])
             app_table[i].gui_init();
         }
     }
-    printf("[sim] running. T: toggle theme, C: card remove/mount, G: rescan, "
+    printf("[sim] running. T: toggle theme, 1/2/3: custom keys, C: card remove/mount, G: rescan, "
            "S: suspend/resume playback, B: next open bad, R: stop with next reason, "
            "A: anim count, L: back to Lock, Esc: quit\n");
     start_ms = sim_clock_now();

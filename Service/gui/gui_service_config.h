@@ -10,6 +10,7 @@
 
 /* gui_service.c */
 #define SERVICE_GUI_DRAW_BUFFER_LINES      (320U)   /* 单个 LVGL 绘制缓冲包含的屏幕行数。当前为完整 320 行，两块 RGB565 缓冲均位于 SDRAM。 */
+#define SERVICE_GUI_LOCK_FADE_MS           (300U)   /* 从 Main 平滑淡出切回 Lock Screen 的动画时长，单位为毫秒。 */
 
 /* gui_service.c、gui_service_sleep.c */
 #define SERVICE_GUI_SLEEP_MIN_MS           (1U)     /* GUI Task 每圈结束后至少睡的毫秒数；只睡到下一个 tick（实际 0 到 1 ms），保证每圈至少让出一次（GUI-28）。 */

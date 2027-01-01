@@ -19,6 +19,7 @@
 #include "APP/tasks/background/background_task.h"
 #include "APP/tasks/background/background_task_config.h"
 #include "APP/tasks/foreground/foreground_task_config.h"
+#include "APP/tasks/playback/playback_contract.h"
 #include "APP/tasks/volume/volume_event.h"
 #include "Service/filesystem/filesystem_file.h"
 #include "Service/gui/gui_service.h"
@@ -216,6 +217,44 @@ Service_StatusTypeDef Service_GUI_SettingsApply(const Service_GUI_SettingsStateT
 bool Service_GUI_IsSettingsVisible(void)
 {
     return true;
+}
+
+/**
+ * @brief Service_GUI_GetScreenState 最小替身：本套件默认处于 Main 主界面。
+ * @return SERVICE_GUI_SCREEN_MAIN。
+ */
+Service_GUI_ScreenStateTypeDef Service_GUI_GetScreenState(void)
+{
+    return SERVICE_GUI_SCREEN_MAIN;
+}
+
+/**
+ * @brief Service_GUI_TouchActivityCount 最小替身。
+ * @return 0。
+ */
+uint32_t Service_GUI_TouchActivityCount(void)
+{
+    return 0U;
+}
+
+/**
+ * @brief Service_GUI_LockScreen 最小替身。
+ * @return SERVICE_OK。
+ */
+Service_StatusTypeDef Service_GUI_LockScreen(void)
+{
+    return SERVICE_OK;
+}
+
+/**
+ * @brief playback_command_send 最小替身：本套件不测按键盲操播放分发。
+ * @param[in] command 播放命令。
+ * @return PLAYBACK_OK。
+ */
+Playback_StatusTypeDef playback_command_send(const Playback_CommandTypeDef *command)
+{
+    (void)command;
+    return PLAYBACK_OK;
 }
 
 /**
