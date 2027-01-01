@@ -684,6 +684,23 @@ foreach ($entryName in @('verify_changed.ps1', 'verify_full.ps1')) {
     Assert-HarnessEqual -Expected $true -Actual ($entryText -match '(?m)^\[void\]\(Set-HarnessLowPriority\)') -Message "$entryName 入口应调用 Set-HarnessLowPriority"
 }
 
+# test-host.ps1 与 verify.ps1 的 -Module ValidateSet 及默认列表须与 verification.psd1 的 AllHostModules 保持同步，防 CHANGED 传新模块名时被参数校验拦截。
+$expectedModules = @((Get-HarnessRules).AllHostModules | Sort-Object)
+foreach ($scriptName in @('test-host.ps1', 'verify.ps1')) {
+    $cmdInfo = Get-Command -Name (Join-Path -Path $PSScriptRoot -ChildPath $scriptName)
+    $validateSet = @($cmdInfo.Parameters['Module'].Attributes |
+        Where-Object { $_ -is [System.Management.Automation.ValidateSetAttribute] } |
+        ForEach-Object { $_.ValidValues } | Sort-Object)
+    Assert-HarnessSequence -Expected $expectedModules -Actual $validateSet `
+        -Message "$scriptName 的 -Module ValidateSet 必须包含 AllHostModules 的全部模块"
+}
+$testHostText = [System.IO.File]::ReadAllText((Join-Path -Path $PSScriptRoot -ChildPath 'test-host.ps1'), [System.Text.Encoding]::UTF8)
+$defaultModuleMatch = [regex]::Match($testHostText, '\$Module\s*=\s*@\(([^)]+)\)')
+Assert-HarnessEqual -Expected $true -Actual $defaultModuleMatch.Success -Message 'test-host.ps1 应声明默认 $Module 列表'
+$defaultModules = @([regex]::Matches($defaultModuleMatch.Groups[1].Value, "'([^']+)'") | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
+Assert-HarnessSequence -Expected $expectedModules -Actual $defaultModules `
+    -Message 'test-host.ps1 默认 $Module 列表必须包含 AllHostModules 的全部模块'
+
 Restore-InheritedGitEnvironment -Saved $inheritedGitEnvironment
 
 Write-Output 'harness_helpers 路由测试通过。'
