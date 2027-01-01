@@ -42,7 +42,10 @@ typedef enum
     SERVICE_GUI_INPUT_SETTINGS_APPEARANCE,       /**< Settings 外观选项点按；param 为 0(Solid) / 1(Default)。 */
     SERVICE_GUI_INPUT_SETTINGS_VOLUME_DOWN,      /**< Settings 音量减步进点按；param 为 0。 */
     SERVICE_GUI_INPUT_SETTINGS_VOLUME_UP,        /**< Settings 音量加步进点按；param 为 0。 */
-    SERVICE_GUI_INPUT_SETTINGS_VOLUME_SEGMENT    /**< Settings 音量分段柱点按；param 为 0..9（对应 10%..100%）。 */
+    SERVICE_GUI_INPUT_SETTINGS_VOLUME_SEGMENT,   /**< Settings 音量分段柱点按；param 为 0..9（对应 10%..100%）。 */
+    SERVICE_GUI_INPUT_SETTINGS_AUTOLOCK,         /**< Settings 自动锁屏四联胶囊点按；param 为 0..3（Off/1m/3m/5m）。 */
+    SERVICE_GUI_INPUT_SETTINGS_KEY_PREV,         /**< Settings 自定义按键左箭头点按；param 为键槽下标 0..2（Key 1..3）。 */
+    SERVICE_GUI_INPUT_SETTINGS_KEY_NEXT          /**< Settings 自定义按键右箭头或动作名点按；param 为键槽下标 0..2（Key 1..3）。 */
 } Service_GUI_InputCommandTypeDef;
 
 typedef struct
@@ -104,5 +107,17 @@ Service_StatusTypeDef Service_GUI_SettingsAboutApply(
     const Service_GUI_SettingsAboutTypeDef *about);
 bool Service_GUI_IsTouchAvailable(void);
 bool Service_GUI_IsTrackFontCjkReady(void);
+
+/** @brief GUI Service 当前顶层活动屏幕阶段。 */
+typedef enum
+{
+    SERVICE_GUI_SCREEN_BOOT = 0U, /**< 未就绪或仍处于 Boot / BootReveal 启动视觉序列。 */
+    SERVICE_GUI_SCREEN_LOCK,      /**< 当前处于 Lock 待机锁屏页。 */
+    SERVICE_GUI_SCREEN_MAIN       /**< 当前处于 Main 主界面。 */
+} Service_GUI_ScreenStateTypeDef;
+
+Service_GUI_ScreenStateTypeDef Service_GUI_GetScreenState(void);
+uint32_t Service_GUI_TouchActivityCount(void);
+Service_StatusTypeDef Service_GUI_LockScreen(void);
 
 #endif /* GUI_SERVICE_H */

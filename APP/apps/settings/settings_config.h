@@ -17,6 +17,12 @@
 #define SETTINGS_VOLUME_SEGMENT_PERCENT (10U)           /* 单个音量分段代表的百分比步幅。 */
 #define SETTINGS_LOG_SETTLE_MS          (500U)          /* 连续调音量时的停稳日志合并窗口，单位毫秒（避免连按刷爆消息池）。 */
 #define SETTINGS_LOG_LINE_BYTES         (128U)          /* 单条 SETTINGS 日志文本缓冲容量（含结尾 NUL），与 Service Log 对齐。 */
+#define SETTINGS_AUTOLOCK_1_MIN_MS      (60000U)        /* 自动锁屏 1 分钟档位超时，单位毫秒。 */
+#define SETTINGS_AUTOLOCK_3_MIN_MS      (180000U)       /* 自动锁屏 3 分钟档位超时，单位毫秒。 */
+#define SETTINGS_AUTOLOCK_5_MIN_MS      (300000U)       /* 自动锁屏 5 分钟档位超时，单位毫秒。 */
+
+/* settings_keys.c */
+#define SETTINGS_KEY_QUEUE_CAPACITY     (8U)            /* 自定义按键无锁事件队列深度（须为 2 的幂）。 */
 
 /* settings_foreground.c */
 #define SETTINGS_TEMP_SAMPLE_PERIOD_MS  (2000U)         /* Settings 页前台可见时的低频 MCU 结温采样周期，单位毫秒。 */

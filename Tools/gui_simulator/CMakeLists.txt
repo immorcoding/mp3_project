@@ -89,6 +89,7 @@ list(APPEND APP_GUI_MUSIC_SOURCES
     "${REPO_ROOT}/APP/apps/settings/settings_app.c"
     "${REPO_ROOT}/APP/apps/settings/settings_background.c"
     "${REPO_ROOT}/APP/apps/settings/settings_foreground.c"
+    "${REPO_ROOT}/APP/apps/settings/settings_keys.c"
     "${REPO_ROOT}/APP/apps/settings/settings_persistence.c"
     "${REPO_ROOT}/APP/apps/settings/settings_store.c"
     "${REPO_ROOT}/APP/apps/settings/gui/gui_settings.c"

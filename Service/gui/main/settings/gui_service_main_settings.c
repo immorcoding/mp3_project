@@ -104,7 +104,7 @@ static uint32_t service_gui_main_settings_volume_lit_count(uint8_t volume_percen
 }
 
 /**
- * @brief Settings 页按钮点按回调：把 Appearance 与 Volume 点按投递到输入单槽。
+ * @brief Settings 页按钮点按回调：把 Appearance、Volume、Auto-Lock 与 Custom Keys 点按投递到输入单槽。
  * @param[in] e LVGL 点按事件。
  */
 static void service_gui_main_settings_on_clicked(lv_event_t *e)
@@ -148,6 +148,31 @@ static void service_gui_main_settings_on_clicked(lv_event_t *e)
         if (target == service_gui_main_settings_view->volume_seg_btns[i])
         {
             service_gui_input_post(SERVICE_GUI_INPUT_SETTINGS_VOLUME_SEGMENT, (uint16_t)i);
+            return;
+        }
+    }
+
+    for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_AUTOLOCK_OPTIONS; i++)
+    {
+        if (target == service_gui_main_settings_view->autolock_btns[i])
+        {
+            service_gui_input_post(SERVICE_GUI_INPUT_SETTINGS_AUTOLOCK, (uint16_t)i);
+            return;
+        }
+    }
+
+    for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_CUSTOM_KEYS; i++)
+    {
+        if (target == service_gui_main_settings_view->key_prev_btns[i])
+        {
+            service_gui_input_post(SERVICE_GUI_INPUT_SETTINGS_KEY_PREV, (uint16_t)i);
+            return;
+        }
+
+        if ((target == service_gui_main_settings_view->key_next_btns[i]) ||
+            (target == service_gui_main_settings_view->key_action_btns[i]))
+        {
+            service_gui_input_post(SERVICE_GUI_INPUT_SETTINGS_KEY_NEXT, (uint16_t)i);
             return;
         }
     }
@@ -196,7 +221,10 @@ static bool service_gui_main_settings_handles_ready(const Service_GUI_ViewSettin
 
     for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_CUSTOM_KEYS; i++)
     {
-        if (settings->key_action_labels[i] == NULL)
+        if ((settings->key_prev_btns[i] == NULL) ||
+            (settings->key_action_btns[i] == NULL) ||
+            (settings->key_action_labels[i] == NULL) ||
+            (settings->key_next_btns[i] == NULL))
         {
             return false;
         }
@@ -245,6 +273,16 @@ Service_StatusTypeDef service_gui_main_settings_prepare(void)
     for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_VOLUME_SEGMENTS; i++)
     {
         lv_obj_add_event_cb(settings->volume_seg_btns[i], service_gui_main_settings_on_clicked, LV_EVENT_CLICKED, NULL);
+    }
+    for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_AUTOLOCK_OPTIONS; i++)
+    {
+        lv_obj_add_event_cb(settings->autolock_btns[i], service_gui_main_settings_on_clicked, LV_EVENT_CLICKED, NULL);
+    }
+    for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_CUSTOM_KEYS; i++)
+    {
+        lv_obj_add_event_cb(settings->key_prev_btns[i], service_gui_main_settings_on_clicked, LV_EVENT_CLICKED, NULL);
+        lv_obj_add_event_cb(settings->key_action_btns[i], service_gui_main_settings_on_clicked, LV_EVENT_CLICKED, NULL);
+        lv_obj_add_event_cb(settings->key_next_btns[i], service_gui_main_settings_on_clicked, LV_EVENT_CLICKED, NULL);
     }
 
     for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_ABOUT_ROWS; i++)

@@ -20,5 +20,9 @@ void settings_store_publish(const Settings_SnapshotTypeDef *snapshot);
 uint8_t settings_volume_step_delta(uint8_t current, int8_t delta);
 uint8_t settings_volume_from_segment(uint8_t segment_index);
 uint8_t settings_appearance_to_gui_theme(Settings_AppearanceTypeDef appearance);
+uint32_t settings_autolock_timeout_ms(Settings_AutoLockTypeDef autolock);
+Settings_KeyActionTypeDef settings_key_action_step(
+    Settings_KeyActionTypeDef current,
+    bool forward);
 
 #endif /* SETTINGS_STORE_H */

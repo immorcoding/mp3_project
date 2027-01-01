@@ -1,0 +1,10 @@
+before_autolock 4f12283e
+still_main_after_touch_reset 4f12283e
+autolocked_lock_screen 42dbfde5
+anims.autolocked_anim 1
+lock_after_key1_still_locked cc2c08d6
+anims.still_locked_anim 1
+unlocked_back_on_settings 4d631edb
+music_playing_blind 5c616d49
+locked_via_key1 a6334a2a
+music_still_playing_after_lock 7ae1647e

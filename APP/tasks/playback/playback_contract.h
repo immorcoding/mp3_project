@@ -3,7 +3,7 @@
   * @file    playback_contract.h
   * @brief   播放任务公开合同：GUI 音乐分区与模拟器脚本化后端共用的命令与快照 Interface。
   * @note    来源：#71 K1–K5、#53。只含类型与两个函数声明，不暴露 FreeRTOS 句柄。
-  *          GUI 侧只有音乐应用的 GUI 分区（APP/apps/music/gui）包含本头，Service/gui 不得包含。
+  *          GUI 侧由音乐应用 GUI 分区（APP/apps/music/gui）及设置应用自定义按键分发（APP/apps/settings/gui）包含本头，Service/gui 不得包含。
   *          任务入口与通知槽在 playback_task.h，不在本头里。
   ******************************************************************************
   */
@@ -32,7 +32,7 @@ typedef enum
 typedef struct
 {
     Playback_CommandKindTypeDef Kind;
-    uint32_t Seq;          /* GUI 分配的递增命令序号，只给发送成功的命令编号。 */
+    uint32_t Seq;          /* GUI 分配的递增命令序号，只给发送成功的命令编号；0 表示不带序号的外部盲操命令（如自定义物理按键），处理后保持 HandledCommandSeq 不变。 */
     uint32_t Generation;   /* SELECT 与 SEEK：曲目身份的曲库代次（SELECT 为 GUI 所见列表窗口，SEEK 为 GUI 按下时显示的曲目）。 */
     uint16_t Index;        /* SELECT 与 SEEK：曲目身份的播放列表位置。 */
     uint32_t TargetMs;     /* 仅 SEEK：目标毫秒（松手比例 × 按下时显示的总时长）。 */
