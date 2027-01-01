@@ -12,6 +12,7 @@
 #include <stdint.h>
 
 #include "Service/service.h"
+#include "Service/gui/gui_service_config.h"
 #include "Platform/platform.h"
 #include "Platform/lcd/platform_lcd.h"
 
@@ -79,18 +80,16 @@ Service_StatusTypeDef Service_GUI_QueueApply(
 /** @brief Settings 页外观与控件的纯显示参数（Service 层不依赖 APP 枚举）。 */
 typedef struct
 {
-    bool appearance_default;   /**< false 表示 Solid，true 表示 Default。 */
-    uint8_t volume_percent;    /**< 0..100 的系统音量百分比。 */
-    uint8_t autolock_index;    /**< 0..3 对应 Off / 1m / 3m / 5m。 */
-    uint8_t key_actions[3];    /**< 3 个自定义按键动作下标 0..6。 */
-    bool session_only;         /**< true 显示页头 Session only 胶囊，false 隐藏。 */
+    bool appearance_default;                                   /**< false 表示 Solid，true 表示 Default。 */
+    uint8_t volume_percent;                                    /**< 0..100 的系统音量百分比。 */
+    uint8_t autolock_index;                                    /**< 0..3 对应 Off / 1m / 3m / 5m。 */
+    uint8_t key_actions[SERVICE_GUI_SETTINGS_CUSTOM_KEYS];     /**< 3 个自定义按键动作下标 0..6。 */
+    bool session_only;                                         /**< true 显示页头 Session only 胶囊，false 隐藏。 */
 } Service_GUI_SettingsStateTypeDef;
 
 Service_StatusTypeDef Service_GUI_SettingsApply(
     const Service_GUI_SettingsStateTypeDef *state);
 bool Service_GUI_IsSettingsVisible(void);
-
-#define SERVICE_GUI_SETTINGS_ABOUT_TEXT_BYTES  (40U)  /* About 每行只读右值最大文本字节数（含结尾 NUL）。 */
 
 /** @brief Settings 页 About 卡片 5 行只读状态的纯显示参数。 */
 typedef struct

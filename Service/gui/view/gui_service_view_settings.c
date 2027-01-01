@@ -17,15 +17,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "Service/gui/gui_service_config.h"
 #include "Service/gui/theme/gui_service_theme_style.h"
-
-#define SERVICE_GUI_VIEW_SETTINGS_CARD_BG_OPA       (30U)   /* 分组卡片 Wash 背景不透明度。 */
-#define SERVICE_GUI_VIEW_SETTINGS_CARD_BORDER_OPA   (58U)   /* 分组卡片 Wash 边框不透明度。 */
-#define SERVICE_GUI_VIEW_SETTINGS_TRACK_BG_OPA      (136U)  /* 分段槽与步进器 Ground 暗底不透明度。 */
-#define SERVICE_GUI_VIEW_SETTINGS_TRACK_BORDER_OPA  (52U)   /* 分段槽与步进器 Wash 边框不透明度。 */
-#define SERVICE_GUI_VIEW_SETTINGS_DIVIDER_OPA       (36U)   /* 卡片内部行分隔线 Wash 不透明度。 */
-#define SERVICE_GUI_VIEW_SETTINGS_SUBTEXT_OPA       (212U)  /* 分组小标题与次级键名 Ink 不透明度。 */
-#define SERVICE_GUI_VIEW_SETTINGS_PRESSED_OPA       (80U)   /* 点按反馈 Wash 不透明度。 */
 
 /**
  * @brief 创建去除 basic theme 默认样式、不可点不可滚的透明布局容器。
@@ -93,7 +86,7 @@ static lv_obj_t *service_gui_view_settings_create_button(
     lv_obj_clear_flag(btn, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_radius(btn, radius, LV_PART_MAIN | LV_STATE_DEFAULT);
     service_gui_theme_style_add(btn, SERVICE_GUI_THEME_BG, SERVICE_GUI_THEME_WASH, LV_PART_MAIN | LV_STATE_PRESSED);
-    lv_obj_set_style_bg_opa(btn, SERVICE_GUI_VIEW_SETTINGS_PRESSED_OPA, LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(btn, SERVICE_GUI_SETTINGS_PRESSED_OPA, LV_PART_MAIN | LV_STATE_PRESSED);
     return btn;
 }
 
@@ -114,13 +107,13 @@ static lv_obj_t *service_gui_view_settings_create_card(lv_obj_t *parent, const c
     lv_obj_set_style_pad_all(card, 8, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_pad_row(card, pad_row, LV_PART_MAIN | LV_STATE_DEFAULT);
     service_gui_theme_style_add(card, SERVICE_GUI_THEME_BG, SERVICE_GUI_THEME_WASH, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_bg_opa(card, SERVICE_GUI_VIEW_SETTINGS_CARD_BG_OPA, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(card, SERVICE_GUI_SETTINGS_CARD_BG_OPA, LV_PART_MAIN | LV_STATE_DEFAULT);
     service_gui_theme_style_add(card, SERVICE_GUI_THEME_BORDER, SERVICE_GUI_THEME_WASH, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_border_width(card, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_border_opa(card, SERVICE_GUI_VIEW_SETTINGS_CARD_BORDER_OPA, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_opa(card, SERVICE_GUI_SETTINGS_CARD_BORDER_OPA, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     (void)service_gui_view_settings_create_label(
-        card, title, &lv_font_montserrat_10, SERVICE_GUI_THEME_INK, SERVICE_GUI_VIEW_SETTINGS_SUBTEXT_OPA);
+        card, title, &lv_font_montserrat_10, SERVICE_GUI_THEME_INK, SERVICE_GUI_SETTINGS_SUBTEXT_OPA);
     return card;
 }
 
@@ -171,10 +164,10 @@ static lv_obj_t *service_gui_view_settings_create_segment_track(lv_obj_t *parent
     lv_obj_set_style_pad_all(track, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_pad_column(track, pad_col, LV_PART_MAIN | LV_STATE_DEFAULT);
     service_gui_theme_style_add(track, SERVICE_GUI_THEME_BG, SERVICE_GUI_THEME_GROUND, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_bg_opa(track, SERVICE_GUI_VIEW_SETTINGS_TRACK_BG_OPA, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(track, SERVICE_GUI_SETTINGS_TRACK_BG_OPA, LV_PART_MAIN | LV_STATE_DEFAULT);
     service_gui_theme_style_add(track, SERVICE_GUI_THEME_BORDER, SERVICE_GUI_THEME_WASH, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_border_width(track, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_border_opa(track, SERVICE_GUI_VIEW_SETTINGS_TRACK_BORDER_OPA, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_opa(track, SERVICE_GUI_SETTINGS_TRACK_BORDER_OPA, LV_PART_MAIN | LV_STATE_DEFAULT);
     return track;
 }
 
@@ -203,7 +196,7 @@ static lv_obj_t *service_gui_view_settings_create_segment_pill(
     lv_obj_set_style_border_opa(btn, LV_OPA_TRANSP, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     label = service_gui_view_settings_create_label(
-        btn, text, font, SERVICE_GUI_THEME_INK, SERVICE_GUI_VIEW_SETTINGS_SUBTEXT_OPA);
+        btn, text, font, SERVICE_GUI_THEME_INK, SERVICE_GUI_SETTINGS_SUBTEXT_OPA);
     lv_obj_set_align(label, LV_ALIGN_CENTER);
     *out_label = label;
     return btn;
@@ -237,10 +230,10 @@ static void service_gui_view_settings_create_header(Service_GUI_ViewSettingsType
     lv_obj_set_style_pad_hor(badge, 6, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_pad_ver(badge, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
     service_gui_theme_style_add(badge, SERVICE_GUI_THEME_BG, SERVICE_GUI_THEME_ACCENT, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_bg_opa(badge, 56, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(badge, SERVICE_GUI_SETTINGS_BADGE_BG_OPA, LV_PART_MAIN | LV_STATE_DEFAULT);
     service_gui_theme_style_add(badge, SERVICE_GUI_THEME_BORDER, SERVICE_GUI_THEME_ACCENT, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_border_width(badge, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_border_opa(badge, 200, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_opa(badge, SERVICE_GUI_SETTINGS_BADGE_BORDER_OPA, LV_PART_MAIN | LV_STATE_DEFAULT);
     (void)service_gui_view_settings_create_label(
         badge, "Session only", &lv_font_montserrat_10, SERVICE_GUI_THEME_INK, LV_OPA_COVER);
     lv_obj_add_flag(badge, LV_OBJ_FLAG_HIDDEN);
@@ -260,10 +253,10 @@ static lv_obj_t *service_gui_view_settings_create_volume_step_btn(lv_obj_t *pare
     lv_obj_t *label;
 
     service_gui_theme_style_add(btn, SERVICE_GUI_THEME_BG, SERVICE_GUI_THEME_WASH, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_bg_opa(btn, 44, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(btn, SERVICE_GUI_SETTINGS_STEP_BTN_BG_OPA, LV_PART_MAIN | LV_STATE_DEFAULT);
     service_gui_theme_style_add(btn, SERVICE_GUI_THEME_BORDER, SERVICE_GUI_THEME_WASH, LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_border_width(btn, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
-    lv_obj_set_style_border_opa(btn, 60, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_opa(btn, SERVICE_GUI_SETTINGS_STEP_BTN_BORDER_OPA, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     label = service_gui_view_settings_create_label(
         btn, text, &lv_font_montserrat_14, SERVICE_GUI_THEME_INK, LV_OPA_COVER);
@@ -280,7 +273,7 @@ static void service_gui_view_settings_create_display_card(
     Service_GUI_ViewSettingsTypeDef *settings,
     lv_obj_t *scroll)
 {
-    static const char *const autolock_texts[SERVICE_GUI_VIEW_SETTINGS_AUTOLOCK_OPTIONS] = {
+    static const char *const autolock_texts[SERVICE_GUI_SETTINGS_AUTOLOCK_OPTIONS] = {
         "Off", "1m", "3m", "5m"
     };
     lv_obj_t *card = service_gui_view_settings_create_card(scroll, "DISPLAY & AUDIO", 8);
@@ -313,7 +306,7 @@ static void service_gui_view_settings_create_display_card(
     lv_obj_set_flex_align(seg_box, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(seg_box, 3, LV_PART_MAIN | LV_STATE_DEFAULT);
 
-    for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_VOLUME_SEGMENTS; i++)
+    for (i = 0U; i < SERVICE_GUI_SETTINGS_VOLUME_SEGMENTS; i++)
     {
         lv_obj_t *hit = service_gui_view_settings_create_button(seg_box, 0, 26, 2);
         lv_obj_t *bar;
@@ -325,7 +318,7 @@ static void service_gui_view_settings_create_display_card(
         lv_obj_set_align(bar, LV_ALIGN_CENTER);
         lv_obj_set_style_radius(bar, 2, LV_PART_MAIN | LV_STATE_DEFAULT);
         service_gui_theme_style_add(bar, SERVICE_GUI_THEME_BG, SERVICE_GUI_THEME_MUTED, LV_PART_MAIN | LV_STATE_DEFAULT);
-        lv_obj_set_style_bg_opa(bar, 140, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_bg_opa(bar, SERVICE_GUI_SETTINGS_VOL_BAR_UNLIT_OPA, LV_PART_MAIN | LV_STATE_DEFAULT);
 
         settings->volume_seg_btns[i] = hit;
         settings->volume_seg_bars[i] = bar;
@@ -336,7 +329,7 @@ static void service_gui_view_settings_create_display_card(
     /* Auto-Lock 四联分段胶囊。 */
     field = service_gui_view_settings_create_field(card, "Auto-Lock", &settings->autolock_value);
     track = service_gui_view_settings_create_segment_track(field, 3);
-    for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_AUTOLOCK_OPTIONS; i++)
+    for (i = 0U; i < SERVICE_GUI_SETTINGS_AUTOLOCK_OPTIONS; i++)
     {
         settings->autolock_btns[i] = service_gui_view_settings_create_segment_pill(
             track, autolock_texts[i], &lv_font_montserrat_10, &settings->autolock_labels[i]);
@@ -352,13 +345,13 @@ static void service_gui_view_settings_create_keys_card(
     Service_GUI_ViewSettingsTypeDef *settings,
     lv_obj_t *scroll)
 {
-    static const char *const key_names[SERVICE_GUI_VIEW_SETTINGS_CUSTOM_KEYS] = {
+    static const char *const key_names[SERVICE_GUI_SETTINGS_CUSTOM_KEYS] = {
         "Key 1", "Key 2", "Key 3"
     };
     lv_obj_t *card = service_gui_view_settings_create_card(scroll, "CUSTOM KEYS", 6);
     uint32_t i;
 
-    for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_CUSTOM_KEYS; i++)
+    for (i = 0U; i < SERVICE_GUI_SETTINGS_CUSTOM_KEYS; i++)
     {
         lv_obj_t *row = service_gui_view_settings_create_box(card, lv_pct(100), LV_SIZE_CONTENT);
         lv_obj_t *name_label;
@@ -375,7 +368,7 @@ static void service_gui_view_settings_create_keys_card(
             service_gui_theme_style_add(row, SERVICE_GUI_THEME_BORDER, SERVICE_GUI_THEME_WASH, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_border_side(row, LV_BORDER_SIDE_TOP, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_border_width(row, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_set_style_border_opa(row, SERVICE_GUI_VIEW_SETTINGS_DIVIDER_OPA, LV_PART_MAIN | LV_STATE_DEFAULT);
+            lv_obj_set_style_border_opa(row, SERVICE_GUI_SETTINGS_DIVIDER_OPA, LV_PART_MAIN | LV_STATE_DEFAULT);
         }
 
         name_label = service_gui_view_settings_create_label(
@@ -389,14 +382,14 @@ static void service_gui_view_settings_create_keys_card(
         lv_obj_set_style_radius(stepper, 6, LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_pad_all(stepper, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
         service_gui_theme_style_add(stepper, SERVICE_GUI_THEME_BG, SERVICE_GUI_THEME_GROUND, LV_PART_MAIN | LV_STATE_DEFAULT);
-        lv_obj_set_style_bg_opa(stepper, SERVICE_GUI_VIEW_SETTINGS_TRACK_BG_OPA, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_bg_opa(stepper, SERVICE_GUI_SETTINGS_TRACK_BG_OPA, LV_PART_MAIN | LV_STATE_DEFAULT);
         service_gui_theme_style_add(stepper, SERVICE_GUI_THEME_BORDER, SERVICE_GUI_THEME_WASH, LV_PART_MAIN | LV_STATE_DEFAULT);
         lv_obj_set_style_border_width(stepper, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
-        lv_obj_set_style_border_opa(stepper, SERVICE_GUI_VIEW_SETTINGS_TRACK_BORDER_OPA, LV_PART_MAIN | LV_STATE_DEFAULT);
+        lv_obj_set_style_border_opa(stepper, SERVICE_GUI_SETTINGS_TRACK_BORDER_OPA, LV_PART_MAIN | LV_STATE_DEFAULT);
 
         btn = service_gui_view_settings_create_button(stepper, 24, 22, 4);
         label = service_gui_view_settings_create_label(
-            btn, LV_SYMBOL_LEFT, &lv_font_montserrat_10, SERVICE_GUI_THEME_INK, 200);
+            btn, LV_SYMBOL_LEFT, &lv_font_montserrat_10, SERVICE_GUI_THEME_INK, SERVICE_GUI_SETTINGS_ARROW_OPA);
         lv_obj_set_align(label, LV_ALIGN_CENTER);
         settings->key_prev_btns[i] = btn;
 
@@ -413,7 +406,7 @@ static void service_gui_view_settings_create_keys_card(
 
         btn = service_gui_view_settings_create_button(stepper, 24, 22, 4);
         label = service_gui_view_settings_create_label(
-            btn, LV_SYMBOL_RIGHT, &lv_font_montserrat_10, SERVICE_GUI_THEME_INK, 200);
+            btn, LV_SYMBOL_RIGHT, &lv_font_montserrat_10, SERVICE_GUI_THEME_INK, SERVICE_GUI_SETTINGS_ARROW_OPA);
         lv_obj_set_align(label, LV_ALIGN_CENTER);
         settings->key_next_btns[i] = btn;
     }
@@ -428,13 +421,13 @@ static void service_gui_view_settings_create_about_card(
     Service_GUI_ViewSettingsTypeDef *settings,
     lv_obj_t *scroll)
 {
-    static const char *const about_keys[SERVICE_GUI_VIEW_SETTINGS_ABOUT_ROWS] = {
+    static const char *const about_keys[SERVICE_GUI_SETTINGS_ABOUT_ROWS] = {
         "Firmware", "SD Card", "Internal Flash", "MCU Temp", "Touch / Font"
     };
     lv_obj_t *card = service_gui_view_settings_create_card(scroll, "ABOUT", 5);
     uint32_t i;
 
-    for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_ABOUT_ROWS; i++)
+    for (i = 0U; i < SERVICE_GUI_SETTINGS_ABOUT_ROWS; i++)
     {
         lv_obj_t *row = service_gui_view_settings_create_box(card, lv_pct(100), LV_SIZE_CONTENT);
         lv_obj_t *value_label;
@@ -448,11 +441,11 @@ static void service_gui_view_settings_create_about_card(
             service_gui_theme_style_add(row, SERVICE_GUI_THEME_BORDER, SERVICE_GUI_THEME_WASH, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_border_side(row, LV_BORDER_SIDE_TOP, LV_PART_MAIN | LV_STATE_DEFAULT);
             lv_obj_set_style_border_width(row, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
-            lv_obj_set_style_border_opa(row, SERVICE_GUI_VIEW_SETTINGS_DIVIDER_OPA, LV_PART_MAIN | LV_STATE_DEFAULT);
+            lv_obj_set_style_border_opa(row, SERVICE_GUI_SETTINGS_DIVIDER_OPA, LV_PART_MAIN | LV_STATE_DEFAULT);
         }
 
         (void)service_gui_view_settings_create_label(
-            row, about_keys[i], &lv_font_montserrat_10, SERVICE_GUI_THEME_INK, SERVICE_GUI_VIEW_SETTINGS_SUBTEXT_OPA);
+            row, about_keys[i], &lv_font_montserrat_10, SERVICE_GUI_THEME_INK, SERVICE_GUI_SETTINGS_SUBTEXT_OPA);
         value_label = service_gui_view_settings_create_label(
             row, "", &lv_font_montserrat_10, SERVICE_GUI_THEME_INK, LV_OPA_COVER);
         lv_obj_set_flex_grow(value_label, 1);

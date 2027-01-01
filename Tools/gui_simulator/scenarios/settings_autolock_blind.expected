@@ -8,3 +8,7 @@ unlocked_back_on_settings 4d631edb
 music_playing_blind 5c616d49
 locked_via_key1 a6334a2a
 music_still_playing_after_lock 7ae1647e
+lock_after_midfade_swipe d3f76ffd
+anims.midfade_swipe_anim 2
+relocked_after_midunlock_key1 42dbfde5
+anims.midunlock_key1_anim 2

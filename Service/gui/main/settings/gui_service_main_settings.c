@@ -1,13 +1,14 @@
 /**
   ******************************************************************************
   * @file    gui_service_main_settings.c
-  * @brief   Settings 页运行时行为：点按输入投递与 A 版分组卡片视觉状态刷新。
+  * @brief   Settings 页运行时行为：全部交互控件点按投递、分组卡片状态刷新与 About 文本/强调色同步。
   *
   * @details
   *          本子模块只经 Service_GUI_ViewSettingsTypeDef 句柄操作 view/ 创建的
-  *          对象（GUI-1），不包含任何 APP 头或系统设置枚举；点按 Appearance 与
-  *          Volume 控件只把输入投递进 gui_service_input 单槽，由 APP 设置分区
-  *          统一归约、切换外观并经 Service_GUI_SettingsApply() 回写显示状态。
+  *          对象（GUI-1），不包含任何 APP 头或系统设置枚举；点按 Appearance、
+  *          Volume、Auto-Lock 与 Custom Keys 控件只把输入投递进 gui_service_input
+  *          单槽，由 APP 设置分区统一归约、持久化并经 Service_GUI_SettingsApply() /
+  *          Service_GUI_SettingsAboutApply() 回写显示状态与页头 Session only 胶囊。
   ******************************************************************************
   */
 
@@ -19,16 +20,11 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "Service/gui/gui_service_config.h"
 #include "Service/gui/gui_service_input.h"
 #include "Service/gui/theme/gui_service_theme_style.h"
 #include "Service/gui/view/gui_service_view.h"
 #include "lvgl.h"
-
-#define SERVICE_GUI_SETTINGS_PILL_ACTIVE_BG_OPA      (64U)   /* 选中胶囊 Accent 背景不透明度。 */
-#define SERVICE_GUI_SETTINGS_PILL_ACTIVE_BORDER_OPA  (196U)  /* 选中胶囊 Accent 边框不透明度。 */
-#define SERVICE_GUI_SETTINGS_PILL_INACTIVE_TEXT_OPA  (184U)  /* 未选胶囊 Ink 文字不透明度。 */
-#define SERVICE_GUI_SETTINGS_VOL_BAR_UNLIT_OPA       (140U)  /* 未点亮音量格 Muted 不透明度。 */
-#define SERVICE_GUI_SETTINGS_KEY_ACTION_COUNT        (7U)    /* 按键动作文案表长度。 */
 
 /** @brief Settings 页句柄，prepare 时取得。 */
 static const Service_GUI_ViewSettingsTypeDef *service_gui_main_settings_view;
@@ -86,7 +82,7 @@ static void service_gui_main_settings_style_pill(lv_obj_t *btn, lv_obj_t *label,
 /**
  * @brief 按当前音量百分比计算 10 格分段柱应点亮的格数（0% 全灭，非 0 至少 1 格）。
  * @param[in] volume_percent 0..100 的音量百分比。
- * @return 点亮格数 0..SERVICE_GUI_VIEW_SETTINGS_VOLUME_SEGMENTS。
+ * @return 点亮格数 0..SERVICE_GUI_SETTINGS_VOLUME_SEGMENTS。
  */
 static uint32_t service_gui_main_settings_volume_lit_count(uint8_t volume_percent)
 {
@@ -97,7 +93,7 @@ static uint32_t service_gui_main_settings_volume_lit_count(uint8_t volume_percen
 
     if (volume_percent >= 100U)
     {
-        return SERVICE_GUI_VIEW_SETTINGS_VOLUME_SEGMENTS;
+        return SERVICE_GUI_SETTINGS_VOLUME_SEGMENTS;
     }
 
     return ((uint32_t)volume_percent + 9U) / 10U;
@@ -143,7 +139,7 @@ static void service_gui_main_settings_on_clicked(lv_event_t *e)
         return;
     }
 
-    for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_VOLUME_SEGMENTS; i++)
+    for (i = 0U; i < SERVICE_GUI_SETTINGS_VOLUME_SEGMENTS; i++)
     {
         if (target == service_gui_main_settings_view->volume_seg_btns[i])
         {
@@ -152,7 +148,7 @@ static void service_gui_main_settings_on_clicked(lv_event_t *e)
         }
     }
 
-    for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_AUTOLOCK_OPTIONS; i++)
+    for (i = 0U; i < SERVICE_GUI_SETTINGS_AUTOLOCK_OPTIONS; i++)
     {
         if (target == service_gui_main_settings_view->autolock_btns[i])
         {
@@ -161,7 +157,7 @@ static void service_gui_main_settings_on_clicked(lv_event_t *e)
         }
     }
 
-    for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_CUSTOM_KEYS; i++)
+    for (i = 0U; i < SERVICE_GUI_SETTINGS_CUSTOM_KEYS; i++)
     {
         if (target == service_gui_main_settings_view->key_prev_btns[i])
         {
@@ -203,7 +199,7 @@ static bool service_gui_main_settings_handles_ready(const Service_GUI_ViewSettin
         return false;
     }
 
-    for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_VOLUME_SEGMENTS; i++)
+    for (i = 0U; i < SERVICE_GUI_SETTINGS_VOLUME_SEGMENTS; i++)
     {
         if ((settings->volume_seg_btns[i] == NULL) || (settings->volume_seg_bars[i] == NULL))
         {
@@ -211,7 +207,7 @@ static bool service_gui_main_settings_handles_ready(const Service_GUI_ViewSettin
         }
     }
 
-    for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_AUTOLOCK_OPTIONS; i++)
+    for (i = 0U; i < SERVICE_GUI_SETTINGS_AUTOLOCK_OPTIONS; i++)
     {
         if ((settings->autolock_btns[i] == NULL) || (settings->autolock_labels[i] == NULL))
         {
@@ -219,7 +215,7 @@ static bool service_gui_main_settings_handles_ready(const Service_GUI_ViewSettin
         }
     }
 
-    for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_CUSTOM_KEYS; i++)
+    for (i = 0U; i < SERVICE_GUI_SETTINGS_CUSTOM_KEYS; i++)
     {
         if ((settings->key_prev_btns[i] == NULL) ||
             (settings->key_action_btns[i] == NULL) ||
@@ -230,7 +226,7 @@ static bool service_gui_main_settings_handles_ready(const Service_GUI_ViewSettin
         }
     }
 
-    for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_ABOUT_ROWS; i++)
+    for (i = 0U; i < SERVICE_GUI_SETTINGS_ABOUT_ROWS; i++)
     {
         if (settings->about_values[i] == NULL)
         {
@@ -270,22 +266,22 @@ Service_StatusTypeDef service_gui_main_settings_prepare(void)
     lv_obj_add_event_cb(settings->appearance_default_btn, service_gui_main_settings_on_clicked, LV_EVENT_CLICKED, NULL);
     lv_obj_add_event_cb(settings->volume_down_btn, service_gui_main_settings_on_clicked, LV_EVENT_CLICKED, NULL);
     lv_obj_add_event_cb(settings->volume_up_btn, service_gui_main_settings_on_clicked, LV_EVENT_CLICKED, NULL);
-    for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_VOLUME_SEGMENTS; i++)
+    for (i = 0U; i < SERVICE_GUI_SETTINGS_VOLUME_SEGMENTS; i++)
     {
         lv_obj_add_event_cb(settings->volume_seg_btns[i], service_gui_main_settings_on_clicked, LV_EVENT_CLICKED, NULL);
     }
-    for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_AUTOLOCK_OPTIONS; i++)
+    for (i = 0U; i < SERVICE_GUI_SETTINGS_AUTOLOCK_OPTIONS; i++)
     {
         lv_obj_add_event_cb(settings->autolock_btns[i], service_gui_main_settings_on_clicked, LV_EVENT_CLICKED, NULL);
     }
-    for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_CUSTOM_KEYS; i++)
+    for (i = 0U; i < SERVICE_GUI_SETTINGS_CUSTOM_KEYS; i++)
     {
         lv_obj_add_event_cb(settings->key_prev_btns[i], service_gui_main_settings_on_clicked, LV_EVENT_CLICKED, NULL);
         lv_obj_add_event_cb(settings->key_action_btns[i], service_gui_main_settings_on_clicked, LV_EVENT_CLICKED, NULL);
         lv_obj_add_event_cb(settings->key_next_btns[i], service_gui_main_settings_on_clicked, LV_EVENT_CLICKED, NULL);
     }
 
-    for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_ABOUT_ROWS; i++)
+    for (i = 0U; i < SERVICE_GUI_SETTINGS_ABOUT_ROWS; i++)
     {
         service_gui_main_settings_set_label_text(settings->about_values[i], "--");
     }
@@ -303,7 +299,7 @@ Service_StatusTypeDef service_gui_main_settings_prepare(void)
 Service_StatusTypeDef service_gui_main_settings_apply(
     const Service_GUI_SettingsStateTypeDef *state)
 {
-    static const char *const autolock_full_names[SERVICE_GUI_VIEW_SETTINGS_AUTOLOCK_OPTIONS] = {
+    static const char *const autolock_full_names[SERVICE_GUI_SETTINGS_AUTOLOCK_OPTIONS] = {
         "Off", "1 min", "3 min", "5 min"
     };
     static const char *const key_action_names[SERVICE_GUI_SETTINGS_KEY_ACTION_COUNT] = {
@@ -358,7 +354,7 @@ Service_StatusTypeDef service_gui_main_settings_apply(
     service_gui_main_settings_set_label_text(settings->volume_value, volume_text);
 
     lit_count = service_gui_main_settings_volume_lit_count(volume);
-    for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_VOLUME_SEGMENTS; i++)
+    for (i = 0U; i < SERVICE_GUI_SETTINGS_VOLUME_SEGMENTS; i++)
     {
         const bool lit = (i < lit_count);
 
@@ -373,11 +369,11 @@ Service_StatusTypeDef service_gui_main_settings_apply(
             LV_PART_MAIN | LV_STATE_DEFAULT);
     }
 
-    autolock_idx = (state->autolock_index < SERVICE_GUI_VIEW_SETTINGS_AUTOLOCK_OPTIONS)
+    autolock_idx = (state->autolock_index < SERVICE_GUI_SETTINGS_AUTOLOCK_OPTIONS)
                        ? state->autolock_index
                        : 0U;
     service_gui_main_settings_set_label_text(settings->autolock_value, autolock_full_names[autolock_idx]);
-    for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_AUTOLOCK_OPTIONS; i++)
+    for (i = 0U; i < SERVICE_GUI_SETTINGS_AUTOLOCK_OPTIONS; i++)
     {
         service_gui_main_settings_style_pill(
             settings->autolock_btns[i],
@@ -385,7 +381,7 @@ Service_StatusTypeDef service_gui_main_settings_apply(
             (i == (uint32_t)autolock_idx));
     }
 
-    for (i = 0U; i < SERVICE_GUI_VIEW_SETTINGS_CUSTOM_KEYS; i++)
+    for (i = 0U; i < SERVICE_GUI_SETTINGS_CUSTOM_KEYS; i++)
     {
         const uint8_t action = (state->key_actions[i] < SERVICE_GUI_SETTINGS_KEY_ACTION_COUNT)
                                    ? state->key_actions[i]

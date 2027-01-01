@@ -30,6 +30,16 @@ _Static_assert((unsigned)SERVICE_GUI_THEME_DEFAULT == 0U,
 _Static_assert((unsigned)SERVICE_GUI_THEME_SOLID == 1U,
                "SERVICE_GUI_THEME_SOLID must stay 1");
 
+/* 编译期锁定 APP 设置枚举计数与 Service/gui Settings 视图配置完全一致，杜绝跨层下标漂移。 */
+_Static_assert(SETTINGS_CUSTOM_KEY_COUNT == SERVICE_GUI_SETTINGS_CUSTOM_KEYS,
+               "SETTINGS_CUSTOM_KEY_COUNT must match SERVICE_GUI_SETTINGS_CUSTOM_KEYS");
+_Static_assert(SETTINGS_AUTOLOCK_COUNT == SERVICE_GUI_SETTINGS_AUTOLOCK_OPTIONS,
+               "SETTINGS_AUTOLOCK_COUNT must match SERVICE_GUI_SETTINGS_AUTOLOCK_OPTIONS");
+_Static_assert(SETTINGS_KEY_ACTION_COUNT == SERVICE_GUI_SETTINGS_KEY_ACTION_COUNT,
+               "SETTINGS_KEY_ACTION_COUNT must match SERVICE_GUI_SETTINGS_KEY_ACTION_COUNT");
+_Static_assert(SETTINGS_VOLUME_SEGMENTS == SERVICE_GUI_SETTINGS_VOLUME_SEGMENTS,
+               "SETTINGS_VOLUME_SEGMENTS must match SERVICE_GUI_SETTINGS_VOLUME_SEGMENTS");
+
 /** @brief 唯一生效的系统设置快照本体；NOLOAD，须由 boot_init 完整写入（HWD-2）。 */
 static Settings_SnapshotTypeDef settings_snapshot_storage
     __attribute__((section(SETTINGS_AXI_SECTION), aligned(4)));

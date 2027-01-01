@@ -104,6 +104,8 @@ typedef struct
     uint32_t save_target_edit_seq;
     uint64_t save_next_gen;
     Service_StatusTypeDef save_error;
+    uint8_t save_open_busy_retries;
+    bool save_create_attempted;
 
     bool handle_open;
     Service_Filesystem_FileHandleTypeDef handle;
@@ -651,6 +653,8 @@ static bool settings_bg_prepare_save(void)
     settings_bg.save_target_slot = settings_bg_choose_target_slot();
     settings_bg.save_target_edit_seq = settings_bg.latest_req.EditSeq;
     settings_bg.save_next_gen = settings_bg.active_gen + 1ULL;
+    settings_bg.save_open_busy_retries = 0U;
+    settings_bg.save_create_attempted = false;
 
     return settings_persistence_encode(&to_save,
                                        settings_bg.save_next_gen,
@@ -804,15 +808,26 @@ static uint32_t settings_bg_step_save(bool lock_busy)
             }
             if (status == SERVICE_BUSY)
             {
-                return SETTINGS_BUSY_RETRY_MS;
+                if (!settings_bg.save_create_attempted)
+                {
+                    return SETTINGS_BUSY_RETRY_MS;
+                }
+                if (settings_bg.save_open_busy_retries < SETTINGS_CREATE_BUSY_MAX_RETRIES)
+                {
+                    settings_bg.save_open_busy_retries++;
+                    return SETTINGS_BUSY_RETRY_MS;
+                }
+                return settings_bg_finish_save_failure(status);
             }
             if (Service_Filesystem_StatusIsVolumeUnavailable(status))
             {
                 return settings_bg_handle_volume_unavailable();
             }
-            if (status == SERVICE_ERROR)
+            if ((status == SERVICE_ERROR) && !settings_bg.save_create_attempted)
             {
-                /* 目标槽尚不存在，下一步走 CREATE_NEW 首次建档，保持单步至多一次文件调用。 */
+                /* 目标槽尚不存在（或偶发介质错误），仅尝试一次 CREATE_NEW 建档路径，保持单步至多一次文件调用。 */
+                settings_bg.save_create_attempted = true;
+                settings_bg.save_open_busy_retries = 0U;
                 settings_bg.phase = SETTINGS_BG_PHASE_SAVE_OPEN_CREATE;
                 return 0U;
             }
@@ -832,7 +847,15 @@ static uint32_t settings_bg_step_save(bool lock_busy)
             }
             if (status == SERVICE_BUSY)
             {
-                return SETTINGS_BUSY_RETRY_MS;
+                if (settings_bg.save_open_busy_retries < SETTINGS_CREATE_BUSY_MAX_RETRIES)
+                {
+                    settings_bg.save_open_busy_retries++;
+                    return SETTINGS_BUSY_RETRY_MS;
+                }
+                /* 连续返回 SERVICE_BUSY（常见于已有槽文件命中 FR_EXIST）：有界回退一次 READ_WRITE 自愈或收敛失败。 */
+                settings_bg.save_open_busy_retries = 0U;
+                settings_bg.phase = SETTINGS_BG_PHASE_SAVE_OPEN_RW;
+                return 0U;
             }
             if (Service_Filesystem_StatusIsVolumeUnavailable(status))
             {

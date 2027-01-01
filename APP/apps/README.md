@@ -26,7 +26,7 @@
 | `foreground_step` | `APP/tasks/foreground/foreground_task.c` | 前台任务每圈每个应用恰好一次；返回“多少 ms 后再叫我”（0 马上，`FOREGROUND_WAIT_FOREVER` 等通知），取所有应用里的最小值 |
 | `background_step` | `APP/tasks/background/background_jobs.c`（`background_jobs_build()` 在后台任务入口拼作业表） | 后台任务每圈每个作业恰好一次（内置的回收作业在前，各应用的 `background_step` 在后）；返回“多少 ms 后再叫我”（0 马上，`BACKGROUND_WAIT_FOREVER` 等通知）；一步最多一次可能耗时的文件调用或约 10 ms 的 CPU（ARC-22）；卷事件和 `background_task_wake()` 都会叫醒后台任务 |
 
-后台任务（`APP/tasks/background/`）遍历同一份表拼自己的作业表，回收这样的后台任务自己的作业不进注册表（见 [后台任务](../tasks/background/README.md)）。GUI 任务与 GUI 模拟器（`Tools/gui_simulator/sim_main.c`）编译并遍历同一份 `app_table.c`（调用 `app_table_boot_init()`，并在每圈里替身前台任务调用 `foreground_step`），所以模拟器走的就是产品的接入路径；模拟器的前台后端是脚本化的假实现（`Tools/gui_simulator/fakes/music_sim.c`，见模拟器 README）；模拟器不跑后台任务，音乐的 `background_step` 由 `fakes/music_background_sim.c` 代替（恒“没有活”）。
+后台任务（`APP/tasks/background/`）遍历同一份表拼自己的作业表，回收这样的后台任务自己的作业不进注册表（见 [后台任务](../tasks/background/README.md)）。GUI 任务与 GUI 模拟器（`Tools/gui_simulator/sim_main.c`）编译并遍历同一份 `app_table.c`（调用 `app_table_boot_init()`，并在每圈里依次替身调用 `foreground_step` 与 `background_step`），所以模拟器走的就是产品的接入路径；音乐的前台后端由 `Tools/gui_simulator/fakes/music_sim.c` 代替、后台入口由 `fakes/music_background_sim.c` 代替（恒“没有活”），而设置应用运行真实的 `settings_foreground_step()` 与 `settings_background_step()`（见模拟器 README）。
 
 加一个应用：在 `app_table.c` 包含它的入口头并多写一行（`name`、`boot_init`、`gui_init`、`gui_step`、`foreground_step`、`background_step`）；任务循环、栈和 Monitor 登记都不改（所有应用共用前台任务和后台任务，以及它们的栈）。
 
@@ -46,7 +46,7 @@
 应用的大块缓冲与跨任务交接数据按用途放段（HWD-2，链接脚本一个字没改）：
 
 - `.app_axi_ram`（AXI SRAM，NOLOAD）：静态创建的任务栈和 GUI 与前台任务共享的数据（界面数据格子、GUI 一侧的结果副本）。NOLOAD 不清零：格子由 `boot_init` 整块写入，栈由 `xTaskCreateStatic` 填充。
-- `.apps_sdram`（SDRAM，NOLOAD，由链接脚本的 `ASSERT` 卡在 8 MiB 以内）：应用的缓冲和状态，现在有音乐的两块：前台流程的行缓存的行内容与键表、窗口组装缓冲、曲名组装区与临时一行、曲库读全结果、流程状态变量（40224 B），和曲库扫描的遍历状态（目录栈、当前路径、目录项、句柄、计数，`catalog.c`，33608 B，#220）；两块共用一个段名宏 `MUSIC_SDRAM_SECTION`（`music_config.h`），合计 0x12080 = 73856 B（Debug 与 Release map 一致），不放 DMA 缓冲，只经 CPU 读写。ARC-28：应用内存默认放这里，DTCM 留给任务栈与内核；step 里不放大局部变量（临时的大对象也放这里）。启动自检之后才有主，`boot_init` 在 SDRAM 自检之后整块写入。
+- `.apps_sdram`（SDRAM，NOLOAD，由链接脚本的 `ASSERT` 卡在 8 MiB 以内）：应用的缓冲和状态，现含音乐与设置两部分：音乐前台流程的行缓存行内容与键表、窗口组装缓冲、曲名组装区与临时一行、曲库读全结果、流程状态变量（40224 B），音乐曲库扫描遍历状态（目录栈、当前路径、目录项、句柄、计数，`catalog.c`，33608 B，#220，音乐合计 73856 B），以及设置应用运行时状态（`gui_settings.c` 136 B、`settings_foreground.c` 48 B、`settings_persistence.c` 160 B，含段对齐合计 +352 B）；整体占 `0x121e0` = 74208 B（Debug 与 Release map 一致），不放 DMA 缓冲，只经 CPU 读写。ARC-28：应用内存默认放这里，DTCM 留给任务栈与内核；step 里不放大局部变量（临时的大对象也放这里）。启动自检之后才有主，`boot_init` 在 SDRAM 自检之后整块写入。
 - DTCM `.bss`：小的状态（缓存键表要求启动时清零，所以放这里）。
 
 分配与总量见 [前台任务](../tasks/foreground/README.md)“栈、内存与段”。
@@ -60,7 +60,7 @@
 
 ## 前台规则
 
-前台只表示屏幕正显示哪一页，只有 GUI 侧知道。所有 step 一直被轮流调用，没有 enter/leave 回调；离开前台时应用的 GUI step 改自己的需求状态。0.10.0 只有音乐，分页器不公开当前页。
+前台只表示屏幕正显示哪一页，只有 GUI 侧知道。所有 step 一直被轮流调用，没有 enter/leave 回调；离开前台时应用的 GUI step 改自己的需求状态。随着设置应用落地，`Service/gui` 通过 `Service_GUI_IsSettingsVisible()` 公开 Settings 页在主界面停稳可见性（排除 Boot / BootReveal / Lock 与向锁屏过渡），供设置应用按需启停 About 低频结温采样并在离页下降沿立即冲刷未存修改。
 
 ## 已落地与尚未落地的约定
 

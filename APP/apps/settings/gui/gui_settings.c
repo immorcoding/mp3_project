@@ -1,12 +1,15 @@
 /**
   ******************************************************************************
   * @file    gui_settings.c
-  * @brief   设置应用的 GUI 分区：外观即时切换、音量调节、只读快照发布与防刷屏日志。
+  * @brief   设置应用的 GUI 分区：界面交互、持久化追平、自动锁屏、三键分发、About 同步与防刷屏日志。
   *
   * @details
   *          全部状态采用静态存储并落入 `.apps_sdram`（ARC-28，NOLOAD，在
   *          gui_settings_init() 完整清零并按快照初始化，HWD-2）。本分区只在
-  *          GUI Task 中运行，不阻塞、不碰文件接口、不使用 LVGL。
+  *          GUI Task 中运行，不阻塞、不碰文件接口、不使用 LVGL；涵盖外观切换与
+  *          Boot 期忙重试、双槽持久化开机追平与离页/锁屏冲刷、无操作自动锁屏与
+  *          切屏忙挂起回锁、三键动作分发与锁屏盲操、About 卡片可见性/结果同步
+  *          以及 500 ms 停稳日志合并。
   ******************************************************************************
   */
 
@@ -33,6 +36,14 @@
 /** @brief Settings 日志静态 tag（DIAG-1）。 */
 static const char gui_settings_log_tag[] = "SETTINGS";
 
+/** @brief 500 ms 防刷屏停稳日志合并状态（共用音量、自动锁屏与三键绑定）。 */
+typedef struct
+{
+    uint32_t dirty_tick_ms;
+    uint8_t last_logged;
+    bool dirty;
+} GUI_SettingsLogCoalesceTypeDef;
+
 /** @brief GUI 分区运行时状态；放 `.apps_sdram`（NOLOAD，由 gui_settings_init 完整初始化）。 */
 typedef struct
 {
@@ -40,16 +51,13 @@ typedef struct
     bool appearance_apply_pending;
     bool appearance_pending_from_user;
     Settings_AppearanceTypeDef pending_appearance;
+    bool lock_apply_pending;
+    bool lock_pending_from_key;
+    uint8_t lock_pending_key_index;
     bool session_only;
-    bool volume_log_dirty;
-    uint32_t volume_log_dirty_tick_ms;
-    uint8_t volume_last_logged;
-    bool autolock_log_dirty;
-    uint32_t autolock_log_dirty_tick_ms;
-    Settings_AutoLockTypeDef autolock_last_logged;
-    bool key_log_dirty[SETTINGS_CUSTOM_KEY_COUNT];
-    uint32_t key_log_dirty_tick_ms[SETTINGS_CUSTOM_KEY_COUNT];
-    Settings_KeyActionTypeDef key_last_logged[SETTINGS_CUSTOM_KEY_COUNT];
+    GUI_SettingsLogCoalesceTypeDef volume_log;
+    GUI_SettingsLogCoalesceTypeDef autolock_log;
+    GUI_SettingsLogCoalesceTypeDef key_logs[SETTINGS_CUSTOM_KEY_COUNT];
 
     Settings_AboutResultTypeDef about_result;
     uint32_t about_result_seen;
@@ -204,6 +212,50 @@ static void gui_settings_sync_about(bool visible)
 }
 
 /**
+ * @brief 标记一项停稳日志状态为脏并刷新停稳计时起点。
+ * @param[in,out] state 停稳日志合并状态。
+ * @param[in] now_ms 当前系统毫秒时钟（1 kHz FreeRTOS tick）。
+ */
+static void gui_settings_log_mark_dirty(GUI_SettingsLogCoalesceTypeDef *state, uint32_t now_ms)
+{
+    state->dirty = true;
+    state->dirty_tick_ms = now_ms;
+}
+
+/**
+ * @brief 判定一项停稳日志是否已满 500 ms 且净值相对上次已记日志发生变化。
+ * @param[in,out] state 停稳日志合并状态；到期自动清脏，净变化非 0 时更新 last_logged。
+ * @param[in] current_value 当前生效值（百分比或枚举值）。
+ * @param[in] now_ms 当前系统毫秒时钟（1 kHz FreeRTOS tick）。
+ * @retval true 已满停稳窗口且净值变化，应输出单条汇总日志。
+ * @retval false 未脏、未满停稳窗口，或到期但净变化为 0。
+ */
+static bool gui_settings_log_take_due(
+    GUI_SettingsLogCoalesceTypeDef *state,
+    uint8_t current_value,
+    uint32_t now_ms)
+{
+    if (!state->dirty)
+    {
+        return false;
+    }
+
+    if ((uint32_t)(now_ms - state->dirty_tick_ms) < SETTINGS_LOG_SETTLE_MS)
+    {
+        return false;
+    }
+
+    state->dirty = false;
+    if (current_value == state->last_logged)
+    {
+        return false;
+    }
+
+    state->last_logged = current_value;
+    return true;
+}
+
+/**
  * @brief 输出一次外观切换日志。
  * @param[in] appearance 已生效的外观枚举。
  */
@@ -317,8 +369,7 @@ static void gui_settings_commit_volume(uint8_t next_volume, uint32_t now_ms)
     gui_settings_state.current.VolumePercent = next_volume;
     settings_store_publish(&gui_settings_state.current);
     gui_settings_apply_view();
-    gui_settings_state.volume_log_dirty = true;
-    gui_settings_state.volume_log_dirty_tick_ms = now_ms;
+    gui_settings_log_mark_dirty(&gui_settings_state.volume_log, now_ms);
     gui_settings_note_user_edit(SETTINGS_FIELD_VOLUME, now_ms);
 }
 
@@ -367,8 +418,7 @@ static void gui_settings_commit_autolock(Settings_AutoLockTypeDef next_autolock,
     gui_settings_state.current.AutoLock = next_autolock;
     settings_store_publish(&gui_settings_state.current);
     gui_settings_apply_view();
-    gui_settings_state.autolock_log_dirty = true;
-    gui_settings_state.autolock_log_dirty_tick_ms = now_ms;
+    gui_settings_log_mark_dirty(&gui_settings_state.autolock_log, now_ms);
     gui_settings_note_user_edit(SETTINGS_FIELD_AUTOLOCK, now_ms);
 }
 
@@ -446,8 +496,7 @@ static void gui_settings_cycle_key_binding(uint8_t key_index, bool forward, uint
     gui_settings_state.current.KeyBindings[key_index] = next_action;
     settings_store_publish(&gui_settings_state.current);
     gui_settings_apply_view();
-    gui_settings_state.key_log_dirty[key_index] = true;
-    gui_settings_state.key_log_dirty_tick_ms[key_index] = now_ms;
+    gui_settings_log_mark_dirty(&gui_settings_state.key_logs[key_index], now_ms);
     gui_settings_note_user_edit(gui_settings_key_field_bit(key_index), now_ms);
 }
 
@@ -510,6 +559,60 @@ static void gui_settings_request_flush_if_dirty(void)
 }
 
 /**
+ * @brief 输出一次自动锁屏触发日志。
+ * @param[in] autolock 触发本次自动锁屏的档位枚举。
+ */
+static void gui_settings_log_autolock_triggered(Settings_AutoLockTypeDef autolock)
+{
+    char text[SETTINGS_LOG_LINE_BYTES];
+
+    (void)snprintf(text,
+                   sizeof(text),
+                   "Auto-lock -> Lock (%s)",
+                   gui_settings_autolock_name(autolock));
+    (void)Service_Log_Post(SERVICE_LOG_LEVEL_INFO, gui_settings_log_tag, text);
+}
+
+/**
+ * @brief 向 GUI Service 发起回锁屏请求；遇切屏动画在途（SERVICE_BUSY）时挂起并在后续周期自动重试。
+ * @param[in] from_key true 表示由自定义锁屏按键发起，false 表示由无操作自动锁屏发起。
+ * @param[in] key_index from_key 为真时的键槽下标（0..2）。
+ */
+static void gui_settings_request_lock(bool from_key, uint8_t key_index)
+{
+    Service_StatusTypeDef status;
+
+    gui_settings_request_flush_if_dirty();
+    status = Service_GUI_LockScreen();
+    if (status == SERVICE_OK)
+    {
+        gui_settings_state.lock_apply_pending = false;
+        gui_settings_state.lock_pending_from_key = false;
+        gui_settings_state.autolock_timer_active = false;
+        if (from_key)
+        {
+            gui_settings_log_key_press(key_index, SETTINGS_KEY_ACTION_LOCK_SCREEN, false, false);
+        }
+        else
+        {
+            gui_settings_log_autolock_triggered(gui_settings_state.current.AutoLock);
+        }
+        return;
+    }
+
+    if (status == SERVICE_BUSY)
+    {
+        gui_settings_state.lock_apply_pending = true;
+        gui_settings_state.lock_pending_from_key = from_key;
+        gui_settings_state.lock_pending_key_index = key_index;
+        return;
+    }
+
+    gui_settings_state.lock_apply_pending = false;
+    gui_settings_state.lock_pending_from_key = false;
+}
+
+/**
  * @brief 按当前屏幕阶段与生效绑定执行单次自定义按键按下事件（仅在 GUI Task 调用）。
  * @param[in] key_id 自定义按键编号（SETTINGS_KEY_1..3）。
  * @param[in] screen_state 当前屏幕阶段（非 BOOT）。
@@ -535,12 +638,7 @@ static void gui_settings_dispatch_key(
             }
             else
             {
-                gui_settings_request_flush_if_dirty();
-                if (Service_GUI_LockScreen() == SERVICE_OK)
-                {
-                    gui_settings_state.autolock_timer_active = false;
-                    gui_settings_log_key_press(key_index, action, false, false);
-                }
+                gui_settings_request_lock(true, key_index);
             }
             break;
 
@@ -585,94 +683,37 @@ static void gui_settings_dispatch_key(
 }
 
 /**
- * @brief 停稳窗口到期后输出合并后的自定义按键绑定变更日志；净变化为 0 时不输出。
+ * @brief 停稳窗口到期后统一冲刷合并后的音量、自动锁屏与三键绑定变更日志；净变化为 0 时不输出。
  * @param[in] now_ms 当前系统毫秒时钟（1 kHz FreeRTOS tick）。
  */
-static void gui_settings_flush_key_logs_if_due(uint32_t now_ms)
+static void gui_settings_flush_coalesced_logs(uint32_t now_ms)
 {
     uint32_t i;
 
+    if (gui_settings_log_take_due(&gui_settings_state.volume_log,
+                                  gui_settings_state.current.VolumePercent,
+                                  now_ms))
+    {
+        gui_settings_log_volume(gui_settings_state.volume_log.last_logged);
+    }
+
+    if (gui_settings_log_take_due(&gui_settings_state.autolock_log,
+                                  (uint8_t)gui_settings_state.current.AutoLock,
+                                  now_ms))
+    {
+        gui_settings_log_autolock((Settings_AutoLockTypeDef)gui_settings_state.autolock_log.last_logged);
+    }
+
     for (i = 0U; i < SETTINGS_CUSTOM_KEY_COUNT; i++)
     {
-        if (!gui_settings_state.key_log_dirty[i])
+        if (gui_settings_log_take_due(&gui_settings_state.key_logs[i],
+                                      (uint8_t)gui_settings_state.current.KeyBindings[i],
+                                      now_ms))
         {
-            continue;
+            gui_settings_log_key_binding(
+                (uint8_t)i,
+                (Settings_KeyActionTypeDef)gui_settings_state.key_logs[i].last_logged);
         }
-
-        if ((uint32_t)(now_ms - gui_settings_state.key_log_dirty_tick_ms[i]) < SETTINGS_LOG_SETTLE_MS)
-        {
-            continue;
-        }
-
-        gui_settings_state.key_log_dirty[i] = false;
-        if (gui_settings_state.current.KeyBindings[i] != gui_settings_state.key_last_logged[i])
-        {
-            gui_settings_state.key_last_logged[i] = gui_settings_state.current.KeyBindings[i];
-            gui_settings_log_key_binding((uint8_t)i, gui_settings_state.key_last_logged[i]);
-        }
-    }
-}
-
-/**
- * @brief 输出一次自动锁屏触发日志。
- * @param[in] autolock 触发本次自动锁屏的档位枚举。
- */
-static void gui_settings_log_autolock_triggered(Settings_AutoLockTypeDef autolock)
-{
-    char text[SETTINGS_LOG_LINE_BYTES];
-
-    (void)snprintf(text,
-                   sizeof(text),
-                   "Auto-lock -> Lock (%s)",
-                   gui_settings_autolock_name(autolock));
-    (void)Service_Log_Post(SERVICE_LOG_LEVEL_INFO, gui_settings_log_tag, text);
-}
-
-/**
- * @brief 停稳窗口到期后输出合并后的自动锁屏档位日志；净变化为 0 时不输出。
- * @param[in] now_ms 当前系统毫秒时钟（1 kHz FreeRTOS tick）。
- */
-static void gui_settings_flush_autolock_log_if_due(uint32_t now_ms)
-{
-    if (!gui_settings_state.autolock_log_dirty)
-    {
-        return;
-    }
-
-    if ((uint32_t)(now_ms - gui_settings_state.autolock_log_dirty_tick_ms) < SETTINGS_LOG_SETTLE_MS)
-    {
-        return;
-    }
-
-    gui_settings_state.autolock_log_dirty = false;
-    if (gui_settings_state.current.AutoLock != gui_settings_state.autolock_last_logged)
-    {
-        gui_settings_state.autolock_last_logged = gui_settings_state.current.AutoLock;
-        gui_settings_log_autolock(gui_settings_state.autolock_last_logged);
-    }
-}
-
-/**
- * @brief 停稳窗口到期后输出合并后的音量日志；净变化为 0 时不输出。
- * @param[in] now_ms 当前系统毫秒时钟（1 kHz FreeRTOS tick）。
- */
-static void gui_settings_flush_volume_log_if_due(uint32_t now_ms)
-{
-    if (!gui_settings_state.volume_log_dirty)
-    {
-        return;
-    }
-
-    if ((uint32_t)(now_ms - gui_settings_state.volume_log_dirty_tick_ms) < SETTINGS_LOG_SETTLE_MS)
-    {
-        return;
-    }
-
-    gui_settings_state.volume_log_dirty = false;
-    if (gui_settings_state.current.VolumePercent != gui_settings_state.volume_last_logged)
-    {
-        gui_settings_state.volume_last_logged = gui_settings_state.current.VolumePercent;
-        gui_settings_log_volume(gui_settings_state.volume_last_logged);
     }
 }
 
@@ -719,11 +760,11 @@ static void gui_settings_poll_persist_status(uint32_t now_ms, bool *appearance_a
 
             if ((gui_settings_state.user_edited_mask & SETTINGS_FIELD_VOLUME) == 0U)
             {
-                gui_settings_state.volume_last_logged = gui_settings_state.current.VolumePercent;
+                gui_settings_state.volume_log.last_logged = gui_settings_state.current.VolumePercent;
             }
             if ((gui_settings_state.user_edited_mask & SETTINGS_FIELD_AUTOLOCK) == 0U)
             {
-                gui_settings_state.autolock_last_logged = gui_settings_state.current.AutoLock;
+                gui_settings_state.autolock_log.last_logged = (uint8_t)gui_settings_state.current.AutoLock;
             }
             {
                 uint32_t i;
@@ -732,7 +773,7 @@ static void gui_settings_poll_persist_status(uint32_t now_ms, bool *appearance_a
                 {
                     if ((gui_settings_state.user_edited_mask & gui_settings_key_field_bit((uint8_t)i)) == 0U)
                     {
-                        gui_settings_state.key_last_logged[i] = gui_settings_state.current.KeyBindings[i];
+                        gui_settings_state.key_logs[i].last_logged = (uint8_t)gui_settings_state.current.KeyBindings[i];
                     }
                 }
             }
@@ -778,14 +819,14 @@ void gui_settings_init(void)
 {
     (void)memset(&gui_settings_state, 0, sizeof(gui_settings_state));
     Settings_SnapshotRead(&gui_settings_state.current);
-    gui_settings_state.volume_last_logged = gui_settings_state.current.VolumePercent;
-    gui_settings_state.autolock_last_logged = gui_settings_state.current.AutoLock;
+    gui_settings_state.volume_log.last_logged = gui_settings_state.current.VolumePercent;
+    gui_settings_state.autolock_log.last_logged = (uint8_t)gui_settings_state.current.AutoLock;
     {
         uint32_t i;
 
         for (i = 0U; i < SETTINGS_CUSTOM_KEY_COUNT; i++)
         {
-            gui_settings_state.key_last_logged[i] = gui_settings_state.current.KeyBindings[i];
+            gui_settings_state.key_logs[i].last_logged = (uint8_t)gui_settings_state.current.KeyBindings[i];
         }
     }
     gui_settings_state.about_touch_last = Service_GUI_IsTouchAvailable();
@@ -891,6 +932,20 @@ void gui_settings_step(const Service_GUI_InputTypeDef *input)
                                             now_ms);
     }
 
+    if (gui_settings_state.lock_apply_pending)
+    {
+        if (had_user_activity && !gui_settings_state.lock_pending_from_key)
+        {
+            /* 自动锁屏挂起期间用户重新交互，取消挂起并交给下方重新计倒计时。 */
+            gui_settings_state.lock_apply_pending = false;
+        }
+        else
+        {
+            gui_settings_request_lock(gui_settings_state.lock_pending_from_key,
+                                      gui_settings_state.lock_pending_key_index);
+        }
+    }
+
     {
         Settings_KeyIdTypeDef key_id;
 
@@ -913,7 +968,9 @@ void gui_settings_step(const Service_GUI_InputTypeDef *input)
         const Service_GUI_ScreenStateTypeDef screen_state = Service_GUI_GetScreenState();
         const uint32_t timeout_ms = settings_autolock_timeout_ms(gui_settings_state.current.AutoLock);
 
-        if ((screen_state != SERVICE_GUI_SCREEN_MAIN) || (timeout_ms == 0U))
+        if ((screen_state != SERVICE_GUI_SCREEN_MAIN) ||
+            (timeout_ms == 0U) ||
+            gui_settings_state.lock_apply_pending)
         {
             gui_settings_state.autolock_timer_active = false;
         }
@@ -924,12 +981,7 @@ void gui_settings_step(const Service_GUI_InputTypeDef *input)
         }
         else if ((uint32_t)(now_ms - gui_settings_state.autolock_last_activity_ms) >= timeout_ms)
         {
-            gui_settings_request_flush_if_dirty();
-            if (Service_GUI_LockScreen() == SERVICE_OK)
-            {
-                gui_settings_state.autolock_timer_active = false;
-                gui_settings_log_autolock_triggered(gui_settings_state.current.AutoLock);
-            }
+            gui_settings_request_lock(false, 0U);
         }
     }
 
@@ -947,9 +999,7 @@ void gui_settings_step(const Service_GUI_InputTypeDef *input)
         gui_settings_sync_about(settings_visible);
     }
 
-    gui_settings_flush_volume_log_if_due(now_ms);
-    gui_settings_flush_autolock_log_if_due(now_ms);
-    gui_settings_flush_key_logs_if_due(now_ms);
+    gui_settings_flush_coalesced_logs(now_ms);
 }
 
 /**

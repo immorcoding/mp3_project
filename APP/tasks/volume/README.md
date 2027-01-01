@@ -2,7 +2,7 @@
 
 卷任务（Volume Task）接管 SD 的热插拔和挂载：消抖、关闸、对账、卸载与挂载、发布卷事件。用户任何时候拔卡都马上停止，读取中拔卡不再被吞，换卡、轻触卡槽、快速拔插都停在正确状态。Flash 的启动（基准、挂载、无文件系统时格式化）放在一次性的 Flash 启动任务里，所以 `MountFlash`（实测 3.3 至 8.3 s）期间插拔卡照常响应。依据 [ADR-0024](../../../docs/adr/0024-file-interface-concurrency.md) 的“卷生命周期”一节和 [ADR-0023](../../../docs/adr/0023-task-split-and-app-contract.md)；规则 STOR-8、STOR-9、ARC-21；决定来源 [#195](https://github.com/immorcoding/mp3_project/issues/195)、[#189](https://github.com/immorcoding/mp3_project/issues/189)。
 
-卷任务只管“卷在不在”，不碰具体的文件读写，也不碰曲库、音频流、界面数据：这些是订阅者的事（目前是音频读取任务、前台任务和后台任务，见 [音频读取任务](../audio_reader/README.md)、[前台任务](../foreground/README.md)、[后台任务](../background/README.md)；Storage Task 随 #220 删除）。加应用时卷任务和卷事件都不改。
+卷任务只管“卷在不在”以及挂载时同步发布的只读卷容量快照，不碰具体的文件读写，也不碰曲库、音频流、界面数据：这些是订阅者的事（目前是音频读取任务、前台任务和后台任务，见 [音频读取任务](../audio_reader/README.md)、[前台任务](../foreground/README.md)、[后台任务](../background/README.md)；Storage Task 随 #220 删除）。常规新应用仅通过订阅卷事件或只读查询卷状态/容量快照接入，不改动卷任务主循环。
 
 ## 目录
 
@@ -21,6 +21,8 @@
 
 - `volume_status(volume)`（`volume_event.h`）：返回 `{Mounted, Sequence}`，读一个 32 位字，**不拿锁**，任何任务可调用。它只回答“卷变过没有”，不用来判断现在能不能调文件接口（调用者看文件接口的返回值，`NO_MEDIA`、`NOT_READY`、`INVALID_HANDLE` 不是文件错误，先看卷序号）。取代了已在前台一次切（#218）删除的 `storage_task_sd_is_ready/mounted()`。
 - `volume_subscribe(task, notify_index, flag)`：订阅者在**自己任务入口**调用一行；`VOLUME_SUBSCRIBER_MAX`（4，配置常量）个以内，完全相同的登记幂等，超出返回假。登记后**先比对一次序号**。
+- `volume_event_capacity(volume, capacity_bytes)`（`volume_event.h`）：无锁只读查询指定卷的最近已发布总容量（字节数），采用奇偶顺序号（seqlock）保证 64 位值一致性，供设置应用 About 卡片等展示本机容量而无需触碰文件接口；未发布、卷已消失或卷号越界返回 `false` 且不修改 `*capacity_bytes`。
+- `volume_event_set_capacity(volume, capacity_bytes)`（`volume_event.h`）：仅由卷发布者在 `volume_publish_ready()` 之前写入本卷总容量；`volume_publish_gone()` 发布卷消失后自动清零。不属于订阅者调用接口。
 - `volume_publish_ready/gone(volume)`：只给发布者：SD 只有卷任务，Flash 只有 Flash 启动任务。不属于公开 Interface，订阅者不调用。
 - `volume_task()`：由 `app_tasks.c` 静态创建的任务入口。
 

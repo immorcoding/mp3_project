@@ -14,6 +14,7 @@
 #define GUI_SERVICE_VIEW_H
 
 #include "Service/service.h"
+#include "Service/gui/gui_service_config.h"
 #include "lvgl.h"
 
 /** @brief Boot Screen 句柄；Boot 切走后被删除，句柄回到 NULL。 */
@@ -52,35 +53,29 @@ typedef struct
     lv_obj_t *next_button;        /**< 下一首。 */
 } Service_GUI_ViewMusicTypeDef;
 
-/** @brief Settings 页静态元素数量上限（与 view/ 和 main/settings 共用）。 */
-#define SERVICE_GUI_VIEW_SETTINGS_VOLUME_SEGMENTS   (10U)
-#define SERVICE_GUI_VIEW_SETTINGS_AUTOLOCK_OPTIONS  (4U)
-#define SERVICE_GUI_VIEW_SETTINGS_CUSTOM_KEYS       (3U)
-#define SERVICE_GUI_VIEW_SETTINGS_ABOUT_ROWS        (5U)
-
 /** @brief Settings 页句柄（A 版分组直达卡片）。 */
 typedef struct
 {
-    lv_obj_t *scroll_container;                                           /**< 单一纵向滚动容器（横向滚动链冒泡至 pager）。 */
-    lv_obj_t *session_only_badge;                                         /**< 页头 Session only 胶囊；正常隐藏。 */
-    lv_obj_t *appearance_value;                                           /**< Appearance 当前值回显 Label。 */
-    lv_obj_t *appearance_solid_btn;                                       /**< Solid 分段按钮。 */
-    lv_obj_t *appearance_solid_label;                                     /**< Solid 按钮文字 Label。 */
-    lv_obj_t *appearance_default_btn;                                     /**< Default 分段按钮。 */
-    lv_obj_t *appearance_default_label;                                   /**< Default 按钮文字 Label。 */
-    lv_obj_t *volume_value;                                               /**< Volume 百分比回显 Label。 */
-    lv_obj_t *volume_down_btn;                                            /**< Volume `-` 步进按钮。 */
-    lv_obj_t *volume_up_btn;                                              /**< Volume `+` 步进按钮。 */
-    lv_obj_t *volume_seg_btns[SERVICE_GUI_VIEW_SETTINGS_VOLUME_SEGMENTS]; /**< 10 格分段音量柱点击热区。 */
-    lv_obj_t *volume_seg_bars[SERVICE_GUI_VIEW_SETTINGS_VOLUME_SEGMENTS]; /**< 10 格分段音量柱视觉色条。 */
-    lv_obj_t *autolock_value;                                             /**< Auto-Lock 当前档位回显 Label。 */
-    lv_obj_t *autolock_btns[SERVICE_GUI_VIEW_SETTINGS_AUTOLOCK_OPTIONS];  /**< Auto-Lock 四联按钮。 */
-    lv_obj_t *autolock_labels[SERVICE_GUI_VIEW_SETTINGS_AUTOLOCK_OPTIONS];/**< Auto-Lock 四联按钮文字 Label。 */
-    lv_obj_t *key_prev_btns[SERVICE_GUI_VIEW_SETTINGS_CUSTOM_KEYS];       /**< Key 1..3 向前切换按钮。 */
-    lv_obj_t *key_action_btns[SERVICE_GUI_VIEW_SETTINGS_CUSTOM_KEYS];     /**< Key 1..3 中间动作按钮。 */
-    lv_obj_t *key_action_labels[SERVICE_GUI_VIEW_SETTINGS_CUSTOM_KEYS];   /**< Key 1..3 动作名称 Label。 */
-    lv_obj_t *key_next_btns[SERVICE_GUI_VIEW_SETTINGS_CUSTOM_KEYS];       /**< Key 1..3 向后切换按钮。 */
-    lv_obj_t *about_values[SERVICE_GUI_VIEW_SETTINGS_ABOUT_ROWS];         /**< About 5 行只读右值 Label。 */
+    lv_obj_t *scroll_container;                                       /**< 单一纵向滚动容器（横向滚动链冒泡至 pager）。 */
+    lv_obj_t *session_only_badge;                                     /**< 页头 Session only 胶囊；正常隐藏。 */
+    lv_obj_t *appearance_value;                                       /**< Appearance 当前值回显 Label。 */
+    lv_obj_t *appearance_solid_btn;                                   /**< Solid 分段按钮。 */
+    lv_obj_t *appearance_solid_label;                                 /**< Solid 按钮文字 Label。 */
+    lv_obj_t *appearance_default_btn;                                 /**< Default 分段按钮。 */
+    lv_obj_t *appearance_default_label;                               /**< Default 按钮文字 Label。 */
+    lv_obj_t *volume_value;                                           /**< Volume 百分比回显 Label。 */
+    lv_obj_t *volume_down_btn;                                        /**< Volume `-` 步进按钮。 */
+    lv_obj_t *volume_up_btn;                                          /**< Volume `+` 步进按钮。 */
+    lv_obj_t *volume_seg_btns[SERVICE_GUI_SETTINGS_VOLUME_SEGMENTS];  /**< 10 格分段音量柱点击热区。 */
+    lv_obj_t *volume_seg_bars[SERVICE_GUI_SETTINGS_VOLUME_SEGMENTS];  /**< 10 格分段音量柱视觉色条。 */
+    lv_obj_t *autolock_value;                                         /**< Auto-Lock 当前档位回显 Label。 */
+    lv_obj_t *autolock_btns[SERVICE_GUI_SETTINGS_AUTOLOCK_OPTIONS];   /**< Auto-Lock 四联按钮。 */
+    lv_obj_t *autolock_labels[SERVICE_GUI_SETTINGS_AUTOLOCK_OPTIONS]; /**< Auto-Lock 四联按钮文字 Label。 */
+    lv_obj_t *key_prev_btns[SERVICE_GUI_SETTINGS_CUSTOM_KEYS];        /**< Key 1..3 向前切换按钮。 */
+    lv_obj_t *key_action_btns[SERVICE_GUI_SETTINGS_CUSTOM_KEYS];      /**< Key 1..3 中间动作按钮。 */
+    lv_obj_t *key_action_labels[SERVICE_GUI_SETTINGS_CUSTOM_KEYS];    /**< Key 1..3 动作名称 Label。 */
+    lv_obj_t *key_next_btns[SERVICE_GUI_SETTINGS_CUSTOM_KEYS];        /**< Key 1..3 向后切换按钮。 */
+    lv_obj_t *about_values[SERVICE_GUI_SETTINGS_ABOUT_ROWS];          /**< About 5 行只读右值 Label。 */
 } Service_GUI_ViewSettingsTypeDef;
 
 /** @brief 全部 Screen 的句柄集合。 */
