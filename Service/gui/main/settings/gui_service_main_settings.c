@@ -33,6 +33,9 @@
 /** @brief Settings 页句柄，prepare 时取得。 */
 static const Service_GUI_ViewSettingsTypeDef *service_gui_main_settings_view;
 
+/** @brief About 卡片 Internal Flash 右值当前是否处于 Accent 强调色状态。 */
+static bool service_gui_main_settings_flash_accent;
+
 /**
  * @brief 仅在文本变化时写入 Label，避免无谓重绘。
  * @param[in,out] label 目标 Label。
@@ -233,6 +236,7 @@ Service_StatusTypeDef service_gui_main_settings_prepare(void)
     }
 
     service_gui_main_settings_view = settings;
+    service_gui_main_settings_flash_accent = false;
 
     lv_obj_add_event_cb(settings->appearance_solid_btn, service_gui_main_settings_on_clicked, LV_EVENT_CLICKED, NULL);
     lv_obj_add_event_cb(settings->appearance_default_btn, service_gui_main_settings_on_clicked, LV_EVENT_CLICKED, NULL);
@@ -350,6 +354,47 @@ Service_StatusTypeDef service_gui_main_settings_apply(
                                    : (SERVICE_GUI_SETTINGS_KEY_ACTION_COUNT - 1U);
 
         service_gui_main_settings_set_label_text(settings->key_action_labels[i], key_action_names[action]);
+    }
+
+    return SERVICE_OK;
+}
+
+/**
+ * @brief 按纯显示参数刷新 About 卡片 5 行只读文本及 Internal Flash 强调色。
+ * @param[in] about About 5 行纯显示文本与 Internal Flash 强调色标志。
+ * @retval SERVICE_OK 已刷新显示。
+ * @retval SERVICE_INVALID_PARAM about 为空。
+ * @retval SERVICE_NOT_READY Settings 视图尚未 prepare。
+ */
+Service_StatusTypeDef service_gui_main_settings_apply_about(
+    const Service_GUI_SettingsAboutTypeDef *about)
+{
+    const Service_GUI_ViewSettingsTypeDef *settings = service_gui_main_settings_view;
+
+    if (about == NULL)
+    {
+        return SERVICE_INVALID_PARAM;
+    }
+
+    if (!service_gui_main_settings_handles_ready(settings))
+    {
+        return SERVICE_NOT_READY;
+    }
+
+    service_gui_main_settings_set_label_text(settings->about_values[0], about->firmware);
+    service_gui_main_settings_set_label_text(settings->about_values[1], about->sd_card);
+    service_gui_main_settings_set_label_text(settings->about_values[2], about->internal_flash);
+    service_gui_main_settings_set_label_text(settings->about_values[3], about->mcu_temp);
+    service_gui_main_settings_set_label_text(settings->about_values[4], about->touch_font);
+
+    if (about->internal_flash_accent != service_gui_main_settings_flash_accent)
+    {
+        service_gui_main_settings_flash_accent = about->internal_flash_accent;
+        service_gui_theme_style_replace(
+            settings->about_values[2],
+            SERVICE_GUI_THEME_TEXT,
+            about->internal_flash_accent ? SERVICE_GUI_THEME_ACCENT : SERVICE_GUI_THEME_INK,
+            LV_PART_MAIN | LV_STATE_DEFAULT);
     }
 
     return SERVICE_OK;

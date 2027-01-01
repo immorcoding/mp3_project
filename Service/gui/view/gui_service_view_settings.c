@@ -441,6 +441,7 @@ static void service_gui_view_settings_create_about_card(
 
         lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(row, 6, LV_PART_MAIN | LV_STATE_DEFAULT);
         if (i > 0U)
         {
             lv_obj_set_style_pad_top(row, 4, LV_PART_MAIN | LV_STATE_DEFAULT);
@@ -454,6 +455,9 @@ static void service_gui_view_settings_create_about_card(
             row, about_keys[i], &lv_font_montserrat_10, SERVICE_GUI_THEME_INK, SERVICE_GUI_VIEW_SETTINGS_SUBTEXT_OPA);
         value_label = service_gui_view_settings_create_label(
             row, "", &lv_font_montserrat_10, SERVICE_GUI_THEME_INK, LV_OPA_COVER);
+        lv_obj_set_flex_grow(value_label, 1);
+        lv_obj_set_height(value_label, lv_font_get_line_height(&lv_font_montserrat_10));
+        lv_label_set_long_mode(value_label, LV_LABEL_LONG_DOT);
         lv_obj_set_style_text_align(value_label, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN | LV_STATE_DEFAULT);
         settings->about_values[i] = value_label;
     }

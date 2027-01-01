@@ -4,8 +4,8 @@
 
 ## 公开 Interface
 
-- `Platform_Temp_Init()`：启动时校准当前 PCB 的 ADC3 温度采样通道；
-- `Platform_Temp_Read()`：在初始化后读取当前 MCU 结温，输出单位为毫摄氏度。
+- `Platform_Temp_Init()`：启动时校准当前 PCB 的 ADC3 温度采样通道（并发访问返回 `PLATFORM_BUSY`）；
+- `Platform_Temp_Read()`：在初始化后读取当前 MCU 结温，输出单位为毫摄氏度；内部使用无锁原子忙标志保护 `hadc3` 不被 `Monitor Task` 与 `Foreground Task` 并发踩踏，遇并发访问直接返回 `PLATFORM_BUSY` 由调用方延后重试。
 
 ## 编译期依赖与装配
 

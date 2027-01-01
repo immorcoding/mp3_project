@@ -18,6 +18,11 @@
 #define SETTINGS_LOG_SETTLE_MS          (500U)          /* 连续调音量时的停稳日志合并窗口，单位毫秒（避免连按刷爆消息池）。 */
 #define SETTINGS_LOG_LINE_BYTES         (128U)          /* 单条 SETTINGS 日志文本缓冲容量（含结尾 NUL），与 Service Log 对齐。 */
 
+/* settings_foreground.c */
+#define SETTINGS_TEMP_SAMPLE_PERIOD_MS  (2000U)         /* Settings 页前台可见时的低频 MCU 结温采样周期，单位毫秒。 */
+#define SETTINGS_TEMP_BUSY_RETRY_MS     (20U)           /* 结温 ADC 正忙（Monitor 采样中）时的短重试延迟，单位毫秒。 */
+#define SETTINGS_CELL_LOCK_RETRY_MS     (1U)            /* 需求格锁忙未读到时的前台重试延迟，单位毫秒（ARC-24）。 */
+
 /* settings_persistence.c */
 #define SETTINGS_SLOT_A_PATH            "SETTINGA.DAT"  /* 机内盘根目录双槽文件 A（相对路径，禁带盘符与前导斜杠）。 */
 #define SETTINGS_SLOT_B_PATH            "SETTINGB.DAT"  /* 机内盘根目录双槽文件 B（相对路径，禁带盘符与前导斜杠）。 */

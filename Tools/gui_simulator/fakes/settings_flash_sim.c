@@ -30,9 +30,10 @@
 #include "Service/filesystem/filesystem_types.h"
 #include "fakes/music_sim.h"
 
-#define SETTINGS_SIM_MAX_FILES    (2U)
-#define SETTINGS_SIM_MAX_HANDLES  (2U)
-#define SETTINGS_SIM_FILE_BYTES   (64U)
+#define SETTINGS_SIM_MAX_FILES         (2U)
+#define SETTINGS_SIM_MAX_HANDLES       (2U)
+#define SETTINGS_SIM_FILE_BYTES        (64U)
+#define SETTINGS_SIM_SD_CAPACITY_BYTES (31914983424ULL) /* 典型 32 GB SD 卡（29.7 GB）。 */
 
 /** @brief 模拟机内盘上的单个内存文件槽。 */
 typedef struct
@@ -186,6 +187,30 @@ Volume_StatusTypeDef volume_status(Volume_IdTypeDef volume)
     }
 
     return status;
+}
+
+/**
+ * @brief 模拟器卷容量快照查询：SD 挂载时返回固定容量（29.7 GB），未挂载或 Flash 返回 0。
+ * @param[in] volume 卷编号。
+ * @param[out] capacity_bytes 输出字节数。
+ * @retval true 读到模拟容量。
+ * @retval false 卷号越界或指针为空。
+ */
+bool volume_event_capacity(Volume_IdTypeDef volume, uint64_t *capacity_bytes)
+{
+    if (((unsigned)volume >= (unsigned)VOLUME_ID_COUNT) || (capacity_bytes == NULL))
+    {
+        return false;
+    }
+
+    if (volume == VOLUME_ID_SD)
+    {
+        *capacity_bytes = music_sim_mounted() ? SETTINGS_SIM_SD_CAPACITY_BYTES : 0ULL;
+        return true;
+    }
+
+    *capacity_bytes = 0ULL;
+    return true;
 }
 
 /**
