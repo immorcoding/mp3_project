@@ -70,6 +70,13 @@ typedef struct
     lv_obj_t *summary;
     lv_obj_t *message;
     lv_obj_t *grid;
+    lv_obj_t *card;          /**< 与网格第一本共用同一个选择下标。 */
+    lv_obj_t *mini;
+    lv_obj_t *mini_title;
+    lv_obj_t *card_title;
+    lv_obj_t *chapter;
+    lv_obj_t *percent;
+    lv_obj_t *progress;
     lv_obj_t *save_tip[2];    /**< 同步显示在书架和阅读层的非阻塞提示。 */
     lv_obj_t *name_tip;       /**< 长按时临时显示全名，独立于滚动内容。 */
     lv_obj_t *cover[SERVICE_GUI_BOOKS_MAX];

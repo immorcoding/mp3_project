@@ -15,8 +15,17 @@ typedef struct
     uint32_t Tail;
 } Books_FingerprintTypeDef;
 
+/** @brief 只供书架显示，定位始终取原文页首。 */
 typedef struct
 {
+    uint16_t Progress; /**< 页面可见时的千分比。 */
+    char Chapter[BOOKS_PREVIEW_BYTES]; /**< 空串表示未取得章名。 */
+} Books_PreviewTypeDef;
+
+typedef struct
+{
+    uint64_t ReadOrder; /**< GUI 从开机起累计，后台保存前加上已载入档案的基数。 */
+    Books_PreviewTypeDef Preview;
     Books_FingerprintTypeDef Identity;
     char Path[SERVICE_FILESYSTEM_PATH_MAX_BYTES + 1U]; /**< 空路径专指阅读偏好。 */
     uint64_t Offset;
@@ -39,6 +48,7 @@ typedef struct
 typedef struct
 {
     Books_EncodingTypeDef Encoding;
+    Books_PreviewTypeDef Preview;
     bool Candidate; /**< 路径命中，仍需比对内容。 */
     uint32_t Rewind;
     uint64_t Order; /**< 仅验明身份后非零。 */

@@ -11,6 +11,7 @@
 #include <string.h>
 
 static uint16_t visible_count;
+static uint16_t source_index[SERVICE_GUI_BOOKS_MAX];
 static lv_point_t press_origin;
 static bool dragged;
 
@@ -29,7 +30,11 @@ void service_gui_books_event(lv_event_t *event)
     lv_event_code_t code = lv_event_get_code(event);
     if (code == LV_EVENT_DRAW_MAIN)
     {
-        service_gui_book_cover_draw(event, index);
+        lv_obj_t *target = lv_event_get_target(event);
+        if (target != books->card)
+        {
+            service_gui_book_cover_draw(event, target == books->mini ? SERVICE_GUI_BOOKS_MAX : index);
+        }
     }
     else if (code == LV_EVENT_PRESSED)
     {
@@ -50,7 +55,7 @@ void service_gui_books_event(lv_event_t *event)
     }
     else if ((code == LV_EVENT_SHORT_CLICKED) && !dragged)
     {
-        service_gui_input_post(SERVICE_GUI_INPUT_BOOK_SELECT, index);
+        service_gui_input_post(SERVICE_GUI_INPUT_BOOK_SELECT, source_index[index]);
     }
     else if ((code == LV_EVENT_LONG_PRESSED) && !dragged)
     {
@@ -61,7 +66,7 @@ void service_gui_books_event(lv_event_t *event)
         lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
 
         lv_area_t bounds;
-        lv_obj_get_coords(books->cover[index], &bounds);
+        lv_obj_get_coords(lv_event_get_target(event), &bounds);
         bool above = lv_area_get_height(&bounds) / 2 + bounds.y1 > (int)SERVICE_GUI_HEIGHT / 2;
         lv_obj_t *tip = books->name_tip;
         lv_obj_clear_flag(tip, LV_OBJ_FLAG_HIDDEN);
@@ -107,6 +112,55 @@ static void books_set_title(lv_obj_t *title, const char *text)
 }
 
 /**
+ * @brief 新的书籍次序不继承旧按压；等到手指抬起才恢复命中。
+ * @param[in,out] target 卡片或封面。
+ */
+static void books_release(lv_obj_t *target)
+{
+    if (lv_obj_has_state(target, LV_STATE_PRESSED))
+    {
+        lv_indev_t *indev = NULL;
+        while ((indev = lv_indev_get_next(indev)) != NULL)
+        {
+            if (lv_indev_get_type(indev) == LV_INDEV_TYPE_POINTER)
+            {
+                lv_indev_wait_release(indev);
+            }
+        }
+        lv_obj_clear_state(target, LV_STATE_PRESSED);
+    }
+}
+
+/**
+ * @brief 第一项有已确认的记录才显示卡片。标题和进度随本次排序一起更新。
+ * @param[in] books 书架句柄。
+ * @param[in] first 首本已读书，空指针隐藏。
+ */
+static void books_card_apply(const Service_GUI_ViewBooksTypeDef *books, const Service_GUI_BookTypeDef *first)
+{
+    books_release(books->card);
+    if (!first)
+    {
+        lv_obj_add_flag(books->card, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    service_gui_book_cover_apply(books->mini, SERVICE_GUI_BOOKS_MAX, first->Title);
+    lv_label_set_text(books->mini_title, first->Title);
+    if (first->Folder)
+    {
+        lv_label_set_text_fmt(books->card_title, "%s / %s", first->Title, first->Folder);
+    }
+    else
+    {
+        lv_label_set_text(books->card_title, first->Title);
+    }
+    lv_label_set_text(books->chapter, first->Chapter);
+    lv_label_set_text_fmt(books->percent, "%u.%u%%", first->Progress / 10U, first->Progress % 10U);
+    lv_bar_set_value(books->progress, first->Progress, LV_ANIM_OFF);
+    lv_obj_clear_flag(books->card, LV_OBJ_FLAG_HIDDEN);
+}
+
+/**
  * @brief 同步应用整架显示数据。换卡取消原有命中，滚回顶部，LVGL 拷贝文字。
  * @param[in] items 显示项，空架可为 NULL。
  * @param[in] count 书籍数量。
@@ -129,7 +183,7 @@ Service_StatusTypeDef Service_GUI_BooksApply(const Service_GUI_BookTypeDef *item
     }
     for (uint16_t i = 0U; i < count; ++i)
     {
-        if ((items[i].Title == NULL) || (items[i].Folder == NULL))
+        if (!items[i].Title || (items[i].Index >= count) || (items[i].Progress > SERVICE_GUI_SEEK_SCALE))
         {
             return SERVICE_INVALID_PARAM;
         }
@@ -137,27 +191,42 @@ Service_StatusTypeDef Service_GUI_BooksApply(const Service_GUI_BookTypeDef *item
     lv_obj_add_flag(books->name_tip, LV_OBJ_FLAG_HIDDEN);
     lv_label_set_text(books->summary, summary);
     lv_label_set_text(books->message, message);
+    bool recent = count && items[0].Chapter;
+    /* 同书在迟到的身份核验、页首提交后更新进度时，不打断正在浏览的网格。 */
+    bool reset_scroll = !recent || (count != visible_count) || lv_obj_has_flag(books->card, LV_OBJ_FLAG_HIDDEN) ||
+                        (items[0].Index != source_index[0]);
+    books_card_apply(books, recent ? items : NULL);
     for (uint16_t i = 0U; (i < visible_count) || (i < count); ++i)
     {
-        if (lv_obj_has_state(books->cover[i], LV_STATE_PRESSED))
-        {
-            /* 仅重置命中会让仍按着的手指在下次采样时重新按下新封面。 */
-            lv_indev_t *indev = NULL;
-            while ((indev = lv_indev_get_next(indev)) != NULL)
-            {
-                if (lv_indev_get_type(indev) == LV_INDEV_TYPE_POINTER)
-                {
-                    lv_indev_wait_release(indev);
-                }
-            }
-        }
-        lv_obj_clear_state(books->cover[i], LV_STATE_CHECKED | LV_STATE_PRESSED);
+        books_release(books->cover[i]);
         lv_obj_clear_state(books->caption[i], LV_STATE_CHECKED);
         if (i < count)
         {
+            source_index[i] = items[i].Index;
             service_gui_book_cover_apply(books->cover[i], i, items[i].Title);
             books_set_title(books->title[i], items[i].Title);
-            lv_label_set_text(books->caption[i], items[i].Folder);
+            lv_coord_t y = 3 + (i / SERVICE_GUI_BOOKS_COLUMNS) * SERVICE_GUI_BOOKS_PITCH_Y +
+                           (recent ? SERVICE_GUI_BOOKS_CARD_GAP : 0);
+            lv_obj_set_y(books->cover[i], y);
+            lv_obj_set_y(books->caption[i], y + SERVICE_GUI_BOOKS_HEIGHT + 1);
+            if (items[i].Chapter)
+            {
+                const char *folder = items[i].Folder;
+                if (folder && (items[i].Progress == SERVICE_GUI_SEEK_SCALE))
+                {
+                    lv_label_set_text_fmt(books->caption[i], "100%% %s", folder);
+                }
+                else
+                {
+                    lv_label_set_text_fmt(books->caption[i], "%u.%u%%%s%s", items[i].Progress / 10U,
+                                          items[i].Progress % 10U, folder ? " " : "", folder ? folder : "");
+                }
+                lv_obj_add_state(books->caption[i], LV_STATE_CHECKED);
+            }
+            else
+            {
+                lv_label_set_text(books->caption[i], items[i].Folder ? items[i].Folder : "Unread");
+            }
             lv_obj_clear_flag(books->cover[i], LV_OBJ_FLAG_HIDDEN);
             lv_obj_clear_flag(books->caption[i], LV_OBJ_FLAG_HIDDEN);
         }
@@ -168,7 +237,10 @@ Service_StatusTypeDef Service_GUI_BooksApply(const Service_GUI_BookTypeDef *item
         }
     }
     visible_count = count;
-    lv_obj_scroll_to_y(books->grid, 0, LV_ANIM_OFF);
+    if (reset_scroll)
+    {
+        lv_obj_scroll_to_y(books->grid, 0, LV_ANIM_OFF);
+    }
     return SERVICE_OK;
 }
 

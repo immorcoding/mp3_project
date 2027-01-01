@@ -76,6 +76,87 @@ static void books_create_item(Service_GUI_ViewBooksTypeDef *books, uint16_t inde
 }
 
 /**
+ * @brief 卡片里的书名和章名各占一行，超长时只在此处省略。
+ * @param[in] card 卡片对象。
+ * @param[in] y 在卡片内的纵坐标。
+ * @return 不截获手势的常驻标签。
+ */
+static lv_obj_t *books_card_line(lv_obj_t *card, lv_coord_t y)
+{
+    const lv_font_t *font = service_gui_font_track_text();
+    lv_obj_t *label = books_label(card, font, "");
+    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN);
+    lv_obj_set_pos(label, 65, y);
+    lv_obj_set_size(label, 142, lv_font_get_line_height(font));
+    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+    return label;
+}
+
+/**
+ * @brief 在滚动区顶端创建整块可点的续读卡片，缩略图只接收绘制事件。
+ * @param[in,out] books 常驻书架句柄。
+ */
+static void books_create_card(Service_GUI_ViewBooksTypeDef *books)
+{
+    lv_obj_t *card = lv_obj_create(books->grid);
+    books->card = card;
+    lv_obj_remove_style_all(card);
+    lv_obj_set_pos(card, 11, 3);
+    lv_obj_set_size(card, 218, 78);
+    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_style_radius(card, 10, LV_PART_MAIN);
+    service_gui_theme_style_add(card, SERVICE_GUI_THEME_BG, SERVICE_GUI_THEME_GROUND, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(card, 195, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(card, 235, LV_STATE_PRESSED);
+    service_gui_theme_style_add(card, SERVICE_GUI_THEME_BORDER, SERVICE_GUI_THEME_INK, LV_PART_MAIN);
+    lv_obj_set_style_border_width(card, 1, LV_PART_MAIN);
+    lv_obj_set_style_border_opa(card, 65, LV_PART_MAIN);
+    lv_obj_set_style_border_opa(card, LV_OPA_COVER, LV_STATE_PRESSED);
+    lv_obj_add_event_cb(card, service_gui_books_event, LV_EVENT_ALL, NULL);
+
+    lv_obj_t *mini = lv_obj_create(card);
+    books->mini = mini;
+    lv_obj_remove_style_all(mini);
+    lv_obj_clear_flag(mini, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_pos(mini, 9, 7);
+    lv_obj_set_size(mini, 44, 62);
+    lv_obj_set_style_radius(mini, 3, LV_PART_MAIN);
+    lv_obj_set_style_clip_corner(mini, true, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(mini, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_add_event_cb(mini, service_gui_books_event, LV_EVENT_DRAW_MAIN, NULL);
+    books->mini_title = lv_label_create(mini);
+    lv_obj_remove_style_all(books->mini_title);
+    lv_obj_set_style_text_font(books->mini_title, service_gui_font_track_text(), LV_PART_MAIN);
+    lv_obj_set_style_text_align(books->mini_title, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_set_size(books->mini_title, 37, service_gui_font_track_text()->line_height);
+    lv_label_set_long_mode(books->mini_title, LV_LABEL_LONG_DOT);
+    lv_obj_align(books->mini_title, LV_ALIGN_TOP_MID, 2, 5);
+
+    lv_obj_t *action = books_label(card, &lv_font_montserrat_12, "Continue  >");
+    lv_obj_set_pos(action, 65, 6);
+    books->percent = books_label(card, &lv_font_montserrat_12, "");
+    lv_obj_align(books->percent, LV_ALIGN_TOP_RIGHT, -9, 6);
+    service_gui_theme_style_replace(action, SERVICE_GUI_THEME_TEXT, SERVICE_GUI_THEME_ACCENT, LV_PART_MAIN);
+    service_gui_theme_style_replace(books->percent, SERVICE_GUI_THEME_TEXT, SERVICE_GUI_THEME_ACCENT, LV_PART_MAIN);
+    books->card_title = books_card_line(card, 23);
+    books->chapter = books_card_line(card, 42);
+    lv_obj_set_style_text_opa(books->chapter, 205, LV_PART_MAIN);
+
+    lv_obj_t *bar = lv_bar_create(card);
+    books->progress = bar;
+    lv_obj_remove_style_all(bar);
+    lv_obj_clear_flag(bar, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_pos(bar, 65, 65);
+    lv_obj_set_size(bar, 142, 3);
+    service_gui_theme_style_add(bar, SERVICE_GUI_THEME_BG, SERVICE_GUI_THEME_INK, LV_PART_MAIN);
+    service_gui_theme_style_add(bar, SERVICE_GUI_THEME_BG, SERVICE_GUI_THEME_ACCENT, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_opa(bar, 50, LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_INDICATOR);
+    lv_bar_set_range(bar, 0, SERVICE_GUI_SEEK_SCALE);
+}
+
+/**
  * @brief 创建固定标题和可纵滑书架，横滑仍由 Main 处理，整个产品周期内复用控件。
  * @param[out] view Main 的句柄集合。
  * @param[in] page Books 既有透明页。
@@ -98,6 +179,7 @@ void service_gui_view_books_create(Service_GUI_ViewTypeDef *view, lv_obj_t *page
     lv_obj_set_scroll_dir(books->grid, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(books->grid, LV_SCROLLBAR_MODE_OFF);
     lv_obj_clear_flag(books->grid, LV_OBJ_FLAG_SCROLL_ELASTIC | LV_OBJ_FLAG_SCROLL_MOMENTUM);
+    books_create_card(books);
     for (uint16_t i = 0U; i < SERVICE_GUI_BOOKS_MAX; ++i)
     {
         books_create_item(books, i);

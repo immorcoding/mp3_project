@@ -60,7 +60,10 @@ typedef struct
 typedef struct
 {
     const char *Title;
-    const char *Folder;
+    const char *Folder;  /**< Books 根目录的书传空指针。 */
+    const char *Chapter; /**< 无记录时为空指针，否则为单行章名或状态。 */
+    uint16_t Progress;   /**< 全书千分比，末页为满量程。 */
+    uint16_t Index; /**< 原始架内下标，重排后仍以此值发 BOOK_SELECT。 */
 } Service_GUI_BookTypeDef;
 
 #define SERVICE_GUI_BOOKS_MAX 30U  /* 书架最多保留的控件组。 */

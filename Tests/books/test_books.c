@@ -23,6 +23,9 @@
 static Volume_StatusTypeDef sd;
 static Volume_StatusTypeDef flash;
 static bool two_books;
+static char card_chapter[256];
+static uint16_t card_progress;
+static char first_folder[SERVICE_FILESYSTEM_PATH_MAX_BYTES + 1U];
 static const char *files[64];
 static size_t cursor;
 static char parent[256];
@@ -138,6 +141,9 @@ Service_StatusTypeDef Service_GUI_BooksApply(const Service_GUI_BookTypeDef *item
 {
     assert(items != NULL && count <= SERVICE_GUI_BOOKS_MAX && summary != NULL && message != NULL);
     shown = count;
+    strcpy(card_chapter, count && items[0].Chapter ? items[0].Chapter : "");
+    card_progress = count ? items[0].Progress : 0;
+    strcpy(first_folder, count && items[0].Folder ? items[0].Folder : "");
     strcpy(shelf_message, message);
     return SERVICE_OK;
 }
@@ -1248,6 +1254,8 @@ static void test_resume(void)
     assert(gui_resume_position(0, &offset_a, &size, &first_order));
     assert(gui_resume_position(1, &offset_b, &size, &second_order));
     assert(size == 100 && offset_a == 32 && offset_b == 64 && first_order < second_order);
+    assert(shown == 2 && strcmp(first_folder, "Z") == 0);
+    assert(card_progress == 640 && !strcmp(card_chapter, "No chapters found"));
     painted = 0;
     interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
     assert(painted == 1);
@@ -1335,6 +1343,7 @@ static void test_identity(void)
         }
         sd.Sequence += 2;
         restart_reader();
+        assert(!card_chapter[0]);
         interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
         assert(text[0] == book[0]);
         interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
@@ -1683,6 +1692,92 @@ static void test_index_unmount(void)
 }
 
 /**
+ * @brief 在假机内盘构造早期格式的槽或损坏摘要；重算校验后只能由内容检查判定。
+ * @param[in,out] data 512 字节槽。
+ */
+static void seal_record(uint8_t *data)
+{
+    uint32_t crc = books_crc32(data, 508);
+    for (unsigned j = 0; j < 4; ++j)
+    {
+        data[508 + j] = (uint8_t)(crc >> (8U * j));
+    }
+}
+
+/**
+ * @brief 保留早期 BKS1 的相对路径、页首和代次。新版槽摘要无效时使用另一侧完整记录。
+ */
+static void test_card_compatibility(void)
+{
+    memset(&books_flash, 0, sizeof(books_flash));
+    content = NULL;
+    file_size = 100;
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    uint8_t *old = books_flash.Files[0].Data;
+    memset(old + 304, 0, 508 - 304);
+    seal_record(old);
+    restart_reader();
+    assert(!strcmp(first_folder, "Z") && card_progress == 320 && !strcmp(card_chapter, "Chapter pending"));
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    assert(text[0] == 'G');
+    interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    assert(card_progress == 640 && !strcmp(card_chapter, "No chapters found"));
+    uint8_t *next = books_flash.Files[1].Data;
+    uint8_t good[512];
+    memcpy(good, next, sizeof(good));
+    for (unsigned fault = 0; fault < 4; ++fault)
+    {
+        memcpy(next, good, sizeof(good));
+        switch (fault)
+        {
+            case 0: next[305] = 0xff; break;
+            case 1: memset(next + 306, 'x', 102); break;
+            case 2: next[306] = 0xff; break;
+            case 3: next[415] = 0xff; break;
+        }
+        seal_record(next);
+        restart_reader();
+        assert(card_progress == 320 && !strcmp(card_chapter, "Chapter pending"));
+        interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+        assert(text[0] == 'G');
+    }
+}
+
+/**
+ * @brief 甲书刚显示就返回并打开乙书，乙书的身份先核验完成。即使甲书后写盘，最近一本仍为乙。
+ */
+static void test_read_order(void)
+{
+    memset(&books_flash, 0, sizeof(books_flash));
+    content = NULL;
+    file_size = 100;
+    restart_reader();
+    assert(!card_chapter[0]);
+    const Service_GUI_InputTypeDef back = {SERVICE_GUI_INPUT_BOOK_BACK, 0};
+    for (unsigned book = 0; book < 2; ++book)
+    {
+        const Service_GUI_InputTypeDef select = {SERVICE_GUI_INPUT_BOOK_SELECT, book};
+        gui_books_step(&select);
+        for (unsigned i = 0; i < 16 && visible != SERVICE_GUI_READER_TEXT; ++i)
+        {
+            books_foreground_step();
+            gui_books_step(NULL);
+        }
+        assert(visible == SERVICE_GUI_READER_TEXT);
+        gui_books_step(&back);
+    }
+    interact(SERVICE_GUI_INPUT_NONE, 0);
+    assert(books_flash.Writes == 2);
+    assert(!strcmp(first_folder, "Z"));
+    restart_reader();
+    assert(!strcmp(first_folder, "Z") && card_chapter[0]);
+}
+
+/**
  * @brief 机内盘暂忙时从网格重开刚退出的书，不能显示或再次保存较旧的已提交页。
  */
 static void test_reopen_while_saving(void)
@@ -1912,6 +2007,7 @@ static void test_resume_chapters(void)
         interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
         assert(!opened);
         restart_reader();
+        assert(!strcmp(card_chapter, "第一章"));
         interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
         assert(!strcmp(heading, "第一章") && !strcmp(text, "东港"));
         show_page(SERVICE_GUI_INPUT_BOOK_PREVIOUS);
@@ -1922,6 +2018,7 @@ static void test_resume_chapters(void)
         assert(!heading[0] && !strcmp(text, "The end."));
         interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
         assert(!opened);
+        assert(card_progress == 1000 && !strcmp(card_chapter, "第一章"));
     }
 }
 
@@ -2220,6 +2317,8 @@ int main(void)
     test_identity();
     test_late_mount();
     test_invalid_offset();
+    test_card_compatibility();
+    test_read_order();
     test_reopen_while_saving();
     test_probe_after_exit();
     test_reopen_before_probe();

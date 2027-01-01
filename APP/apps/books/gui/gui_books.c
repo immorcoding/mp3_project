@@ -19,6 +19,8 @@ typedef struct
     Books_ShelfTypeDef Shelf;
     Service_GUI_BookTypeDef Items[BOOKS_MAX_COUNT];
     char Labels[BOOKS_MAX_COUNT][SERVICE_FILESYSTEM_PATH_MAX_BYTES + 1U];
+    const char *Titles[BOOKS_MAX_COUNT];
+    uint64_t Order[BOOKS_MAX_COUNT];
     uint32_t ShelfSeen;
 } GuiBooks_StateTypeDef;
 
@@ -75,9 +77,21 @@ static void gui_books_show(void)
         {
             *ext = 0;
         }
+        gui.Titles[i] = name;
         char *parent = strrchr(folder, '/');
-        gui.Items[i].Title = name;
-        gui.Items[i].Folder = (parent == NULL) ? "Unread" : parent + 1;
+        /* 只移动显示项，路径、身份和恢复位置始终按原始下标对应。相同顺序保持文件名排序。 */
+        uint16_t at = i;
+        while (at && (gui.Order[gui.Items[at - 1U].Index] < gui.Order[i]))
+        {
+            gui.Items[at] = gui.Items[at - 1U];
+            --at;
+        }
+        const Books_PositionTypeDef *saved = gui_resume_saved(i);
+        gui.Items[at] = (Service_GUI_BookTypeDef){
+            .Title = name, .Folder = (parent == NULL) ? NULL : parent + 1, .Index = i,
+            .Chapter = saved ? (saved->Preview.Chapter[0] ? saved->Preview.Chapter : "Chapter pending") : NULL,
+            .Progress = saved ? saved->Preview.Progress : 0U
+        };
     }
     (void)Service_GUI_BooksApply(gui.Items, count, summary, message);
 }
@@ -101,6 +115,7 @@ static bool gui_books_refresh(bool changed)
     {
         gui_reader_close();
         gui_resume_reset();
+        memset(gui.Order, 0, sizeof(gui.Order));
         gui_books_show();
     }
     return changed;
@@ -131,9 +146,24 @@ void gui_books_step(const Service_GUI_InputTypeDef *input)
              (input->param < gui.Shelf.Count))
     {
         gui_resume_select(input->param);
-        gui_reader_open(gui.Shelf.VolumeSequence, gui.Shelf.Paths[input->param], gui.Items[input->param].Title);
+        gui_reader_open(gui.Shelf.VolumeSequence, gui.Shelf.Paths[input->param], gui.Titles[input->param]);
     }
-    gui_resume_step();
+    bool updated = gui_resume_step();
+    bool reorder = false;
+    for (uint16_t i = 0U; updated && i < gui.Shelf.Count; ++i)
+    {
+        const Books_PositionTypeDef *saved = gui_resume_saved(i);
+        uint64_t order = saved ? saved->Order : 0;
+        if (gui.Order[i] != order)
+        {
+            gui.Order[i] = order;
+            reorder = true;
+        }
+    }
+    if (reorder)
+    {
+        gui_books_show();
+    }
     gui_reader_step(input);
     /* 首屏解码字体与排版期间卷任务也可能抢占，交回 LVGL 绘制前再核一次。 */
     if (gui_books_refresh(false))
