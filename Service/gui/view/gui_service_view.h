@@ -88,6 +88,20 @@ typedef struct
     lv_obj_t *back;
     lv_obj_t *menu;
     lv_obj_t *book_title;
+    lv_obj_t *chapters;
+    lv_obj_t *percent;
+    lv_obj_t *directory;
+    lv_obj_t *return_reader;
+    lv_obj_t *total;
+    lv_obj_t *list;
+    lv_obj_t *items[SERVICE_GUI_READER_LIST_ROWS + 1];
+    lv_obj_t *thumb;
+    lv_obj_t *empty;
+    lv_obj_t *previous[2];   /**< 下标零是阅读菜单，一是目录。 */
+    lv_obj_t *next[2];
+    lv_obj_t *chapter[2];
+    lv_obj_t *progress[2];
+    lv_obj_t *slider[2];
     lv_obj_t *font;
     lv_obj_t *night;
     lv_obj_t *picker;

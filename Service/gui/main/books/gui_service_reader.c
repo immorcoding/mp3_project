@@ -10,6 +10,171 @@
 #include "Service/gui/theme/gui_service_theme_style.h"
 
 static uint8_t reader_pixels;
+static Service_GUI_ReaderNavigationTypeDef navigation;
+static int32_t list_offset;
+static lv_obj_t *pressed;
+
+/**
+ * @brief 保持对象原位，只调整可见性。
+ * @param[in] obj 常驻阅读控件。
+ * @param[in] show 是否显示。
+ */
+static void reader_show(lv_obj_t *obj, bool show)
+{
+    if (show)
+    {
+        lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    }
+    else
+    {
+        lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+/**
+ * @brief 计算垂直滚动上界。长目录使用 32 位逻辑坐标，LVGL 仅接收屏内坐标。
+ * @return 最末项底边恰好可见时的滚动距离。
+ */
+static int32_t list_end(void)
+{
+    return LV_MAX(0, (int32_t)navigation.Count - SERVICE_GUI_READER_LIST_ROWS) * SERVICE_GUI_READER_LIST_ROW;
+}
+
+/**
+ * @brief 复用可见目录行，拖动中也只替换窗口内的标题。
+ * @param[in] position 相对整份目录的纵向像素位置。
+ */
+static void reader_list(int32_t position)
+{
+    const Service_GUI_ViewReaderTypeDef *reader = &service_gui_view_get()->reader;
+    const int row = SERVICE_GUI_READER_LIST_ROW;
+    int32_t end = list_end();
+    int32_t offset = LV_CLAMP(0, position, end);
+    bool update = offset / row != list_offset / row || list_offset < 0;
+    list_offset = offset;
+    for (int i = 0; i <= SERVICE_GUI_READER_LIST_ROWS; ++i)
+    {
+        lv_obj_t *item = reader->items[i];
+        uint16_t chapter = offset / row + i + 1;
+        if (update)
+        {
+            reader_show(item, chapter <= navigation.Count);
+            if (chapter <= navigation.Count)
+            {
+                lv_label_set_text(item, navigation.Title(chapter));
+                if (chapter == navigation.Current)
+                {
+                    lv_obj_add_state(item, LV_STATE_CHECKED);
+                }
+                else
+                {
+                    lv_obj_clear_state(item, LV_STATE_CHECKED);
+                }
+            }
+        }
+        lv_obj_set_y(item, i * row - offset % row);
+    }
+    reader_show(reader->thumb, end > 0);
+    if (end)
+    {
+        int travel = row * SERVICE_GUI_READER_LIST_ROWS - 24;
+        lv_obj_set_y(reader->thumb, offset * travel / end);
+    }
+}
+
+/**
+ * @brief 拖动时预览目标章，松手才提交。切换目录或字体不保留正文解码区引用。
+ * @param[in] i 零为菜单，一为无章目录。
+ * @param[in] progress 全书千分比。
+ * @param[in] current 当前或预览的章号。
+ */
+static void reader_preview(unsigned i, uint16_t progress, uint16_t current)
+{
+    const Service_GUI_ViewReaderTypeDef *reader = &service_gui_view_get()->reader;
+    const char *title = current ? navigation.Title(current) : navigation.Status ? navigation.Status : "Preface";
+    lv_label_set_text(reader->chapter[i], title);
+    if (navigation.Single)
+    {
+        lv_label_set_text(reader->progress[i], "One page");
+    }
+    else
+    {
+        lv_label_set_text_fmt(reader->progress[i], "%u.%u%%", progress / 10U, progress % 10U);
+    }
+}
+
+/**
+ * @brief 只有正在显示的工具才更新标签，未松开的滑块不被异步结果复位。
+ */
+static void reader_refresh(void)
+{
+    const Service_GUI_ViewReaderTypeDef *reader = &service_gui_view_get()->reader;
+    unsigned i = !lv_obj_has_flag(reader->directory, LV_OBJ_FLAG_HIDDEN);
+    if (!i && lv_obj_has_flag(reader->menu, LV_OBJ_FLAG_HIDDEN))
+    {
+        return;
+    }
+    /* 仍由按钮吸收触摸。LV_STATE_DISABLED 会使面板收到点按而意外关闭菜单。 */
+    bool before = navigation.Current > 1 || (navigation.Current && navigation.Preface);
+    bool after = navigation.Current < navigation.Count;
+    lv_obj_t *buttons[] = {reader->previous[i], reader->next[i]};
+    for (unsigned j = 0; j < 2; ++j)
+    {
+        if (j ? after : before)
+        {
+            lv_obj_clear_state(buttons[j], LV_STATE_USER_1);
+        }
+        else
+        {
+            lv_obj_add_state(buttons[j], LV_STATE_USER_1);
+        }
+    }
+    bool start = navigation.Current == 1 && navigation.Preface;
+    lv_label_set_text(reader->previous[i], start ? LV_SYMBOL_LEFT " Start" : LV_SYMBOL_LEFT " Prev chapter");
+    lv_label_set_text_fmt(reader->percent, "%u.%u%%", navigation.Progress / 10U, navigation.Progress % 10U);
+    if (i)
+    {
+        bool show = navigation.Count != 0;
+        reader_show(reader->list, show);
+        reader_show(reader->empty, !show);
+        reader_show(reader->total, show);
+        reader_show(reader->chapter[i], !show);
+        reader_show(reader->progress[i], !show);
+        if (show)
+        {
+            reader_show(reader->slider[i], false);
+            lv_label_set_text_fmt(reader->total, "%u", (unsigned)navigation.Count);
+            list_offset = -1;
+            reader_list(((int32_t)navigation.Current - 3) * SERVICE_GUI_READER_LIST_ROW);
+            return;
+        }
+        lv_label_set_text(reader->empty, navigation.Single ? "Fits on one page" : "Drag the slider to jump");
+    }
+    reader_show(reader->slider[i], !navigation.Single);
+    if (pressed != reader->slider[i])
+    {
+        lv_slider_set_value(reader->slider[i], navigation.Progress, LV_ANIM_OFF);
+        reader_preview(i, navigation.Progress, navigation.Current);
+    }
+}
+
+/**
+ * @brief GUI 任务提交当前页的目录与进度。只复制回调和数值，回调在阅读层关闭时撤销。
+ * @param[in] state 本次可见页的只读快照，标题由标签立即复制。
+ * @return 非法目录或进度返回参数错误，正常更新返回成功。
+ */
+Service_StatusTypeDef Service_GUI_ReaderNavigation(const Service_GUI_ReaderNavigationTypeDef *state)
+{
+    if (!state || !state->At || !state->Title || (!state->Count && !state->Status) ||
+        state->Current > state->Count || state->Progress > SERVICE_GUI_SEEK_SCALE)
+    {
+        return SERVICE_INVALID_PARAM;
+    }
+    navigation = *state;
+    reader_refresh();
+    return SERVICE_OK;
+}
+
 
 /**
  * @brief 展开或收起工具行上方的字号选项，只改变底部菜单的高度。
@@ -36,11 +201,13 @@ static void reader_picker(bool show)
 static void reader_tools(bool show)
 {
     const Service_GUI_ViewReaderTypeDef *reader = &service_gui_view_get()->reader;
+    lv_obj_add_flag(reader->directory, LV_OBJ_FLAG_HIDDEN);
     if (show)
     {
         reader_picker(false);
         lv_obj_clear_flag(reader->navigation, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(reader->menu, LV_OBJ_FLAG_HIDDEN);
+        reader_refresh();
     }
     else
     {
@@ -56,6 +223,32 @@ static void reader_tools(bool show)
 static void reader_menu_tap(lv_obj_t *target)
 {
     const Service_GUI_ViewReaderTypeDef *reader = &service_gui_view_get()->reader;
+    if (target == reader->chapters)
+    {
+        reader_tools(false);
+        lv_obj_clear_flag(reader->directory, LV_OBJ_FLAG_HIDDEN);
+        reader_refresh();
+        return;
+    }
+    unsigned panel = !lv_obj_has_flag(reader->directory, LV_OBJ_FLAG_HIDDEN);
+    if ((target == reader->previous[panel]) || (target == reader->next[panel]))
+    {
+        if (!lv_obj_has_state(target, LV_STATE_USER_1))
+        {
+            int delta = target == reader->previous[panel] ? -1 : 1;
+            service_gui_input_post(SERVICE_GUI_INPUT_BOOK_CHAPTER, navigation.Current + delta);
+            reader_tools(false);
+        }
+        return;
+    }
+    if (panel)
+    {
+        if (target == reader->return_reader)
+        {
+            reader_tools(false);
+        }
+        return;
+    }
     if (target == reader->night)
     {
         service_gui_input_post(SERVICE_GUI_INPUT_BOOK_NIGHT, !service_gui_theme_reader_is_night());
@@ -86,13 +279,47 @@ void service_gui_reader_event(lv_event_t *event)
     static lv_point_t start;
     static bool moved;
     static bool held;
-    static lv_obj_t *pressed;
+    static int32_t origin;
     const Service_GUI_ViewReaderTypeDef *reader = &service_gui_view_get()->reader;
     lv_event_code_t code = lv_event_get_code(event);
     lv_obj_t *target = lv_event_get_target(event);
+    if ((target == reader->slider[0]) || (target == reader->slider[1]))
+    {
+        unsigned i = target == reader->slider[1];
+        if (code == LV_EVENT_PRESSED)
+        {
+            pressed = target;
+            service_gui_input_post(SERVICE_GUI_INPUT_BOOK_SEEK_PRESS, 0);
+        }
+        if (pressed != target || !navigation.At)
+        {
+            return;
+        }
+        if (code == LV_EVENT_PRESS_LOST)
+        {
+            pressed = NULL;
+            reader_refresh();
+        }
+        else if (code == LV_EVENT_PRESSED || code == LV_EVENT_VALUE_CHANGED || code == LV_EVENT_RELEASED)
+        {
+            uint16_t value = lv_slider_get_value(target);
+            if (code == LV_EVENT_RELEASED)
+            {
+                pressed = NULL;
+                service_gui_input_post(SERVICE_GUI_INPUT_BOOK_SEEK, value);
+                reader_tools(false);
+            }
+            else
+            {
+                reader_preview(i, value, navigation.At(value));
+            }
+        }
+        return;
+    }
     if (code == LV_EVENT_PRESSED)
     {
         pressed = target;
+        origin = list_offset;
         lv_indev_get_point(lv_event_get_indev(event), &start);
         moved = false;
         held = false;
@@ -112,6 +339,33 @@ void service_gui_reader_event(lv_event_t *event)
         int dx = point.x - start.x;
         int dy = point.y - start.y;
         moved |= (LV_ABS(dx) >= LV_INDEV_DEF_SCROLL_LIMIT) || (LV_ABS(dy) >= LV_INDEV_DEF_SCROLL_LIMIT);
+        if (target == reader->list)
+        {
+            int y = start.y - lv_obj_get_y(reader->list) - (SERVICE_GUI_HEIGHT - SERVICE_GUI_READER_HEIGHT);
+            if (start.x >= 216 && list_end())
+            {
+                int height = SERVICE_GUI_READER_LIST_ROW * SERVICE_GUI_READER_LIST_ROWS;
+                reader_list(LV_CLAMP(0, y + dy - 12, height - 24) * list_end() / (height - 24));
+            }
+            else if (moved)
+            {
+                reader_list(origin - dy);
+            }
+            else if (!held && code == LV_EVENT_RELEASED)
+            {
+                uint16_t chapter = (origin + y) / SERVICE_GUI_READER_LIST_ROW + 1;
+                if (chapter <= navigation.Count)
+                {
+                    service_gui_input_post(SERVICE_GUI_INPUT_BOOK_CHAPTER, chapter);
+                    reader_tools(false);
+                }
+            }
+            if (code == LV_EVENT_RELEASED)
+            {
+                pressed = NULL;
+            }
+            return;
+        }
         if (code != LV_EVENT_RELEASED)
         {
             return;
@@ -131,7 +385,8 @@ void service_gui_reader_event(lv_event_t *event)
         }
         else if (!held && lv_obj_has_flag(reader->notice, LV_OBJ_FLAG_HIDDEN))
         {
-            if (!lv_obj_has_flag(reader->menu, LV_OBJ_FLAG_HIDDEN))
+            if (!lv_obj_has_flag(reader->menu, LV_OBJ_FLAG_HIDDEN) ||
+                !lv_obj_has_flag(reader->directory, LV_OBJ_FLAG_HIDDEN))
             {
                 reader_menu_tap(target);
             }
@@ -309,6 +564,14 @@ Service_StatusTypeDef Service_GUI_ReaderApply(Service_GUI_ReaderStateTypeDef sta
         lv_obj_add_flag(reader->heading, LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_y(reader->body, SERVICE_GUI_READER_PADDING);
     }
+    if (state != SERVICE_GUI_READER_TEXT)
+    {
+        pressed = NULL;
+        navigation = (Service_GUI_ReaderNavigationTypeDef){0};
+        reader_tools(false);
+        reader_show(reader->chapters, false);
+        reader_show(reader->percent, false);
+    }
     const char *notice;
     switch (state)
     {
@@ -355,6 +618,8 @@ Service_StatusTypeDef Service_GUI_ReaderApply(Service_GUI_ReaderStateTypeDef sta
             lv_obj_add_flag(reader->notice, LV_OBJ_FLAG_HIDDEN);
             reader_tools(false);
         }
+        reader_show(reader->chapters, true);
+        reader_show(reader->percent, true);
         lv_label_set_text(reader->body, body);
         lv_obj_clear_flag(reader->body, LV_OBJ_FLAG_HIDDEN);
     }

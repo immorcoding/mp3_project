@@ -44,13 +44,16 @@ typedef enum
     SERVICE_GUI_INPUT_BOOK_PREVIOUS,             /**< 正文上一页。 */
     SERVICE_GUI_INPUT_BOOK_NEXT,                 /**< 正文下一页。 */
     SERVICE_GUI_INPUT_BOOK_SIZE,                 /**< 选择阅读字号，param 为像素。 */
+    SERVICE_GUI_INPUT_BOOK_SEEK_PRESS,          /**< 开始拖动，撤销尚未显示的旧跳转。 */
+    SERVICE_GUI_INPUT_BOOK_SEEK,                /**< 松手后的全书进度，单位千分比。 */
+    SERVICE_GUI_INPUT_BOOK_CHAPTER,             /**< 目录章号从一开始，零表示前言。 */
     SERVICE_GUI_INPUT_BOOK_NIGHT                 /**< 选择阅读主题，param 为 1 表示夜间，0 表示日间。 */
 } Service_GUI_InputCommandTypeDef;
 
 typedef struct
 {
     Service_GUI_InputCommandTypeDef command; /**< 本圈命令；无点击为 NONE。 */
-    uint16_t param;                    /**< BOOK_SELECT：书架下标。BOOK_SIZE：像素。BOOK_NIGHT：夜间开关。QUEUE_SELECT：播放列表下标。SEEK_PRESS/DRAG/RELEASE：0..SERVICE_GUI_SEEK_SCALE 千分比。 */
+    uint16_t param;                    /**< BOOK_SELECT：书架下标。BOOK_CHAPTER：章号。BOOK_SEEK：千分比。BOOK_SIZE：像素。BOOK_NIGHT：夜间开关。QUEUE_SELECT：播放列表下标。SEEK_PRESS/DRAG/RELEASE：0..SERVICE_GUI_SEEK_SCALE 千分比。 */
 } Service_GUI_InputTypeDef;
 
 /** @brief 书架显示数据，调用时拷贝文字。书名与父目录均为 UTF-8。 */
@@ -84,6 +87,20 @@ typedef struct
     uint16_t (*Advance)(uint32_t cp, uint32_t next);
 } Service_GUI_ReaderMetricsTypeDef;
 
+/** @brief GUI 任务独占的只读目录。标题回调仅可在本次阅读层关闭前按 1..Count 取用。 */
+typedef struct
+{
+    uint16_t Count;
+    uint16_t Current;     /**< 章号从一开始，零表示前言或无章。 */
+    bool Preface;
+    bool Single;
+    uint16_t Progress;   /**< 页首在全书中的千分比，末页为满量程。 */
+    const char *Status;  /**< 正在索引、无章或失败时的英文提示，有目录时为空指针。 */
+    uint16_t (*At)(uint16_t progress);
+    const char *(*Title)(uint16_t chapter);
+} Service_GUI_ReaderNavigationTypeDef;
+
+Service_StatusTypeDef Service_GUI_ReaderNavigation(const Service_GUI_ReaderNavigationTypeDef *state);
 Service_StatusTypeDef Service_GUI_ReaderNight(bool night);
 Service_StatusTypeDef Service_GUI_ReaderMeasure(uint8_t *pixels, Service_GUI_ReaderMetricsTypeDef *metrics);
 Service_StatusTypeDef Service_GUI_ReaderOpening(const char *title, uint16_t rows, const char *body);

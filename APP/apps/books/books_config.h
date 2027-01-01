@@ -20,6 +20,7 @@
 #define BOOKS_PREFETCH_BYTES 4096U          /* 每步至多预取八个扇区。 */
 
 /* books_chapters.c */
+#define BOOKS_MARKS          65536U         /* 每个 1 KiB 区间仅记录 0..3 字节的字符起点回退量。 */
 #define BOOKS_CHAPTERS       10000U         /* 目标章数，另留一份供排除重复目录。 */
 #define BOOKS_TITLE_GLYPHS   54U            /* 独立短行的最大标题长度。 */
 #define BOOKS_SCAN_GLYPHS    96U            /* 容许回目后同一行紧跟正文。 */
