@@ -235,6 +235,32 @@ bool gui_resume_position(uint16_t shelf_index, uint64_t *offset, uint64_t *size,
 }
 
 /**
+ * @brief 优先使用与已核验身份一致的待写页首。排队的新位置比已交给后台的更近。
+ * @param[in] index 当前书架下标。
+ * @return 仍未完成的有效快照；没有或只是等待加载原位置时为空。
+ */
+static const Books_RecordTypeDef *pending_page(uint16_t index)
+{
+    Books_FingerprintTypeDef identity = resume.Request.Checked[index];
+    for (unsigned i = 0; i <= resume.Count; ++i)
+    {
+        bool sent = i == resume.Count;
+        if (sent && (resume.Request.Serial == resume.View.Completed))
+        {
+            break;
+        }
+        const Books_RecordTypeDef *record = sent ? &resume.Request.Save : &resume.Pending[i].Record;
+        bool preserve = sent ? resume.Request.Preserve : resume.Pending[i].Preserve;
+        if (!preserve && (identity.Size == record->Identity.Size) && (identity.Head == record->Identity.Head) &&
+            (identity.Tail == record->Identity.Tail) && (strcmp(record->Path, resume.Shelf->Paths[index]) == 0))
+        {
+            return record;
+        }
+    }
+    return NULL;
+}
+
+/**
  * @brief 只在当前会话尚未主动翻页时接受一次已校验的原文位置。
  * @param[in] actual_size 本次读取到的实际长度。
  * @param[out] offset 匹配书的页首。
@@ -247,17 +273,41 @@ bool gui_resume_anchor(uint64_t actual_size, uint64_t *offset, Books_EncodingTyp
 {
     uint64_t size;
     uint64_t order;
-    if (!resume.Moved && gui_resume_position(resume.Selected, offset, &size, &order) && (size == actual_size))
+    if (resume.Moved || (resume.Selected >= resume.Shelf->Count))
+    {
+        return false;
+    }
+    /* 未完成取样的同架翻页也要保留，换卷时 reset 已经撤销这类临时页首。 */
+    const GuiResume_PageTypeDef *page = &resume.Pages[resume.Selected];
+    const Books_RecordTypeDef *pending = pending_page(resume.Selected);
+    Books_EncodingTypeDef saved;
+    if (page->Dirty && !page->Preserve && (page->Size == actual_size))
+    {
+        *offset = page->Offset;
+        *rewind = page->Rewind;
+        saved = page->Encoding;
+    }
+    else if ((pending != NULL) && (pending->Identity.Size == actual_size))
+    {
+        *offset = pending->Offset;
+        *rewind = pending->Rewind;
+        saved = pending->Encoding;
+    }
+    else if (gui_resume_position(resume.Selected, offset, &size, &order) && (size == actual_size))
     {
         *rewind = resume.View.Positions[resume.Selected].Rewind;
-        if (*encoding == BOOKS_ENCODING_UNKNOWN)
-        {
-            *encoding = resume.View.Positions[resume.Selected].Encoding;
-        }
-        resume.Moved = true;
-        return true;
+        saved = resume.View.Positions[resume.Selected].Encoding;
     }
-    return false;
+    else
+    {
+        return false;
+    }
+    if (*encoding == BOOKS_ENCODING_UNKNOWN)
+    {
+        *encoding = saved;
+    }
+    resume.Moved = true;
+    return true;
 }
 
 /**
@@ -384,6 +434,7 @@ void gui_resume_idle(void)
         resume.Probe.VolumeSequence = resume.Shelf->VolumeSequence;
         strcpy(resume.Probe.Path, resume.Shelf->Paths[best]);
         resume.Probe.Identify = true;
+        resume.Probe.OnShelf = resume.Selected == BOOKS_MAX_COUNT;
         resume.ProbeIndex = best;
         resume.Probing = ui_cell_try_write(&books_selection_cell, &resume.Probe);
     }

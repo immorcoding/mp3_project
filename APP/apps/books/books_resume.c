@@ -394,7 +394,10 @@ static Service_StatusTypeDef load_step(void)
                     {
                         if (store.Entry.IsDirectory || (store.Entry.Size > BOOKS_SAVED_COUNT * BOOKS_SLOT_BYTES))
                         {
-                            return SERVICE_ERROR;
+                            /* 名称被目录占用或长度异常时保留另一侧的恢复机会，禁止覆盖未知代次。 */
+                            store.Damaged = true;
+                            store.Uncertain = true;
+                            continue;
                         }
                         store.Exists[i] = true;
                         store.Length[i] = (uint32_t)store.Entry.Size;

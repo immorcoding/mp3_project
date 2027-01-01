@@ -803,6 +803,10 @@ static void test_index_after_ascii(void)
         strcpy(book + fixture->Start + prefix, fixture->Source + fixture->Start);
         content = book;
         file_size = strlen(book);
+        /* 同一路径替换编码样本，模拟读卡器换卡，清除本轮尚未保存的页首。 */
+        sd.Sequence += 2;
+        scan();
+        gui_books_step(NULL);
         bytes_read = 0;
         show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
         assert(bytes_read == BOOKS_BLOCK_BYTES);
@@ -1258,6 +1262,14 @@ static void test_invalid_offset(void)
     interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
     assert(books_flash.Writes == writes);
     books_flash.ReadError = false;
+    /* 目录项损坏造成一侧声明长度超限，不能阻断另一侧的完整记录，也不能分配新代次。 */
+    books_flash.Files[1].Length = BOOKS_SAVED_COUNT * 512U + 1U;
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    assert(text[0] == 'g');
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    assert(books_flash.Writes == writes);
+    books_flash.Files[1].Length = 512;
     uint8_t *slot = books_flash.Files[1].Data;
     memcpy(slot + 16, slot + 24, 8);
     assert(books_crc32((const uint8_t *)"123456789", 9) == 0xcbf43926U);
@@ -1344,6 +1356,10 @@ static void test_chapter_sizes(void)
     file_size = strlen(content);
     for (font_size = 14; font_size <= 20; font_size += 2)
     {
+        /* 每档从新卷书首开始，上一档停在第二章。 */
+        sd.Sequence += 2;
+        scan();
+        gui_books_step(NULL);
         show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
         books_foreground_step();
         books_background_step();
@@ -1490,6 +1506,92 @@ static void test_index_unmount(void)
     sd = (Volume_StatusTypeDef){true, mounted.Sequence + 2};
     scan();
     gui_books_step(NULL);
+}
+
+/**
+ * @brief 机内盘暂忙时从网格重开刚退出的书，不能显示或再次保存较旧的已提交页。
+ */
+static void test_reopen_while_saving(void)
+{
+    memset(&books_flash, 0, sizeof(books_flash));
+    content = NULL;
+    file_size = 100;
+    sd.Sequence += 2;
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    assert(text[0] == 'G');
+    interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+    assert(text[0] == 'M');
+    books_flash.Busy = true;
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    assert(text[0] == 'M');
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    books_flash.Busy = false;
+    interact(SERVICE_GUI_INPUT_NONE, 0);
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 0);
+    assert(text[0] == 'M');
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+}
+
+/**
+ * @brief 返回后 GUI 比前台多跑一圈，书架身份取样合并了取消通知，仍须释放旧书的预取槽。
+ */
+static void test_probe_after_exit(void)
+{
+    const Service_GUI_InputTypeDef select = {SERVICE_GUI_INPUT_BOOK_SELECT, 0};
+    const Service_GUI_InputTypeDef back = {SERVICE_GUI_INPUT_BOOK_BACK, 0};
+    content = NULL;
+    file_size = 64U * 1024U;
+    sd.Sequence += 2;
+    flash.Mounted = false;
+    restart_reader();
+    gui_books_step(&select);
+    books_foreground_step();
+    gui_books_step(NULL);
+    books_foreground_step();
+    assert(opened == 3U);
+    gui_books_step(&back);
+    gui_books_step(NULL);
+    for (unsigned i = 0; i < 8; ++i)
+    {
+        books_foreground_step();
+        gui_books_step(NULL);
+    }
+    assert(!opened && visible == SERVICE_GUI_READER_CLOSED);
+    flash.Mounted = true;
+    ++flash.Sequence;
+    interact(SERVICE_GUI_INPUT_NONE, 0);
+}
+
+/**
+ * @brief 未完成首尾取样前立即重开同一本书，仍保持本轮已翻到的页首。
+ */
+static void test_reopen_before_probe(void)
+{
+    const Service_GUI_InputTypeDef back = {SERVICE_GUI_INPUT_BOOK_BACK, 0};
+    content = NULL;
+    file_size = 100;
+    sd.Sequence += 2;
+    flash.Mounted = false;
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    interact(SERVICE_GUI_INPUT_BOOK_NEXT, 0);
+    assert(text[0] == 'G');
+    gui_books_step(&back);
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    assert(text[0] == 'G');
+    flash.Mounted = true;
+    ++flash.Sequence;
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
+    restart_reader();
+    interact(SERVICE_GUI_INPUT_BOOK_SELECT, 1);
+    assert(text[0] == 'G');
+    interact(SERVICE_GUI_INPUT_BOOK_BACK, 0);
 }
 
 /**
@@ -1827,6 +1929,9 @@ int main(void)
     test_identity();
     test_late_mount();
     test_invalid_offset();
+    test_reopen_while_saving();
+    test_probe_after_exit();
+    test_reopen_before_probe();
     test_resume_chapters();
     test_resume_gbk_suffix();
     test_deep_resume();
