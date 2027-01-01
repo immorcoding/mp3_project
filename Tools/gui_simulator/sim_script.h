@@ -18,6 +18,8 @@
   *            --hidden                      不显示窗口
   *            --realtime                    脚本模式下仍用墙钟（默认虚拟时钟）
   *            --font-unavailable            启动时不安装字体资源，曲名回退 Montserrat 12
+  *            --flash-unavailable           模拟 Flash 机内卷未挂载，Settings 显示 Session only
+  *            --settings-saved              预置已保存的 SETTINGA.DAT 记录，演示开机异步追平与交替写盘
   *          给出任一脚本动作时，默认使用确定性虚拟时钟，最后一个动作完成后自动退出。
   ******************************************************************************
   */
@@ -50,9 +52,11 @@ typedef struct
 
 typedef struct
 {
-    bool hidden;          /**< 不显示窗口。 */
-    bool deterministic;   /**< 使用虚拟时钟。 */
-    bool font_unavailable;/**< 不安装字体资源（对应板上资源包 v2 或 FONT 损坏）。 */
+    bool hidden;           /**< 不显示窗口。 */
+    bool deterministic;    /**< 使用虚拟时钟。 */
+    bool font_unavailable; /**< 不安装字体资源（对应板上资源包 v2 或 FONT 损坏）。 */
+    bool flash_unavailable;/**< 模拟 Flash 机内卷未挂载（Settings 进入 Session only 降级态）。 */
+    bool settings_saved;   /**< 预置已保存的机内盘设置记录（Default / 75% / 3m）。 */
 } sim_script_options_t;
 
 /** @return 参数无法解析时为 false，并已向 stderr 打印原因。 */

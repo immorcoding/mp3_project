@@ -38,6 +38,7 @@
 #include "fakes/playback_sim.h"
 #include "fakes/resource_sim.h"
 #include "fakes/music_sim.h"
+#include "fakes/settings_flash_sim.h"
 #include "sim_clock.h"
 #include "sim_display.h"
 #include "sim_script.h"
@@ -230,6 +231,7 @@ int main(int argc, char *argv[])
         return 1;
     }
 
+    settings_flash_sim_init(!options.flash_unavailable, options.settings_saved);
     app_table_boot_init();
     playback_sim_init();
     for (size_t i = 0U; i < app_table_count; i++)
@@ -262,6 +264,10 @@ int main(int argc, char *argv[])
             if (app_table[i].foreground_step != NULL)
             {
                 (void)app_table[i].foreground_step();
+            }
+            if (app_table[i].background_step != NULL)
+            {
+                (void)app_table[i].background_step();
             }
         }
         playback_sim_step(sim_clock_now());

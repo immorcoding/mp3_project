@@ -377,18 +377,22 @@
             )
         }
         @{
-            # 设置应用（#252）：只读快照存储与默认值、GUI 分区外观映射/即时切换/音量调节与防刷屏日志、前后台空闲入口。
+            # 设置应用（#252、#253）：只读快照存储与默认值、GUI 分区外观/音量/异步追平/离页冲刷、机内盘双槽持久化与单步后台状态机。
             Name = 'settings'
             PathPatterns = @(
                 '^APP/apps/settings/'
+                '^APP/ui_cell/'
                 '^APP/tasks/foreground/foreground_task_config\.h$'
-                '^APP/tasks/background/background_task_config\.h$'
+                '^APP/tasks/background/background_task(?:_config)?\.h$'
+                '^APP/tasks/volume/volume_event\.h$'
+                '^Service/filesystem/filesystem_(?:file|types)\.h$'
                 '^Service/gui/gui_service\.h$'
                 '^Service/service\.h$'
                 '^Service/log/log_service(?:_config)?\.h$'
                 '^Platform/platform\.h$'
                 '^Platform/lcd/platform_lcd\.h$'
                 '^Adapters/cortex/cache/cortex_m7_dcache_adapter_config\.h$'
+                '^Adapters/cortex/cycle_counter/cortex_m7_cycle_counter_adapter\.h$'
                 '^Tests/stubs/freertos/'
                 '^Tests/stubs/lock_env/'
                 '^Tests/settings/'
@@ -432,8 +436,9 @@
         '^APP/apps/app_table(?:_boot)?\.[ch]$'
         '^APP/ui_cell/'
         '^APP/tasks/foreground/foreground_task(?:_config)?\.h$'
-        # 假的音乐后台入口返回 BACKGROUND_WAIT_FOREVER（#220）。
-        '^APP/tasks/background/background_task_config\.h$'
+        # 假的音乐后台入口返回 BACKGROUND_WAIT_FOREVER（#220），设置应用双槽持久化经后台单步驱动（#253）。
+        '^APP/tasks/background/background_task(?:_config)?\.h$'
+        '^APP/tasks/volume/volume_event\.h$'
         '^APP/tasks/audio_reader/audio_reader_(?:block|config)\.h$'
         '^APP/tasks/playback/playback_(?:contract|task_config)\.h$'
         '^Service/log/log_service(?:_config)?\.h$'
@@ -443,8 +448,8 @@
         '^Resources/fonts/'
         '^Service/resource/resource_service\.h$'
         '^Adapters/cortex/cycle_counter/cortex_m7_cycle_counter_adapter\.h$'
-        '^Service/filesystem/filesystem_types\.h$'
-        # 模拟器编译真实 Settings 应用（注册表、只读快照、GUI 分区与空闲前后台入口）。
+        '^Service/filesystem/filesystem_(?:file|types)\.h$'
+        # 模拟器编译真实 Settings 应用（注册表、只读快照、双槽持久化、GUI 分区与前后台入口）。
         '^APP/apps/settings/'
     )
 

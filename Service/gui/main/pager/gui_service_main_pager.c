@@ -587,3 +587,15 @@ Service_StatusTypeDef service_gui_main_pager_prepare(void)
 
     return service_gui_main_pager_bind_scroll_end_event();
 }
+
+/**
+ * @brief 查询 Main 分页器当前逻辑活动页是否为 Settings 页。
+ * @retval true 当前逻辑活动页为 Settings 页。
+ * @retval false 分页器尚未准备或当前位于 Music / Books 页。
+ */
+bool service_gui_main_pager_is_settings_active(void)
+{
+    return (service_gui_main_pager_view != NULL) &&
+           (service_gui_main_pager_view->settings_page != NULL) &&
+           (service_gui_main_pager_active_page == service_gui_main_pager_view->settings_page);
+}

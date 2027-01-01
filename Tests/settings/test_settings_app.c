@@ -16,12 +16,141 @@
 #include "APP/apps/settings/settings_background.h"
 #include "APP/apps/settings/settings_foreground.h"
 #include "APP/apps/settings/settings_snapshot.h"
+#include "APP/tasks/background/background_task.h"
 #include "APP/tasks/background/background_task_config.h"
 #include "APP/tasks/foreground/foreground_task_config.h"
+#include "APP/tasks/volume/volume_event.h"
+#include "Service/filesystem/filesystem_file.h"
 #include "Service/gui/gui_service.h"
 #include "Service/log/log_service.h"
 #include "freertos_stub.h"
 #include "lock_env_stub.h"
+
+/**
+ * @brief volume_status 最小替身：本套件不测机内盘读写，固定报告未挂载。
+ * @param[in] volume 卷编号。
+ * @return 未挂载、序号 0。
+ */
+Volume_StatusTypeDef volume_status(Volume_IdTypeDef volume)
+{
+    const Volume_StatusTypeDef unmounted = {false, 0U};
+
+    (void)volume;
+    return unmounted;
+}
+
+/**
+ * @brief background_task_wake 最小替身。
+ */
+void background_task_wake(void)
+{
+}
+
+/**
+ * @brief Service_Filesystem_OpenFile 最小替身：无盘环境返回 SERVICE_NOT_READY。
+ * @param[in] volume 卷编号。
+ * @param[in] path 相对路径。
+ * @param[in] mode 打开方式。
+ * @param[out] file 文件句柄。
+ * @return SERVICE_NOT_READY。
+ */
+Service_StatusTypeDef Service_Filesystem_OpenFile(
+    Service_Filesystem_VolumeTypeDef volume,
+    const char *path,
+    Service_Filesystem_FileModeTypeDef mode,
+    Service_Filesystem_FileHandleTypeDef *file)
+{
+    (void)volume;
+    (void)path;
+    (void)mode;
+    (void)file;
+    return SERVICE_NOT_READY;
+}
+
+/**
+ * @brief Service_Filesystem_ReadFile 最小替身。
+ * @param[in] file 文件句柄。
+ * @param[out] buffer 缓冲。
+ * @param[in] requested 请求字节数。
+ * @param[out] transferred 实读字节数。
+ * @return SERVICE_INVALID_HANDLE。
+ */
+Service_StatusTypeDef Service_Filesystem_ReadFile(
+    Service_Filesystem_FileHandleTypeDef file,
+    void *buffer,
+    uint32_t requested,
+    uint32_t *transferred)
+{
+    (void)file;
+    (void)buffer;
+    (void)requested;
+    if (transferred != NULL)
+    {
+        *transferred = 0U;
+    }
+    return SERVICE_INVALID_HANDLE;
+}
+
+/**
+ * @brief Service_Filesystem_WriteFile 最小替身。
+ * @param[in] file 文件句柄。
+ * @param[in] buffer 缓冲。
+ * @param[in] requested 请求字节数。
+ * @param[out] transferred 实写字节数。
+ * @return SERVICE_INVALID_HANDLE。
+ */
+Service_StatusTypeDef Service_Filesystem_WriteFile(
+    Service_Filesystem_FileHandleTypeDef file,
+    const void *buffer,
+    uint32_t requested,
+    uint32_t *transferred)
+{
+    (void)file;
+    (void)buffer;
+    (void)requested;
+    if (transferred != NULL)
+    {
+        *transferred = 0U;
+    }
+    return SERVICE_INVALID_HANDLE;
+}
+
+/**
+ * @brief Service_Filesystem_SeekFile 最小替身。
+ * @param[in] file 文件句柄。
+ * @param[in] offset 目标偏移。
+ * @return SERVICE_INVALID_HANDLE。
+ */
+Service_StatusTypeDef Service_Filesystem_SeekFile(
+    Service_Filesystem_FileHandleTypeDef file,
+    uint64_t offset)
+{
+    (void)file;
+    (void)offset;
+    return SERVICE_INVALID_HANDLE;
+}
+
+/**
+ * @brief Service_Filesystem_SyncFile 最小替身。
+ * @param[in] file 文件句柄。
+ * @return SERVICE_INVALID_HANDLE。
+ */
+Service_StatusTypeDef Service_Filesystem_SyncFile(Service_Filesystem_FileHandleTypeDef file)
+{
+    (void)file;
+    return SERVICE_INVALID_HANDLE;
+}
+
+/**
+ * @brief Service_Filesystem_CloseFile 最小替身。
+ * @param[in] file 文件句柄。
+ * @return SERVICE_INVALID_HANDLE。
+ */
+Service_StatusTypeDef Service_Filesystem_CloseFile(Service_Filesystem_FileHandleTypeDef file)
+{
+    (void)file;
+    return SERVICE_INVALID_HANDLE;
+}
 
 /** @brief 假 GUI Service 状态：记录 ThemeApply 与 SettingsApply 的可见调用。 */
 typedef struct
@@ -78,6 +207,15 @@ Service_StatusTypeDef Service_GUI_SettingsApply(const Service_GUI_SettingsStateT
     fake_gui.settings_apply_calls++;
     fake_gui.last_settings_state = *state;
     return SERVICE_OK;
+}
+
+/**
+ * @brief Service_GUI_IsSettingsVisible 最小替身：本套件默认停在 Settings 页。
+ * @return 固定返回 true。
+ */
+bool Service_GUI_IsSettingsVisible(void)
+{
+    return true;
 }
 
 /**
