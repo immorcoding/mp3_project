@@ -26,6 +26,7 @@
 - `Service_GUI_TitleApply(text, artist)`：仅由同一 GUI Task 在 `Init()` 成功后调用，之前返回 `SERVICE_NOT_READY`；`text` 为 NULL 返回 `SERVICE_INVALID_PARAM`（两列都不改）。曲名与歌手在同一次调用里写入 Now Playing 的曲名 Label（view 句柄 `music.title_label`）与歌手 Label（`music.artist_label`，曲名下方），两者属于同一次应答的曲目身份、同时出现、同时清空（GUI-26）。`text` 是调用方给出的 UTF-8 曲名：曲目显示名、空串（留空）或 `--`；`artist` 为歌手，`NULL` 或 `""` 表示无歌手（留空）；占位文案 `Unknown Artist` 由调用方（GUI 音乐分区）决定，Service 不认识这些语义，只负责画。歌手 Label 为 Ink、Opa `SERVICE_GUI_MUSIC_ARTIST_OPA`（180），宽同曲名，超宽 `LV_LABEL_LONG_DOT` 截断加省略号，文本相同不重写。曲名每次文本变化后按 Label 字体量出像素宽度：宽于 `SERVICE_GUI_MUSIC_TITLE_WIDTH`（192 px）用 `LV_LABEL_LONG_SCROLL_CIRCULAR` 单行循环滚动（`SERVICE_GUI_MUSIC_TITLE_SPEED`，24 px/s），否则 `LV_LABEL_LONG_CLIP` 静止居中；不换行、不截断、不加省略号。文本相同不重写，避免重启滚动。Label 拷贝文本，调用返回后调用方可改写自己的曲名副本。Init 时曲名写入初始 `--`、歌手为空。两个 Label 同用 `font/` 给出的字体：资源包 FONT 解码成功为 Noto Sans CJK SC 12 px（GB2312 与 ASCII），否则回退 `lv_font_montserrat_12`；字集外的字符画占位框（GUI-24）。不包含 APP 的任何头（`music_cells.h`、`ui_cell.h` 等）。
 - `Service_GUI_VinylApply(playing, reset_angle)`：仅由同一 GUI Task 调用。`playing` 为真时唱盘从当前角度顺时针匀速续转（`SERVICE_GUI_MAIN_VINYL_REVOLUTION_MS`，6 s 一圈），为假时停在当前角度；`reset_angle` 为真先把角度归零，用于切歌、同曲重选与停止归零。调用方按播放快照在三态变化或需要归零时调用，Service 不读播放快照；重复调用不叠加动画。
 - `Service_GUI_QueueScrollLead()`：仅由同一 GUI Task 调用。返回 `QueueTab` 顶部已滚出的整行数，供窗口协议计算下一窗 `Index`。换窗时从当前 `scroll_y` 扣整行高度，不把列表吸回整页。
+- `Service_GUI_SettingsApply(state)`：仅由同一 GUI Task 在 `Init()` 成功后调用。把 `Service_GUI_SettingsStateTypeDef` 纯显示参数（外观、音量百分比、自动锁屏下标、三键动作下标、页头 `Session only` 徽标）刷新到 Settings 页的 A 版分组卡片控件；不包含 APP 枚举头。
 
 重复调用 `Service_GUI_Init()` 返回 `SERVICE_BUSY`。当前 GUI Task 将初始化失败视为致命并调用
 `Error_Handler()`；GUI Service 尚未提供部分初始化后的回滚或重试 Interface。
@@ -103,6 +104,7 @@ Service/gui/
 │  ├─ gui_service_view_lock.c        Lock（含上滑解锁与呼吸提示）
 │  ├─ gui_service_view_main.c        Main 外壳：状态栏、分页视口、三张内容页、圆点
 │  ├─ gui_service_view_music.c       Music 标签视图：Now Playing、Queue 容器、Library
+│  ├─ gui_service_view_settings.c    Settings 页：A 版分组直达卡片（页头 + Display & Audio / Custom Keys / About）
 │  ├─ gui_service_view_wallpaper*    默认壁纸描述符与固件 SDRAM 像素区
 │  └─ README.md
 ├─ theme/                            调色板角色与共享颜色 style、Screen 壁纸/Ground
@@ -117,6 +119,7 @@ Service/gui/
 │  ├─ transport/                     Now Playing 三键、进度条手势（按下/拖动/松手/取消）、PLAY/PAUSE 与时间 Label（兼作状态行）
 │  ├─ title/                         Now Playing 曲名与歌手 Label：同次写两列，曲名按像素宽度选静止居中或循环滚动
 │  ├─ vinyl/                         假唱盘第一帧绑到唱盘 Image，并按 playing 旋转
+│  ├─ settings/                      Settings 页点按投递与 A 版分组卡片显示状态刷新
 │  ├─ background/                    壁纸模糊、局部裁剪；Solid 薄层
 │  └─ README.md
 ├─ canvas/                           可复用的 Canvas 离屏处理

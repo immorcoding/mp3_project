@@ -180,6 +180,7 @@ void service_gui_view_main_create(Service_GUI_ViewTypeDef *view, const lv_img_ds
     service_gui_view_music_create(view, view->main.music_page);
     view->main.books_page = service_gui_view_main_create_page(container, lv_pct(200));
     view->main.settings_page = service_gui_view_main_create_page(container, lv_pct(0));
+    service_gui_view_settings_create(view, view->main.settings_page);
 
     dots = service_gui_view_main_create_box(screen, lv_pct(100), lv_pct(10));
     lv_obj_set_align(dots, LV_ALIGN_BOTTOM_MID);

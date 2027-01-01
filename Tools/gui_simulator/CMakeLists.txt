@@ -85,6 +85,11 @@ list(APPEND APP_GUI_MUSIC_SOURCES
     "${REPO_ROOT}/APP/apps/music/music_display_stats.c"
     "${REPO_ROOT}/APP/apps/music/music_hook_pageturn.c"
     "${REPO_ROOT}/APP/apps/app_table_boot.c"
+    "${REPO_ROOT}/APP/apps/settings/settings_app.c"
+    "${REPO_ROOT}/APP/apps/settings/settings_background.c"
+    "${REPO_ROOT}/APP/apps/settings/settings_foreground.c"
+    "${REPO_ROOT}/APP/apps/settings/settings_store.c"
+    "${REPO_ROOT}/APP/apps/settings/gui/gui_settings.c"
     "${REPO_ROOT}/APP/ui_cell/ui_cell.c"
     "${REPO_ROOT}/APP/ui_cell/ui_cell_stats.c"
 )

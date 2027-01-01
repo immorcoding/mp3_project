@@ -19,6 +19,7 @@
 #include "Service/gui/gui_service_config.h"
 #include "Service/gui/main/gui_service_main.h"
 #include "Service/gui/main/queue/gui_service_main_queue.h"
+#include "Service/gui/main/settings/gui_service_main_settings.h"
 #include "Service/gui/main/title/gui_service_main_title.h"
 #include "Service/gui/main/transport/gui_service_main_transport.h"
 #include "Service/gui/main/vinyl/gui_service_main_vinyl.h"
@@ -645,4 +646,18 @@ Service_StatusTypeDef Service_GUI_ThemeApply(uint8_t id)
     }
 
     return status;
+}
+
+/**
+ * @brief 把纯显示参数刷新到 Settings 页的 A 版分组卡片控件。
+ * @param[in] state 外观、音量百分比、自动锁屏档位、三键动作下标与 Session only 标志。
+ * @retval SERVICE_OK 已刷新显示。
+ * @retval SERVICE_INVALID_PARAM state 为空。
+ * @retval SERVICE_NOT_READY Settings 视图尚未准备。
+ * @note 只能由同一 GUI Task 在 Service_GUI_Init() 成功后调用。
+ */
+Service_StatusTypeDef Service_GUI_SettingsApply(
+    const Service_GUI_SettingsStateTypeDef *state)
+{
+    return service_gui_main_settings_apply(state);
 }

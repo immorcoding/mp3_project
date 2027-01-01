@@ -153,6 +153,18 @@ Assert-Null -Actual (Get-LayerIncludeViolation -SourceKind 'app' -SourceApp 'mus
     -Message '应用允许经 .. 相对路径包含自己目录的头'
 Assert-NotNull -Actual (Get-LayerIncludeViolation -SourceKind 'app' -SourceApp 'music' -IncludePath 'apps/books/gui/gui_books.h') `
     -Message '应用禁止以 apps/ 起头的路径包含另一个应用'
+Assert-Null -Actual (Get-LayerIncludeViolation -SourceKind 'app' -SourceApp 'music' -IncludePath 'APP/apps/settings/settings_snapshot.h') `
+    -Message '应用允许包含系统设置只读快照白名单头（ARC-23）'
+Assert-Null -Actual (Get-LayerIncludeViolation -SourceKind 'app' -SourceApp 'books' -IncludePath 'APP\apps\settings\settings_snapshot.h') `
+    -Message '应用允许包含系统设置只读快照白名单头（反斜杠写法）'
+Assert-Null -Actual (Get-LayerIncludeViolation -SourceKind 'app' -SourceApp 'music' -SourceDirectory 'APP/apps/music/gui' -IncludePath '../../settings/settings_snapshot.h') `
+    -Message '应用允许经 .. 相对路径包含系统设置只读快照白名单头'
+Assert-NotNull -Actual (Get-LayerIncludeViolation -SourceKind 'app' -SourceApp 'music' -IncludePath 'APP/apps/settings/settings_app.h') `
+    -Message '应用禁止包含系统设置非白名单内部头'
+Assert-NotNull -Actual (Get-LayerIncludeViolation -SourceKind 'app' -SourceApp 'music' -SourceDirectory 'APP/apps/music/gui' -IncludePath '../../settings/gui/gui_settings.h') `
+    -Message '应用禁止经 .. 相对路径包含系统设置 GUI 内部头'
+Assert-NotNull -Actual (Get-LayerIncludeViolation -SourceKind 'app' -SourceApp 'music' -IncludePath 'APP/apps/settings/sub/settings_snapshot.h') `
+    -Message '系统设置子目录同名头不在只读快照白名单内'
 Assert-Equal -Expected 'music' -Actual (Get-LayerSourceApp -RelativePath 'APP/apps/music/gui/gui_music.c') `
     -Message '应从路径取出应用名'
 Assert-Null -Actual (Get-LayerSourceApp -RelativePath 'APP/apps/app_table.c') `
@@ -245,6 +257,10 @@ Assert-FixtureViolation -RelativeFile 'APP/apps/music/gui/foo.c' `
     -IncludeLine '#include "../../books/gui_books.h"' `
     -ExpectedPattern 'books/gui_books\.h' `
     -FailureMessage '应用夹具经 .. 包含另一个应用的头时分层检查应失败。'
+Assert-FixtureViolation -RelativeFile 'APP/apps/music/gui/foo.c' `
+    -IncludeLine '#include "APP/apps/settings/settings_store.h"' `
+    -ExpectedPattern 'settings/settings_store\.h' `
+    -FailureMessage '应用夹具包含系统设置非白名单头时分层检查应失败。'
 
 $indexFixtureRoot = Join-Path -Path ([System.IO.Path]::GetTempPath()) `
     -ChildPath ('layer-index-fixture-' + [Guid]::NewGuid().ToString('N'))

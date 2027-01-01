@@ -2,7 +2,7 @@
 
 应用接入约定的本体。一个应用是 `APP/apps/<app>/` 一个目录加 `app_table.c` 里的一行；共用层（任务循环、`ui_cell`、文件接口、卷任务与卷事件、注册表）不认识具体应用。规则见 [architecture.apps](../../docs/shape/architecture.apps.md)（ARC-23 至 ARC-28）与 [ADR-0023](../../docs/adr/0023-task-split-and-app-contract.md)。
 
-目前只有音乐，见 [music](music/README.md)。
+目前有音乐与设置两个应用，见 [music](music/README.md) 与 [settings](settings/README.md)。
 
 ## 目录约定
 
@@ -54,7 +54,7 @@
 ## 依赖方向
 
 - 应用可以包含 `APP/tasks/*` 的公开合同与 `Service/*` 的公开头。
-- 应用之间不互相包含，唯一例外是设置值的只读头（尚无对应文件）。`scripts/check-layer-includes.ps1` 的 `app` 种类检查这一条，`app_table.*` 直接放在本目录下，不受限。
+- 应用之间不互相包含，唯一例外是系统设置公开的只读快照头 `APP/apps/settings/settings_snapshot.h`（已在 `scripts/check-layer-includes.ps1` 的 `app` 种类登记精确白名单，`settings` 其余内部头仍被拦截）；`app_table.*` 直接放在本目录下，不受限。
 - 播放和音频读取是音乐专用任务，留在 `APP/tasks/`。新应用默认不加任务。
 - `APP/tasks/gui/` 只留循环，不包含任何应用头（只包含 `app_table.h`）。
 

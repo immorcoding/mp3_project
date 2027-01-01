@@ -31,6 +31,8 @@
 #include "lvgl.h"
 
 #include "APP/apps/app_table.h"
+#include "APP/apps/settings/gui/gui_settings.h"
+#include "APP/apps/settings/settings_snapshot.h"
 #include "Service/gui/gui_service.h"
 #include "Service/gui/view/gui_service_view.h"
 #include "fakes/playback_sim.h"
@@ -42,8 +44,6 @@
 
 /** @brief 与产品 GUI_NOTIFY_LCD_TRANSFER 对应的通知槽。 */
 #define SIM_GUI_NOTIFY_LCD_TRANSFER  0U
-
-static uint8_t sim_theme = SERVICE_GUI_THEME_STARTUP;
 
 /**
  * @brief 处理一个按键（交互键盘与脚本 --key 共用）。
@@ -100,16 +100,12 @@ static void sim_handle_key(char key)
     }
     if ((key == 't') || (key == 'T'))
     {
-        const uint8_t next = (sim_theme == SERVICE_GUI_THEME_DEFAULT) ?
-                                 SERVICE_GUI_THEME_SOLID : SERVICE_GUI_THEME_DEFAULT;
-        const Service_StatusTypeDef status = Service_GUI_ThemeApply(next);
+        const Service_StatusTypeDef status = gui_settings_toggle_appearance();
+        Settings_SnapshotTypeDef snap;
 
-        if (status == SERVICE_OK)
-        {
-            sim_theme = next;
-        }
+        Settings_SnapshotRead(&snap);
         printf("[sim] theme -> %s (status %d)\n",
-               (next == SERVICE_GUI_THEME_DEFAULT) ? "default" : "solid",
+               (snap.Appearance == SETTINGS_APPEARANCE_DEFAULT) ? "default" : "solid",
                (int)status);
     }
 }
