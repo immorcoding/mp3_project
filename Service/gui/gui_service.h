@@ -68,6 +68,36 @@ typedef struct
 
 #define SERVICE_GUI_BOOKS_MAX 30U  /* 书架最多保留的控件组。 */
 
+#define SERVICE_GUI_READER_SIZE_COUNT 4U
+
+/**
+ * @brief 将阅读菜单从零开始的档位换算为像素，供绘制和命令共用。
+ * @param[in] index 选择的档位。
+ * @return 有效像素数，超出菜单返回零。
+ */
+static inline uint16_t Service_GUI_ReaderPixels(unsigned index)
+{
+    return index < SERVICE_GUI_READER_SIZE_COUNT ? 14U + 2U * index : 0U;
+}
+
+/**
+ * @brief 校验命令和持久化偏好是否属于当前菜单档位。
+ * @param[in] pixels 需要校验的像素数。
+ * @return 与某一可选档位相同时为真。
+ */
+static inline bool Service_GUI_ReaderSizeValid(uint16_t pixels)
+{
+    for (unsigned i = 0; i < SERVICE_GUI_READER_SIZE_COUNT; ++i)
+    {
+        if (pixels == Service_GUI_ReaderPixels(i))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Service_GUI_BooksVisible(void);
 Service_StatusTypeDef Service_GUI_ReadingNotice(const char *message);
 Service_StatusTypeDef Service_GUI_BooksApply(const Service_GUI_BookTypeDef *items,
                                             uint16_t count, const char *summary, const char *message);

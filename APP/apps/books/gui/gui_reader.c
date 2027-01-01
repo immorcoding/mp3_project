@@ -31,10 +31,12 @@ typedef struct
     Service_GUI_ReaderMetricsTypeDef Metrics;
     uint8_t Window[2U * BOOKS_BLOCK_BYTES];
     uint64_t Offset;
+    bool LineStart; /**< 窗口首字节紧跟原文换行。 */
     uint32_t Length;
     uint64_t Size;
     uint64_t First;
     uint64_t BlankTail;   /**< 已证实直到文件末尾都只有空行时的起点。 */
+    bool Paused;
     bool IndexStarted;
     Books_IndexTypeDef Index;
     uint32_t IndexSeen;
@@ -317,6 +319,10 @@ static void begin_page(uint64_t start)
     {
         session.Limit = session.Rewind;
     }
+    if (session.Stop && session.Stop < session.Limit)
+    {
+        session.Limit = session.Stop;
+    }
     uint64_t cut = replay_boundary(start, next, true);
     if (cut > start && cut < session.Limit)
     {
@@ -330,6 +336,7 @@ static void begin_page(uint64_t start)
     if ((session.Page.End < session.Offset) || (session.Page.End > session.Offset + session.Length))
     {
         session.Offset = session.Page.End;
+        session.LineStart = session.Page.End == session.First;
         session.Length = 0U;
     }
 }
@@ -341,7 +348,7 @@ static void begin_page(uint64_t start)
 static void reflow(uint64_t anchor)
 {
     uint32_t next = next_chapter(anchor);
-    if (next && (anchor <= session.Index.Entries[next - 1U].Body))
+    if (next && (anchor < session.Index.Entries[next - 1U].Body))
     {
         anchor = session.Index.Entries[next - 1U].Start;
     }
@@ -404,7 +411,7 @@ static void seek_page(uint64_t target)
  */
 static bool align_window(void)
 {
-    uint64_t goal = session.Seek;
+    uint64_t goal = session.Stop ? session.Stop : session.Seek;
     uint32_t limit = session.Length;
     if (session.Offset + limit > goal)
     {
@@ -416,8 +423,21 @@ static bool align_window(void)
         bool safe = session.Encoding == BOOKS_ENCODING_UTF8 ? ((b & 0xC0U) != 0x80U) : (b < 0x40U);
         if (safe && (b != '\n'))
         {
-            reflow(session.Offset + i);
-            session.Seek = goal;
+            if (session.Stop)
+            {
+                /* 深跳前尚未遍历过的区间，用原有检查点保存本段起点，正翻也在这里切页。 */
+                uint64_t cut = session.Offset + i;
+                uint32_t bucket = cut / session.Stride;
+                previous[bucket] = cut;
+                session.Known[bucket / 8U] |= 1U << (bucket % 8U);
+                session.Align = false;
+                begin_page(cut);
+            }
+            else
+            {
+                reflow(session.Offset + i);
+                session.Seek = goal;
+            }
             return true;
         }
     }
@@ -425,9 +445,16 @@ static bool align_window(void)
     {
         uint64_t start = session.Page.Start;
         uint64_t prior = start > session.First + BOOKS_BLOCK_BYTES ? start - BOOKS_BLOCK_BYTES : session.First;
-        reflow(prior);
-        session.Seek = goal;
-        session.Align = session.Anchor != session.First;
+        if (session.Stop)
+        {
+            begin_page(prior);
+        }
+        else
+        {
+            reflow(prior);
+            session.Seek = goal;
+        }
+        session.Align = prior != session.First;
     }
     return false;
 }
@@ -467,6 +494,10 @@ static void receive_block(void)
     {
         session.Size = result->Size;
         session.Stride = result->Size / BOOKS_CHECKPOINTS + 1U;
+        if (session.Stride < sizeof(session.Window))
+        {
+            session.Stride = sizeof(session.Window);
+        }
         session.Offset = result->Offset;
         session.First = result->Offset;
         if (result->Utf8Bom)
@@ -520,7 +551,7 @@ static void receive_block(void)
 /**
  * @brief 逆翻先查近期完整页，再从所在桶首个页界的前一页顺排，绝不猜测字符边界。
  * @param[in] start 当前可见页首，严格大于书首。
- * @return 可信页首。第一桶或首个正文所在桶回到正文起点。
+ * @return 可信页首或需经 Align 核实的邻近原文位置。第一桶从正文起点排。
  */
 static uint64_t previous_start(uint64_t start)
 {
@@ -547,7 +578,27 @@ static uint64_t previous_start(uint64_t start)
     {
         chapter = cut;
     }
-    return (session.Anchor > chapter) && (session.Anchor < start) ? session.Anchor : chapter;
+    if (session.Anchor > chapter && session.Anchor < start)
+    {
+        chapter = session.Anchor;
+    }
+    if (!session.Index.Marks && start <= session.Anchor && session.Encoding != BOOKS_ENCODING_UNKNOWN &&
+        start - chapter > 2U * BOOKS_PREFETCH_BYTES)
+    {
+        /* 越过近期历史后重用邻近分段点，不在走过的范围另起一段。 */
+        while (bucket && start - bucket * session.Stride < 2U * BOOKS_PREFETCH_BYTES)
+        {
+            --bucket;
+            if ((session.Known[bucket / 8U] & (1U << (bucket % 8U))) && previous[bucket] > chapter)
+            {
+                return previous[bucket];
+            }
+        }
+        /* 另留一个窗口做字符对齐，避免相邻两段的起点挤入同一个检查点区间。 */
+        session.Align = true;
+        return start - BOOKS_PREFETCH_BYTES - sizeof(session.Window);
+    }
+    return chapter;
 }
 
 /**
@@ -560,11 +611,13 @@ static void start_turn(void)
     --session.Count;
     if (next && (session.Current.End < session.Size))
     {
+        gui_resume_moved();
         session.Stop = 0U;
         begin_page(session.Current.End);
     }
     else if (!next && (session.Current.Start > session.First))
     {
+        gui_resume_moved();
         session.Stop = session.Current.Start;
         begin_page(previous_start(session.Stop));
     }
@@ -600,20 +653,64 @@ static void layout_step(void)
 {
     Books_PageTypeDef *page = &session.Page;
     uint32_t used = (uint32_t)(page->End - session.Offset);
-    bool eof = session.Offset + session.Length >= session.Limit;
-    uint32_t length = eof ? (uint32_t)(session.Limit - page->End) : session.Length - used;
-    Service_GUI_ReaderMetricsTypeDef metrics = session.Metrics;
-    metrics.Rows -= session.HeadingRows;
+    if (page->End < session.Offset || used > session.Length || page->End > session.Limit)
+    {
+        notice(SERVICE_GUI_READER_ERROR);
+        return;
+    }
+    /* 探测与章头始终看实际原文。字号锚点等局部上界可以截在自然段中间，只裁断排版。 */
+    uint32_t length = session.Length - used;
+    if (!session.Index.Marks && page->End < session.Anchor)
+    {
+        /* 原文窗口至多跨两个区间。正向重走时也在逆翻确定的分段点截页。 */
+        uint32_t last_bucket = (page->End + length) / session.Stride;
+        for (uint32_t i = page->End / session.Stride; i <= last_bucket; ++i)
+        {
+            if ((session.Known[i / 8U] & (1U << (i % 8U))) && previous[i] > page->End &&
+                previous[i] < session.Limit)
+            {
+                session.Limit = previous[i];
+            }
+        }
+    }
+    bool last = page->End + length == session.Size;
     const uint8_t *src = session.Window + used;
     if (session.Encoding == BOOKS_ENCODING_UNKNOWN)
     {
         uint32_t shared;
-        session.Encoding = books_probe_encoding(src, length, eof, &shared);
+        session.Encoding = books_probe_encoding(src, length, last, &shared);
         if (session.Encoding == BOOKS_ENCODING_UNKNOWN)
         {
             length = shared;
         }
     }
+    if (session.Index.State == BOOKS_INDEX_PENDING && length)
+    {
+        bool first = page->End == session.First || (used ? src[-1] == '\n' || src[-1] == '\r' : session.LineStart);
+        const Books_ChapterTypeDef *entry = books_chapters_preview(session.Encoding, src, &length, page->End, first, last);
+        if (entry && entry->Start == page->Start && entry->Body <= session.Limit)
+        {
+            prepare_heading(entry);
+            uint32_t title = page->End - page->Start;
+            src += title;
+            length -= title;
+            if (title)
+            {
+                entry = books_chapters_preview(session.Encoding, src, &length, page->End, true, last);
+            }
+        }
+        if (entry && entry->Start > page->Start && entry->Start < session.Limit)
+        {
+            session.Limit = entry->Start;
+        }
+    }
+    bool eof = page->End + length >= session.Limit;
+    if (eof)
+    {
+        length = session.Limit - page->End;
+    }
+    Service_GUI_ReaderMetricsTypeDef metrics = session.Metrics;
+    metrics.Rows -= session.HeadingRows;
     page->Encoding = session.Encoding;
     if (!books_page_feed(page, &metrics, src, length, eof))
     {
@@ -621,10 +718,17 @@ static void layout_step(void)
         if (session.Length > BOOKS_BLOCK_BYTES)
         {
             uint32_t discard = session.Length - BOOKS_BLOCK_BYTES;
+            session.LineStart = (session.Window[discard - 1U] == '\n') || (session.Window[discard - 1U] == '\r');
             session.Length = BOOKS_BLOCK_BYTES;
             memmove(session.Window, session.Window + discard, session.Length);
             session.Offset += discard;
         }
+        /* 随机跳入时多看前一字节，软折行不能冒充自然段首。 */
+        if (!session.Length && session.Index.State == BOOKS_INDEX_PENDING && session.Offset > session.First)
+        {
+            --session.Offset;
+        }
+        session.Request.IndexOnly = false;
         session.Request.Offset = session.Offset + session.Length;
         ++session.Request.Revision;
         session.Pending = true;
@@ -668,7 +772,8 @@ static void layout_step(void)
         range.End = session.Size;
     }
     session.Recent[session.Cursor++ % BOOKS_RECENT_PAGES] = range;
-    if ((page->End < session.Size) && (page->Start / session.Stride != page->End / session.Stride))
+    if ((session.Index.Marks || page->End > session.Anchor) && (page->End < session.Size) &&
+        (page->Start / session.Stride != page->End / session.Stride))
     {
         uint32_t bucket = (uint32_t)(page->End / session.Stride);
         previous[bucket] = page->Start;
@@ -721,7 +826,7 @@ static void reader_preferences(const Service_GUI_InputTypeDef *input)
     if (visible && input)
     {
         if ((input->command == SERVICE_GUI_INPUT_BOOK_SIZE) &&
-            (input->param >= 14U) && (input->param <= 20U) && !(input->param % 2U))
+            Service_GUI_ReaderSizeValid(input->param))
         {
             pixels = (uint8_t)input->param;
             changed = BOOKS_PREF_SIZE;
@@ -776,7 +881,6 @@ static void reader_navigation(const Service_GUI_InputTypeDef *input)
     bool single = session.Current.Start == session.First && session.Current.End == session.Size;
     if (input->command == SERVICE_GUI_INPUT_BOOK_SEEK_PRESS && !single)
     {
-        gui_resume_moved();
         session.Count = 0;
         if (session.Active)
         {
@@ -801,7 +905,6 @@ static void reader_navigation(const Service_GUI_InputTypeDef *input)
     else if (((input->command == SERVICE_GUI_INPUT_BOOK_PREVIOUS) || (input->command == SERVICE_GUI_INPUT_BOOK_NEXT)) &&
              (session.Count < BOOKS_PENDING_TURNS))
     {
-        gui_resume_moved();
         session.Turns[(session.Head + session.Count) % BOOKS_PENDING_TURNS] = input->command == SERVICE_GUI_INPUT_BOOK_NEXT;
         ++session.Count;
     }
@@ -813,17 +916,52 @@ static void reader_navigation(const Service_GUI_InputTypeDef *input)
  */
 void gui_reader_step(const Service_GUI_InputTypeDef *input)
 {
+    if (!Service_GUI_BooksVisible())
+    {
+        if (!session.Paused)
+        {
+            /* 保留所有 GUI 页界，但撤销在途请求。若格子忙，下一帧继续。 */
+            static const Books_SelectionTypeDef cancel = {0};
+            if (ui_cell_try_write(&books_selection_cell, &cancel))
+            {
+                session.Paused = true;
+                gui_resume_interrupt();
+            }
+        }
+        else
+        {
+            gui_resume_idle(false);
+        }
+        return;
+    }
+    if (session.Paused)
+    {
+        session.Paused = false;
+        if (session.Request.Path[0])
+        {
+            ++session.Request.Serial;
+            if (session.Index.State == BOOKS_INDEX_PENDING)
+            {
+                session.IndexStarted = false;
+                session.Request.IndexOnly = !session.Waiting;
+                session.Pending = true;
+            }
+            session.Pending |= session.Waiting;
+        }
+    }
     reader_preferences(input);
     reader_navigation(input);
     if (session.Waiting && !session.Pending)
     {
         receive_block();
     }
+    bool reversing = session.Active && session.Stop;
     if (session.IndexStarted && (session.Index.State == BOOKS_INDEX_PENDING) &&
-        (session.Request.Path[0] != 0) && (session.Seek || (!session.Active && !session.Waiting)) && session.Current.End &&
+        (session.Request.Path[0] != 0) && (session.Seek || reversing || (!session.Active && !session.Waiting)) &&
+        session.Current.End &&
         books_index_receive(&session.Request, &session.Index, &session.IndexSeen))
     {
-        if (session.Encoding == BOOKS_ENCODING_UNKNOWN)
+        if (session.Index.Encoding != BOOKS_ENCODING_UNKNOWN)
         {
             session.Encoding = session.Index.Encoding;
         }
@@ -831,6 +969,14 @@ void gui_reader_step(const Service_GUI_InputTypeDef *input)
         {
             /* 长 ASCII 前缀、连续 GBK 歧义字节未能就地定界时，索引一到便可改用邻近边界。 */
             seek_page(session.Seek - 1U);
+        }
+        else if (reversing && session.Index.Marks)
+        {
+            /* 废弃已从远处开始的旧版回放，用新目录的附近字符边界重走仍未完成的逆翻。 */
+            uint64_t stop = session.Stop;
+            reflow(stop);
+            session.Stop = stop;
+            begin_page(previous_start(stop));
         }
         else if (session.Index.State == BOOKS_INDEX_READY)
         {
@@ -842,7 +988,7 @@ void gui_reader_step(const Service_GUI_InputTypeDef *input)
         }
     }
     uint64_t anchor;
-    if (!session.Waiting && !session.Active && (session.Current.End != 0) && (session.Request.Path[0] != 0) &&
+    if (!session.Waiting && !session.Active && !session.Count && session.Current.End && session.Request.Path[0] &&
         gui_resume_anchor(session.Size, &anchor, &session.Encoding, &session.Rewind) &&
         (anchor > session.First) && (anchor < session.Size))
     {
@@ -859,7 +1005,7 @@ void gui_reader_step(const Service_GUI_InputTypeDef *input)
             layout_step();
         }
     }
-    if ((session.Current.End != 0U) && (session.Request.Path[0] != 0) && !session.IndexStarted)
+    if (session.Current.End && session.Request.Path[0] && !session.IndexStarted && !session.Pending)
     {
         session.IndexStarted = books_index_start(&session.Request, session.First, session.Size, session.Encoding);
     }
@@ -870,6 +1016,6 @@ void gui_reader_step(const Service_GUI_InputTypeDef *input)
     }
     else if (!session.Pending && !session.Waiting && !session.Active)
     {
-        gui_resume_idle();
+        gui_resume_idle(true);
     }
 }

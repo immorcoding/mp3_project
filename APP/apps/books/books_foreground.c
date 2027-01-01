@@ -107,8 +107,8 @@ static bool books_request_current(void)
 }
 
 /**
- * @brief 前台只打开 SD 文件，短读时保留当前进度。一个步骤最多读一次。
- * @return 成功或文件错误，读到部分字节时调用者下一步继续。
+ * @brief 前台只打开 SD 文件，每次调用最多读一次。离屏取样时调用方可在同一步内限次补读。
+ * @return 成功或文件错误，短读保留当前进度供下一次调用继续。
  */
 static Service_StatusTypeDef books_read(void)
 {
@@ -131,11 +131,11 @@ static Service_StatusTypeDef books_read(void)
     {
         /* FatFs 回退会重走簇链。长距离先回零，再按前向预算逐步逼近，期间可换书。 */
         uint64_t target = result->Offset;
-        if ((target < reader.Position) && (target > BOOKS_SEEK_STEP))
+        if (!reader.Selection.Short && (target < reader.Position) && (target > BOOKS_SEEK_STEP))
         {
             target = 0;
         }
-        else if (target > reader.Position + BOOKS_SEEK_STEP)
+        else if (!reader.Selection.Short && (target > reader.Position + BOOKS_SEEK_STEP))
         {
             target = reader.Position + BOOKS_SEEK_STEP;
         }
@@ -257,7 +257,7 @@ uint32_t books_foreground_step(void)
             reader.Session.VolumeSequence = selection->VolumeSequence;
             reader.Session.Path[0] = 0;
         }
-        reader.Idle = false;
+        reader.Idle = selection->IndexOnly;
         reader.Started = xTaskGetTickCount();
         memset(result, 0, sizeof(*result));
         result->VolumeSequence = selection->VolumeSequence;
@@ -290,8 +290,26 @@ uint32_t books_foreground_step(void)
     {
         reader.Seeking = false;
         Service_StatusTypeDef status = books_read();
+        if (selection->Short)
+        {
+            /* 离架只核对待保存页，单步首尾各 256 B。短读最多再补两次，忙时从头重试。 */
+            for (unsigned reads = 1; reads < 4 && status == SERVICE_OK &&
+                 result->Offset + result->Length < result->Size; ++reads)
+            {
+                status = books_read();
+            }
+            if (status == SERVICE_OK && result->Offset + result->Length < result->Size)
+            {
+                status = SERVICE_ERROR;
+            }
+        }
         if (status == SERVICE_BUSY)
         {
+            if (selection->Short)
+            {
+                result->Offset = result->Size = result->Length = 0;
+                (void)books_close();
+            }
             return BOOKS_BUSY_RETRY_MS;
         }
         if (reader.Seeking || ((status == SERVICE_OK) && (result->Offset + result->Length < result->Size) &&

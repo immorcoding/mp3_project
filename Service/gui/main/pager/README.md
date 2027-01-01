@@ -14,7 +14,7 @@ Music 圆点读取初始宽度、透明度，并在逻辑页变化时动画这�
   它解析 Main 布局、绑定初始槽位与圆点、无动画定位 MusicPage 到中间槽位，并注册
   `LV_EVENT_SCROLL_END`。
 
-无其他 Module 可以访问 Pager 的物理槽位、滚动状态或动画状态。
+GUI 任务可通过 `Service_GUI_BooksVisible()` 读取 Main 是否为当前 Screen 且 Books 是否为已吸附的逻辑页，用于应用撤销离屏读取。无其他 Module 可以访问 Pager 的物理槽位、滚动状态或动画状态。
 
 ## 循环机制
 

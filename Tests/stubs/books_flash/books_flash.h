@@ -22,6 +22,11 @@ typedef struct
     BooksFlash_FileTypeDef Files[2];
     unsigned Writes;
     unsigned Opens;
+    unsigned Calls;
+    bool OpenError;
+    bool SeekError;
+    bool WriteError;
+    bool SyncBusy;
     bool ShortWrite;
     bool SyncError;
     bool CloseError;

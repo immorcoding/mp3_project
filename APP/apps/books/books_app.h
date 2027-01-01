@@ -36,6 +36,8 @@ typedef struct
     uint32_t Serial;         /**< 选书会话，换书递增。 */
     uint32_t Revision;       /**< 会话内每次请求原文块递增，重排时不接收旧块。 */
     bool Identify;           /**< 空闲时复核首尾，实际翻页需求可覆盖。 */
+    bool Short;              /**< 离架后只为待保存页临时取样，本步关闭 SD。 */
+    bool IndexOnly;          /**< 解锁后恢复预取，无需再读已显示的正文块。 */
     bool OnShelf;            /**< 书架上发起的复核也要取消旧书预取，防止覆盖尚未处理的关闭需求。 */
     uint64_t Offset;         /**< 本次请求的原文字节起点。 */
     char Path[SERVICE_FILESYSTEM_PATH_MAX_BYTES + 1U];

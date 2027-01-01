@@ -2,7 +2,9 @@
 
 后台任务（Background Task）每圈把注册的后台作业各调一次，取最小的返回值当睡眠时长，任何通知都提前叫醒。依据 [ADR-0023](../../../docs/adr/0023-task-split-and-app-contract.md)、规则 ARC-22；决定来源 [#196](https://github.com/immorcoding/mp3_project/issues/196)（作业模型）、[#198](https://github.com/immorcoding/mp3_project/issues/198)、[#201](https://github.com/immorcoding/mp3_project/issues/201)（证据出口与测试钩子放哪张票）；实施票 [#213](https://github.com/immorcoding/mp3_project/issues/213)（循环和 Flash 压力钩子）、[#220](https://github.com/immorcoding/mp3_project/issues/220)（搬进曲库扫描和 Flash 回收，删除 Storage Task）。
 
-**现在作业表里有四样**：[Books 书架扫描与章节识别](../../apps/books/README.md)（应用注册表）、Flash 回收（内置，不进注册表，见下“回收作业”）、默认关闭的 Flash 压力钩子（内置）、音乐的曲库扫描（注册表 `background_step`，见 [曲库](../../apps/music/catalog/README.md)“扫描单步与错误分类”）。回收和扫描原来在 Storage Task 里，**Storage Task、`Storage_StatusTypeDef` 和 `APP/tasks/storage/` 目录已随 #220 删除**，它的 README 拆到了各任务：卷事件的订阅与失败约定在 [卷任务](../volume/README.md)、[音频读取任务](../audio_reader/README.md)、[曲库](../../apps/music/catalog/README.md)和本页，优先级的排序依据在 [任务与优先级](../README.md)。
+Books 的后台步骤每次只执行一次目录或文件调用，或解析一个预取块。读写机内盘阅读记录与偏好时，单次事务可临时跨步持有一枚独立 Flash 文件令牌，打开、定位、传输、同步和关闭各自让出一步。忙时约 10 ms 后再试。完成、失败或换卷后释放，关闭失败只重试清理。后台不持有 Books 的 SD 文件。
+
+**现在作业表里有四样**：[Books 书架扫描、章节识别与记录读写](../../apps/books/README.md)（应用注册表）、Flash 回收（内置，不进注册表，见下“回收作业”）、默认关闭的 Flash 压力钩子（内置）、音乐的曲库扫描（注册表 `background_step`，见 [曲库](../../apps/music/catalog/README.md)“扫描单步与错误分类”）。回收和扫描原来在 Storage Task 里，**Storage Task、`Storage_StatusTypeDef` 和 `APP/tasks/storage/` 目录已随 #220 删除**，它的 README 拆到了各任务：卷事件的订阅与失败约定在 [卷任务](../volume/README.md)、[音频读取任务](../audio_reader/README.md)、[曲库](../../apps/music/catalog/README.md)和本页，优先级的排序依据在 [任务与优先级](../README.md)。
 
 ## 目录
 

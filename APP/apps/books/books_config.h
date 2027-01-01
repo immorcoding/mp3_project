@@ -29,7 +29,7 @@
 #define BOOKS_ENCODING_PROBE_BYTES 64U      /* 两种编码开头均有效时最多比较的原文字节。 */
 
 /* gui_reader.c */
-#define BOOKS_CHECKPOINTS    16384U         /* 每个原文字节区间保存首个页界的前一页。 */
+#define BOOKS_CHECKPOINTS    16384U         /* 每区间保存跨界页首，未建索引的深跳前段保存逆翻分段点。 */
 #define BOOKS_RECENT_PAGES   256U           /* 近期页界直接逆翻。 */
 #define BOOKS_PENDING_TURNS  32U            /* 等原文块期间按松手次序保留翻页手势。 */
 

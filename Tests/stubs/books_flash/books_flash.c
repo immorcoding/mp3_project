@@ -26,6 +26,7 @@ void background_task_wake(void)
  */
 Service_StatusTypeDef books_flash_root(const char *path, Service_Filesystem_DirectoryHandleTypeDef *dir)
 {
+    ++books_flash.Calls;
     assert(path[0] == 0);
     (void)path;
     dir->Token = BOOKS_FLASH_TOKEN;
@@ -40,6 +41,7 @@ Service_StatusTypeDef books_flash_root(const char *path, Service_Filesystem_Dire
  */
 Service_StatusTypeDef books_flash_next(Service_Filesystem_DirectoryEntryTypeDef *entry)
 {
+    ++books_flash.Calls;
     memset(entry, 0, sizeof(*entry));
     while (cursor < 2)
     {
@@ -64,8 +66,13 @@ Service_StatusTypeDef books_flash_next(Service_Filesystem_DirectoryEntryTypeDef 
 Service_StatusTypeDef books_flash_open(const char *path, Service_Filesystem_FileModeTypeDef mode,
                                        Service_Filesystem_FileHandleTypeDef *file)
 {
+    ++books_flash.Calls;
     ++books_flash.Opens;
     assert(opened == NULL);
+    if (books_flash.OpenError)
+    {
+        return SERVICE_ERROR;
+    }
     if (books_flash.Busy)
     {
         return SERVICE_BUSY;
@@ -104,7 +111,8 @@ Service_StatusTypeDef books_flash_open(const char *path, Service_Filesystem_File
  */
 Service_StatusTypeDef books_flash_seek(uint64_t target)
 {
-    if (target > opened->Length)
+    ++books_flash.Calls;
+    if (books_flash.SeekError || target > opened->Length)
     {
         return SERVICE_ERROR;
     }
@@ -121,6 +129,7 @@ Service_StatusTypeDef books_flash_seek(uint64_t target)
  */
 Service_StatusTypeDef books_flash_read(void *buffer, uint32_t requested, uint32_t *actual)
 {
+    ++books_flash.Calls;
     if (books_flash.ReadError && (opened == &books_flash.Files[1]))
     {
         return SERVICE_ERROR;
@@ -143,8 +152,13 @@ Service_StatusTypeDef books_flash_read(void *buffer, uint32_t requested, uint32_
 Service_StatusTypeDef Service_Filesystem_WriteFile(Service_Filesystem_FileHandleTypeDef file,
                                                    const void *buffer, uint32_t requested, uint32_t *transferred)
 {
+    ++books_flash.Calls;
     assert(file.Token == BOOKS_FLASH_TOKEN && opened != NULL);
     (void)file;
+    if (books_flash.WriteError)
+    {
+        return SERVICE_ERROR;
+    }
     ++books_flash.Writes;
     if (requested + position > sizeof(opened->Data))
     {
@@ -167,8 +181,13 @@ Service_StatusTypeDef Service_Filesystem_WriteFile(Service_Filesystem_FileHandle
  */
 Service_StatusTypeDef Service_Filesystem_SyncFile(Service_Filesystem_FileHandleTypeDef file)
 {
+    ++books_flash.Calls;
     assert(file.Token == BOOKS_FLASH_TOKEN);
     (void)file;
+    if (books_flash.SyncBusy)
+    {
+        return SERVICE_BUSY;
+    }
     if (books_flash.SyncError)
     {
         opened->Data[position - 1] ^= 0x80;
@@ -183,6 +202,7 @@ Service_StatusTypeDef Service_Filesystem_SyncFile(Service_Filesystem_FileHandleT
  */
 Service_StatusTypeDef books_flash_close(void)
 {
+    ++books_flash.Calls;
     assert(opened != NULL);
     if (books_flash.CloseError)
     {

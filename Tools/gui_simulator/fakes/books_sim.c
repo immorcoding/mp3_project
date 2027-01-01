@@ -294,9 +294,9 @@ Service_StatusTypeDef Service_Filesystem_SeekFile(Service_Filesystem_FileHandleT
     }
     BooksSim_FileTypeDef *opened = &slots[file.Token & 1U];
     opened->Position = (uint32_t)offset;
-    if (opened->Text == east && offset + 1024U == size)
+    if (opened->Text == east && (offset + 1024U == size || offset + 1025U == size))
     {
-        /* 延迟最后一个正文块，令旧目标在下一次滑块拖动期间才返回。 */
+        /* 延迟末块，含目录未完成时回看前一字节的请求，让旧目标在下一次拖动期间返回。 */
         opened->Delay = 150U;
     }
     return SERVICE_OK;

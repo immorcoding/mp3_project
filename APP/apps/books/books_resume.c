@@ -7,6 +7,7 @@
 #include "APP/tasks/volume/volume_event.h"
 #include "Service/filesystem/filesystem_directory.h"
 #include "Service/filesystem/filesystem_file.h"
+#include "Service/gui/gui_service.h"
 #include "Service/log/log_service.h"
 
 #include <stdio.h>
@@ -33,6 +34,15 @@ typedef enum
     BOOKS_BLOCKED
 } Books_LoadTypeDef;
 
+typedef enum
+{
+    BOOKS_FILE_OPEN,
+    BOOKS_FILE_SEEK,
+    BOOKS_FILE_TRANSFER,
+    BOOKS_FILE_SYNC,
+    BOOKS_FILE_CLOSE
+} Books_FilePhaseTypeDef;
+
 typedef struct
 {
     Books_StoredTypeDef Saved[BOOKS_SAVED_COUNT];
@@ -45,6 +55,9 @@ typedef struct
     Service_Filesystem_DirectoryHandleTypeDef Directory;
     Service_Filesystem_DirectoryEntryTypeDef Entry;
     Service_Filesystem_FileHandleTypeDef File;
+    Books_FilePhaseTypeDef FilePhase; /**< 后台独占至本次小块读写结束，令牌不跨任务。 */
+    TickType_t SaveStarted;
+    uint32_t SaveSerial;
     bool Exists[2];
     uint32_t Length[2];
     uint8_t Side;
@@ -228,7 +241,7 @@ static uint64_t decode(const uint8_t *data, Books_RecordTypeDef *record)
             memcpy(record->Preview.Chapter, title, end - title);
         }
     }
-    else if ((data[6] != 2U) || (data[40] < 14U) || (data[40] > 20U) || (data[40] % 2U) || (data[41] > 1U))
+    else if ((data[6] != 2U) || !Service_GUI_ReaderSizeValid(data[40]) || (data[41] > 1U))
     {
         return 0;
     }
@@ -247,6 +260,18 @@ static bool same_content(Books_FingerprintTypeDef a, Books_FingerprintTypeDef b)
 }
 
 /**
+ * @brief GUI 排队、续读和后台查表均按卷内路径及完整内容指纹匹配。空路径和空指纹用于偏好。
+ * @param[in] record 已存条目或待写记录。
+ * @param[in] path 要查找的相对路径。
+ * @param[in] identity 已核验的内容指纹。
+ * @return 所有身份字段相同时为真。
+ */
+bool books_record_matches(const Books_RecordTypeDef *record, const char *path, Books_FingerprintTypeDef identity)
+{
+    return same_content(record->Identity, identity) && !strcmp(record->Path, path);
+}
+
+/**
  * @brief 后台按完整身份查找，未见过的身份只能用空表项。
  * @param[in] record 完整记录或待存快照。
  * @return 表项，满表时返回空指针。
@@ -256,8 +281,7 @@ static Books_StoredTypeDef *lookup(const Books_RecordTypeDef *record)
     for (unsigned i = 0; i < store.Count; ++i)
     {
         Books_StoredTypeDef *saved = &store.Saved[i];
-        if (same_content(saved->Record.Identity, record->Identity) &&
-            (strcmp(saved->Record.Path, record->Path) == 0))
+        if (books_record_matches(&saved->Record, record->Path, record->Identity))
         {
             return saved;
         }
@@ -310,6 +334,10 @@ static void publish(const Books_ShelfTypeDef *shelf)
     for (unsigned i = 0; view->Ready && i < store.Count; ++i)
     {
         const Books_StoredTypeDef *saved = &store.Saved[i];
+        if (!saved->Order)
+        {
+            continue;
+        }
         const Books_RecordTypeDef *record = &saved->Record;
         if (record->Path[0] == 0)
         {
@@ -340,51 +368,81 @@ static void publish(const Books_ShelfTypeDef *shelf)
 }
 
 /**
- * @brief 后台一次传输一个小块，跨步只保留未能成功清理的令牌。
+ * @brief 后台每步至多一次文件调用，当前小块独占一枚机内盘令牌，忙时保留阶段。
  * @param[in] side 目标文件。
  * @param[in] offset 不允许越过已有文件末尾。
  * @param[in] length 恰好传输的字节数。
  * @param[in] writing 保存时逐项核对实际长度、同步和关闭结果。
- * @return 首个错误；关闭未完成时令牌留在后台，不能打开下一个文件。
+ * @return 成功且回到 OPEN 才是整块完成，其他阶段成功仅表示本步完成。
  */
 static Service_StatusTypeDef transfer(unsigned side, uint32_t offset, uint32_t length, bool writing)
 {
-    Service_Filesystem_FileModeTypeDef mode = SERVICE_FILESYSTEM_FILE_MODE_READ;
-    if (writing)
+    Service_StatusTypeDef status;
+    switch (store.FilePhase)
     {
-        mode = store.Exists[side] ? SERVICE_FILESYSTEM_FILE_MODE_READ_WRITE : SERVICE_FILESYSTEM_FILE_MODE_CREATE_NEW;
-    }
-    Service_StatusTypeDef status = Service_Filesystem_OpenFile(SERVICE_FILESYSTEM_VOLUME_FLASH, filenames[side],
-                                                               mode, &store.File);
-    if (status != SERVICE_OK)
-    {
-        return status;
-    }
-    store.Exists[side] = true;
-    if (offset != 0)
-    {
-        status = Service_Filesystem_SeekFile(store.File, offset);
-    }
-    if (status == SERVICE_OK)
-    {
-        uint32_t actual = 0;
-        status = writing ? Service_Filesystem_WriteFile(store.File, store.Buffer, length, &actual) :
-                           Service_Filesystem_ReadFile(store.File, store.Buffer, length, &actual);
-        if ((status == SERVICE_OK) && (actual != length))
+        case BOOKS_FILE_OPEN:
         {
-            status = writing ? SERVICE_NO_SPACE : SERVICE_ERROR;
+            Service_Filesystem_FileModeTypeDef mode = SERVICE_FILESYSTEM_FILE_MODE_READ;
+            if (writing)
+            {
+                mode = store.Exists[side] ? SERVICE_FILESYSTEM_FILE_MODE_READ_WRITE :
+                                            SERVICE_FILESYSTEM_FILE_MODE_CREATE_NEW;
+            }
+            status = Service_Filesystem_OpenFile(SERVICE_FILESYSTEM_VOLUME_FLASH, filenames[side], mode, &store.File);
+            if (status == SERVICE_OK)
+            {
+                store.Exists[side] = true;
+                store.FilePhase = offset ? BOOKS_FILE_SEEK : BOOKS_FILE_TRANSFER;
+            }
+            break;
         }
+        case BOOKS_FILE_SEEK:
+            status = Service_Filesystem_SeekFile(store.File, offset);
+            if (status == SERVICE_OK)
+            {
+                store.FilePhase = BOOKS_FILE_TRANSFER;
+            }
+            break;
+        case BOOKS_FILE_TRANSFER:
+        {
+            uint32_t actual = 0;
+            status = writing ? Service_Filesystem_WriteFile(store.File, store.Buffer, length, &actual) :
+                               Service_Filesystem_ReadFile(store.File, store.Buffer, length, &actual);
+            if (status == SERVICE_OK && actual != length)
+            {
+                status = writing ? SERVICE_NO_SPACE : SERVICE_ERROR;
+            }
+            if (status == SERVICE_OK)
+            {
+                store.FilePhase = writing ? BOOKS_FILE_SYNC : BOOKS_FILE_CLOSE;
+            }
+            break;
+        }
+        case BOOKS_FILE_SYNC:
+            status = Service_Filesystem_SyncFile(store.File);
+            if (status == SERVICE_OK)
+            {
+                store.FilePhase = BOOKS_FILE_CLOSE;
+            }
+            break;
+        case BOOKS_FILE_CLOSE:
+            status = Service_Filesystem_CloseFile(store.File);
+            if (status == SERVICE_OK || status == SERVICE_INVALID_HANDLE)
+            {
+                store.File.Token = 0;
+                store.FilePhase = BOOKS_FILE_OPEN;
+            }
+            break;
+        default:
+            status = SERVICE_ERROR;
+            break;
     }
-    if (writing && (status == SERVICE_OK))
+    if (status != SERVICE_OK && status != SERVICE_BUSY)
     {
-        status = Service_Filesystem_SyncFile(store.File);
+        /* 首个错误即终止事务。未释放的令牌由下一步清理，不能误报保存成功。 */
+        store.FilePhase = BOOKS_FILE_OPEN;
     }
-    Service_StatusTypeDef closed = Service_Filesystem_CloseFile(store.File);
-    if ((closed == SERVICE_OK) || (closed == SERVICE_INVALID_HANDLE))
-    {
-        store.File.Token = 0;
-    }
-    return status == SERVICE_OK ? closed : status;
+    return status;
 }
 
 /**
@@ -398,6 +456,7 @@ static void restart(uint32_t sequence)
         store.HaveBase = false;
     }
     store.Sequence = sequence;
+    store.FilePhase = BOOKS_FILE_OPEN;
     store.Count = 0;
     store.Generation = 0;
     store.Phase = BOOKS_LIST;
@@ -492,7 +551,7 @@ static Service_StatusTypeDef load_step(void)
         slots = BOOKS_LOAD_SLOTS;
     }
     status = transfer(side, store.Cursor, slots * BOOKS_SLOT_BYTES, false);
-    if (status == SERVICE_BUSY)
+    if (status == SERVICE_BUSY || store.FilePhase != BOOKS_FILE_OPEN)
     {
         return status;
     }
@@ -525,7 +584,7 @@ static Service_StatusTypeDef load_step(void)
 
 /**
  * @brief 只覆盖另一侧旧槽，不确定的失败不能推进可见提交。新书在文件结尾顺序追加。
- * @return 同步与关闭均成功才返回成功。已保存身份到达上限时拒绝新书，不淘汰离架书。
+ * @return 本步结果，只在同步与关闭均成功后提交。身份表满时不淘汰离架书。
  */
 static Service_StatusTypeDef save(void)
 {
@@ -588,9 +647,12 @@ static Service_StatusTypeDef save(void)
     {
         order = record->ReadOrder;
     }
-    encode(record, order);
+    if (store.FilePhase == BOOKS_FILE_OPEN)
+    {
+        encode(record, order);
+    }
     Service_StatusTypeDef status = transfer(side, (slot - 1U) * BOOKS_SLOT_BYTES, BOOKS_SLOT_BYTES, true);
-    if (status == SERVICE_OK)
+    if (status == SERVICE_OK && store.FilePhase == BOOKS_FILE_OPEN)
     {
         if (store.Length[side] < slot * BOOKS_SLOT_BYTES)
         {
@@ -609,15 +671,12 @@ static Service_StatusTypeDef save(void)
 uint32_t books_resume_step(const Books_ShelfTypeDef *shelf)
 {
     Volume_StatusTypeDef flash = volume_status(VOLUME_ID_FLASH);
-    if ((flash.Sequence == 0U) || !flash.Mounted)
+    uint32_t volume = flash.Mounted ? flash.Sequence : 0;
+    if (store.Sequence != volume)
     {
-        return BACKGROUND_WAIT_FOREVER;
+        restart(volume);
     }
-    if (store.Sequence != flash.Sequence)
-    {
-        restart(flash.Sequence);
-    }
-    if (store.File.Token != 0)
+    if (store.File.Token && store.FilePhase == BOOKS_FILE_OPEN)
     {
         Service_StatusTypeDef status = Service_Filesystem_CloseFile(store.File);
         if ((status != SERVICE_OK) && (status != SERVICE_INVALID_HANDLE))
@@ -636,6 +695,10 @@ uint32_t books_resume_step(const Books_ShelfTypeDef *shelf)
         }
         store.Directory.Token = 0;
         return 0;
+    }
+    if (!volume)
+    {
+        return BACKGROUND_WAIT_FOREVER;
     }
     if (ui_cell_read_if_changed(&books_resume_request, &store.Request, &store.Seen))
     {
@@ -665,11 +728,19 @@ uint32_t books_resume_step(const Books_ShelfTypeDef *shelf)
     }
     else if (pending)
     {
-        TickType_t started = xTaskGetTickCount();
+        if (store.SaveSerial != store.Request.Serial)
+        {
+            store.SaveSerial = store.Request.Serial;
+            store.SaveStarted = xTaskGetTickCount();
+        }
         Service_StatusTypeDef status = store.Phase == BOOKS_LOADED ? save() : SERVICE_NOT_READY;
         if (status == SERVICE_BUSY)
         {
             return BOOKS_BUSY_RETRY_MS;
+        }
+        if (store.FilePhase != BOOKS_FILE_OPEN)
+        {
+            return 0;
         }
         wait = 0;
         store.View.Completed = store.Request.Serial;
@@ -683,8 +754,8 @@ uint32_t books_resume_step(const Books_ShelfTypeDef *shelf)
         char line[96];
         (void)snprintf(line, sizeof(line), "Save %s id=%lu offset=%lu status=%u ms=%lu",
                        store.Request.Save.Path[0] ? "page" : "prefs", (unsigned long)store.Request.Serial,
-                       (unsigned long)store.Request.Save.Offset, (unsigned)status,
-                       (unsigned long)(xTaskGetTickCount() - started));
+                       (unsigned long)(store.View.Failed ? store.Request.Save.Offset : store.Decoded.Offset),
+                       (unsigned)status, (unsigned long)(xTaskGetTickCount() - store.SaveStarted));
         (void)Service_Log_Post(store.View.Failed ? SERVICE_LOG_LEVEL_WARN : SERVICE_LOG_LEVEL_INFO, "BOOKS", line);
     }
     if ((store.Changed || (store.View.Volume != shelf->VolumeSequence)) &&

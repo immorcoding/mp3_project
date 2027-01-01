@@ -69,6 +69,7 @@ typedef struct
 
 extern UiCellTypeDef books_resume_request;
 extern UiCellTypeDef books_resume_result;
+bool books_record_matches(const Books_RecordTypeDef *record, const char *path, Books_FingerprintTypeDef identity);
 uint32_t books_crc32(const uint8_t *data, uint32_t length);
 void books_resume_init(void);
 uint32_t books_resume_step(const Books_ShelfTypeDef *shelf);

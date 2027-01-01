@@ -263,7 +263,7 @@ static void reader_menu_tap(lv_obj_t *target)
     {
         if (target == reader->sizes[i])
         {
-            service_gui_input_post(SERVICE_GUI_INPUT_BOOK_SIZE, 14U + 2U * i);
+            service_gui_input_post(SERVICE_GUI_INPUT_BOOK_SIZE, Service_GUI_ReaderPixels(i));
             return;
         }
     }
@@ -460,7 +460,7 @@ static uint16_t reader_advance(uint32_t cp, uint32_t next)
 Service_StatusTypeDef Service_GUI_ReaderMeasure(uint8_t *pixels, Service_GUI_ReaderMetricsTypeDef *metrics)
 {
     const Service_GUI_ViewReaderTypeDef *reader = &service_gui_view_get()->reader;
-    if (!metrics || !pixels || *pixels < 14U || *pixels > 20U || (*pixels % 2U))
+    if (!metrics || !pixels || !Service_GUI_ReaderSizeValid(*pixels))
     {
         return SERVICE_INVALID_PARAM;
     }
@@ -487,7 +487,7 @@ Service_StatusTypeDef Service_GUI_ReaderMeasure(uint8_t *pixels, Service_GUI_Rea
         lv_label_set_text_fmt(reader->font, "Font %u", (unsigned)actual);
         for (unsigned i = 0; i < SERVICE_GUI_READER_SIZE_COUNT; ++i)
         {
-            if (actual == 14U + i * 2U)
+            if (actual == Service_GUI_ReaderPixels(i))
             {
                 lv_obj_add_state(reader->sizes[i], LV_STATE_CHECKED);
             }

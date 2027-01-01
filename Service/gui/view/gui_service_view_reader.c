@@ -203,7 +203,7 @@ static void reader_menu(Service_GUI_ViewReaderTypeDef *reader)
     for (unsigned i = 0; i < SERVICE_GUI_READER_SIZE_COUNT; ++i)
     {
         char value[4];
-        lv_snprintf(value, sizeof(value), "%u", 14U + i * 2U);
+        lv_snprintf(value, sizeof(value), "%u", (unsigned)Service_GUI_ReaderPixels(i));
         lv_obj_t *choice = reader_button(reader->picker, i * width + 3, width - 6, row - 4, value);
         lv_obj_set_y(choice, -2);
         lv_obj_set_style_radius(choice, 7, LV_PART_MAIN);
