@@ -1,5 +1,7 @@
-# Settings 正常已保存态开机异步追平与交替写盘：预置 SETTINGA.DAT (Default / 75% / 3m / Prev,Vol+,Vol-) -> Boot 后自动切 Default -> 调音量触发落盘 B 槽 -> 滚底核对按键绑定
+# Settings 正常已保存态开机异步追平与交替写盘：预置 SETTINGA.DAT (Default / 75% / 3m / Prev,Vol+,Vol-) -> BootReveal 4500 ms 保持 Solid -> 5200 ms 进 Lock 后自动追平 Default -> 调音量触发落盘 B 槽 -> 滚底核对按键绑定
 --settings-saved
+--shot 4500:boot_reveal_still_solid
+--shot 5600:lock_restored_default
 --drag 6000:120,290:120,80:250
 --drag 7500:30,160:220,160:200
 --shot 8200:saved_restored_top

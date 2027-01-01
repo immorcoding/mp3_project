@@ -68,6 +68,7 @@ typedef struct
     uint32_t busy_open_read;
     uint32_t busy_open_rw;
     uint32_t busy_open_create;
+    uint32_t error_open_rw;
     uint32_t busy_read;
     uint32_t busy_seek;
     uint32_t busy_write;
@@ -552,6 +553,11 @@ Service_StatusTypeDef Service_Filesystem_OpenFile(
     else if (mode == SERVICE_FILESYSTEM_FILE_MODE_READ_WRITE)
     {
         fake_flash.open_rw_calls++;
+        if (fake_flash.faults.error_open_rw > 0U)
+        {
+            fake_flash.faults.error_open_rw--;
+            return SERVICE_ERROR;
+        }
         if (!found)
         {
             return SERVICE_ERROR;
@@ -1789,6 +1795,92 @@ static void test_mid_op_unmount_read_error_and_edit_during_save(void)
 }
 
 /**
+ * @brief 回归：盘上目标槽已存在且 SAVE_OPEN_RW 遇 SERVICE_ERROR 转入 SAVE_OPEN_CREATE 持续返回 SERVICE_BUSY（FR_EXIST）时必须在有限步内收敛。
+ * @note  验证两条路径：① 偶发一次 READ_WRITE 错误在有限次 BUSY 重试后回退 READ_WRITE 自愈覆写成功；
+ *        ② 持续 READ_WRITE 错误在有限步内收敛到 Session only 并输出单条 WARN，绝不 10 ms 死循环。
+ */
+static void test_existing_slot_open_rw_error_create_busy_converges(void)
+{
+    Settings_SnapshotTypeDef snap;
+    uint8_t rec_a[32];
+    uint8_t rec_b[32];
+    uint32_t step;
+    uint32_t wait_ms = 0U;
+
+    /* 预置两槽均已存在：A 槽 gen=1，B 槽 gen=2，下次保存目标为较旧的 A 槽（盘上已存在）。 */
+    fake_flash_wipe();
+    fake_flash_set_mounted(true);
+    build_raw_record(rec_a, 0x5445534DU, 1U, 1ULL, 0U, 50U, 0U, 0U, 1U, 2U);
+    build_raw_record(rec_b, 0x5445534DU, 1U, 2ULL, 1U, 65U, 1U, 0U, 1U, 2U);
+    fake_flash_seed_file("SETTINGA.DAT", rec_a, 32U);
+    fake_flash_seed_file("SETTINGB.DAT", rec_b, 32U);
+
+    reboot_keep_flash();
+    freertos_stub_set_tick(1000U);
+    assert(drain_bg_immediate() == BACKGROUND_WAIT_FOREVER);
+
+    /* 情形 1：SAVE_OPEN_RW 偶发一次 SERVICE_ERROR 转入 SAVE_OPEN_CREATE，盘上已有 A 槽令 CREATE_NEW 持续返回 SERVICE_BUSY。 */
+    freertos_stub_set_tick(2000U);
+    send_gui_input(SERVICE_GUI_INPUT_SETTINGS_VOLUME_UP, 0U); /* 70% */
+    freertos_stub_set_tick(2500U);
+    fake_flash.faults.error_open_rw = 1U;
+
+    for (step = 0U; step < FAKE_MAX_BG_STEPS; step++)
+    {
+        wait_ms = run_one_bg_step();
+        if (wait_ms == BACKGROUND_WAIT_FOREVER)
+        {
+            break;
+        }
+        if (wait_ms > 0U)
+        {
+            freertos_stub_set_tick(xTaskGetTickCount() + wait_ms);
+        }
+    }
+    assert(step < FAKE_MAX_BG_STEPS);
+    assert(wait_ms == BACKGROUND_WAIT_FOREVER);
+    run_gui_step(NULL);
+    assert(fake_flash_open_handle_count() == 0U);
+    assert(fake_env.last_settings_state.session_only == false);
+    assert(fake_flash.total_write_syncs == 1U);
+    assert(count_settings_logs(SERVICE_LOG_LEVEL_WARN) == 0U);
+
+    /* 模拟重启核对自愈覆写后的 70% 已持久化。 */
+    reboot_keep_flash();
+    freertos_stub_set_tick(3000U);
+    assert(drain_bg_immediate() == BACKGROUND_WAIT_FOREVER);
+    Settings_SnapshotRead(&snap);
+    assert(snap.VolumePercent == 70U);
+
+    /* 情形 2：目标槽（B 槽）持续 READ_WRITE 返回 SERVICE_ERROR 且 CREATE_NEW 返回 SERVICE_BUSY（FR_EXIST）：
+     * 必须在有限步内收敛到 Session only 并仅输出 1 条 WARN，绝不死循环。 */
+    freertos_stub_set_tick(4000U);
+    send_gui_input(SERVICE_GUI_INPUT_SETTINGS_VOLUME_UP, 0U); /* 75% */
+    freertos_stub_set_tick(4500U);
+    fake_flash.faults.error_open_rw = 16U;
+
+    for (step = 0U; step < FAKE_MAX_BG_STEPS; step++)
+    {
+        wait_ms = run_one_bg_step();
+        if (wait_ms == BACKGROUND_WAIT_FOREVER)
+        {
+            break;
+        }
+        if (wait_ms > 0U)
+        {
+            freertos_stub_set_tick(xTaskGetTickCount() + wait_ms);
+        }
+    }
+    assert(step < FAKE_MAX_BG_STEPS);
+    assert(wait_ms == BACKGROUND_WAIT_FOREVER);
+    run_gui_step(NULL);
+    assert(fake_flash_open_handle_count() == 0U);
+    assert(fake_env.last_settings_state.session_only == true);
+    assert(count_settings_logs(SERVICE_LOG_LEVEL_WARN) == 1U);
+    assert(has_settings_log(SERVICE_LOG_LEVEL_WARN, "failed"));
+}
+
+/**
  * @brief 运行 Settings 持久化主机行为测试套件。
  * @return 全部断言通过返回 0。
  */
@@ -1804,6 +1896,7 @@ int main(void)
     test_settle_coalescing_leave_page_immediate_flush_and_lock_retry();
     test_unmounted_and_write_failure_session_only_degradation();
     test_mid_op_unmount_read_error_and_edit_during_save();
+    test_existing_slot_open_rw_error_create_busy_converges();
     puts("set_pers_tests: all tests passed");
     return 0;
 }

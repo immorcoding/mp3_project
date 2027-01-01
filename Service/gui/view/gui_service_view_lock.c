@@ -86,7 +86,15 @@ static void service_gui_view_lock_event(lv_event_t *event)
     else if ((code == LV_EVENT_GESTURE) &&
              (lv_indev_get_gesture_dir(lv_indev_get_act()) == LV_DIR_TOP))
     {
+        lv_disp_t *disp = lv_disp_get_default();
+
         lv_indev_wait_release(lv_indev_get_act());
+        /* 已有切屏动画在途（如 Main -> Lock 淡出或重复上滑延迟中）时忽略本次手势，
+         * 严禁重入 LVGL 8.3 lv_scr_load_anim 避免 scr_to_load 置空崩溃。 */
+        if ((disp == NULL) || (disp->scr_to_load != NULL) || (service_gui_view_lock_main == NULL))
+        {
+            return;
+        }
         lv_scr_load_anim(service_gui_view_lock_main,
                          LV_SCR_LOAD_ANIM_FADE_OUT,
                          SERVICE_GUI_VIEW_LOCK_UNLOCK_FADE_MS,

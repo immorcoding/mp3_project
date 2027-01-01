@@ -27,3 +27,11 @@
 --shot 111800:locked_via_key1
 --drag 112100:120,290:120,80:250
 --shot 113500:music_still_playing_after_lock
+--key 114000:1
+--drag 114010:120,290:120,60:120
+--shot 114600:lock_after_midfade_swipe
+--anims 114600:midfade_swipe_anim
+--drag 114800:120,290:120,80:250
+--key 115350:1
+--shot 116600:relocked_after_midunlock_key1
+--anims 116600:midunlock_key1_anim

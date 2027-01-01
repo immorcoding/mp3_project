@@ -1292,6 +1292,113 @@ static void test_early_edit_merge_and_same_tick_multi_key(void)
 }
 
 /**
+ * @brief 回归：切屏动画在途导致 Service_GUI_LockScreen() 返回 SERVICE_BUSY 时挂起待锁标记并在动画结束后自动平滑回锁屏。
+ * @note  覆盖按键锁屏挂起重试、自动锁屏挂起重试、自动锁屏挂起期间用户活动取消，以及非 BUSY 失败及时清挂起。
+ */
+static void test_lock_screen_busy_pending_retries_after_transition(void)
+{
+    /* 情形 1：解锁淡出期间（SERVICE_BUSY）按 Key 1 锁屏，先冲刷待存修改，随后持续重试直至切屏结束自动回锁。 */
+    reset_media_and_env();
+    assert(run_bg_until_wait() == BACKGROUND_WAIT_FOREVER);
+    run_gui_step(SERVICE_GUI_INPUT_NONE, 0U);
+
+    freertos_stub_set_tick(1000U);
+    run_gui_step(SERVICE_GUI_INPUT_SETTINGS_VOLUME_UP, 0U); /* 制造一笔待存修改。 */
+    assert(run_bg_until_wait() == 500U);
+    fake_flash.write_syncs = 0U;
+
+    lock_env_log_reset();
+    fake_env.next_lock_status = SERVICE_BUSY;
+    freertos_stub_set_tick(1100U);
+    assert(Settings_KeyPress(SETTINGS_KEY_1) == SERVICE_OK);
+    run_gui_step(SERVICE_GUI_INPUT_NONE, 0U);
+    assert(fake_env.lock_calls == 1U);
+    assert(fake_env.screen_state == SERVICE_GUI_SCREEN_MAIN);
+    assert(lock_env_log_count() == 0U);
+    assert(run_bg_until_wait() == BACKGROUND_WAIT_FOREVER);
+    assert(fake_flash.write_syncs == 1U);
+
+    /* 过渡动画仍在进行的两圈：自动重试但无日志刷屏。 */
+    lock_env_log_reset();
+    freertos_stub_set_tick(1120U);
+    run_gui_step(SERVICE_GUI_INPUT_NONE, 0U);
+    freertos_stub_set_tick(1140U);
+    run_gui_step(SERVICE_GUI_INPUT_NONE, 0U);
+    assert(fake_env.lock_calls == 3U);
+    assert(fake_env.screen_state == SERVICE_GUI_SCREEN_MAIN);
+    assert(lock_env_log_count() == 0U);
+
+    /* 过渡动画结束：下一圈自动重试成功切回 Lock，仅输出一条按键锁屏日志，之后不再重复调用。 */
+    fake_env.next_lock_status = SERVICE_OK;
+    freertos_stub_set_tick(1160U);
+    run_gui_step(SERVICE_GUI_INPUT_NONE, 0U);
+    assert(fake_env.lock_calls == 4U);
+    assert(fake_env.screen_state == SERVICE_GUI_SCREEN_LOCK);
+    assert(lock_env_log_count() == 1U);
+    assert(strstr(lock_env_log_text(0U), "Key 1 -> Lock Screen (locked=0)") != NULL);
+
+    freertos_stub_set_tick(1180U);
+    run_gui_step(SERVICE_GUI_INPUT_NONE, 0U);
+    assert(fake_env.lock_calls == 4U);
+
+    /* 情形 2：自动锁屏到期遇 SERVICE_BUSY 时同样挂起并在切屏结束后完成锁屏。 */
+    fake_env.screen_state = SERVICE_GUI_SCREEN_MAIN;
+    freertos_stub_set_tick(2000U);
+    run_gui_step(SERVICE_GUI_INPUT_SETTINGS_AUTOLOCK, (uint16_t)SETTINGS_AUTOLOCK_1_MIN);
+    freertos_stub_set_tick(3000U);
+    run_gui_step(SERVICE_GUI_INPUT_NONE, 0U);
+    assert(run_bg_until_wait() == BACKGROUND_WAIT_FOREVER);
+
+    lock_env_log_reset();
+    fake_env.lock_calls = 0U;
+    fake_env.next_lock_status = SERVICE_BUSY;
+    freertos_stub_set_tick(62000U);
+    run_gui_step(SERVICE_GUI_INPUT_NONE, 0U);
+    assert(fake_env.lock_calls == 1U);
+    assert(fake_env.screen_state == SERVICE_GUI_SCREEN_MAIN);
+    assert(lock_env_log_count() == 0U);
+
+    fake_env.next_lock_status = SERVICE_OK;
+    freertos_stub_set_tick(62020U);
+    run_gui_step(SERVICE_GUI_INPUT_NONE, 0U);
+    assert(fake_env.lock_calls == 2U);
+    assert(fake_env.screen_state == SERVICE_GUI_SCREEN_LOCK);
+    assert(lock_env_log_count() == 1U);
+    assert(strstr(lock_env_log_text(0U), "Auto-lock -> Lock (1 min)") != NULL);
+
+    /* 情形 3：自动锁屏挂起期间若用户触摸唤醒，取消自动锁屏挂起；非 BUSY 失败则清除挂起不无限重试。 */
+    fake_env.screen_state = SERVICE_GUI_SCREEN_MAIN;
+    freertos_stub_set_tick(70000U);
+    run_gui_step(SERVICE_GUI_INPUT_NONE, 0U);
+    fake_env.lock_calls = 0U;
+    fake_env.next_lock_status = SERVICE_BUSY;
+    freertos_stub_set_tick(130000U);
+    run_gui_step(SERVICE_GUI_INPUT_NONE, 0U);
+    assert(fake_env.lock_calls == 1U);
+
+    fake_env.touch_activity_count++;
+    fake_env.next_lock_status = SERVICE_OK;
+    freertos_stub_set_tick(130020U);
+    run_gui_step(SERVICE_GUI_INPUT_NONE, 0U);
+    assert(fake_env.lock_calls == 1U);
+    assert(fake_env.screen_state == SERVICE_GUI_SCREEN_MAIN);
+
+    fake_env.lock_calls = 0U;
+    fake_env.next_lock_status = SERVICE_NOT_READY;
+    assert(Settings_KeyPress(SETTINGS_KEY_1) == SERVICE_OK);
+    freertos_stub_set_tick(131000U);
+    run_gui_step(SERVICE_GUI_INPUT_NONE, 0U);
+    assert(fake_env.lock_calls == 1U);
+
+    fake_env.next_lock_status = SERVICE_OK;
+    freertos_stub_set_tick(131020U);
+    run_gui_step(SERVICE_GUI_INPUT_NONE, 0U);
+    assert(fake_env.lock_calls == 1U);
+    assert(fake_env.screen_state == SERVICE_GUI_SCREEN_MAIN);
+    assert_all_logs_within_limit();
+}
+
+/**
  * @brief 运行自动锁屏与自定义按键分发测试套件。
  * @return 全部断言通过返回 0。
  */
@@ -1305,6 +1412,7 @@ int main(void)
     test_key_dispatch_in_main_all_actions_and_flush();
     test_key_dispatch_in_lock_blind_control_and_stay_locked();
     test_early_edit_merge_and_same_tick_multi_key();
+    test_lock_screen_busy_pending_retries_after_transition();
     puts("set_keys_tests: all tests passed");
     return 0;
 }

@@ -160,6 +160,12 @@ $guiServiceImpact = Get-HarnessImpact -ChangedPath @('Service/gui/gui_service.c'
 Assert-HarnessSequence -Expected @('gui_task', 'gui_theme') -Actual $guiServiceImpact.HostModules `
     -Message 'GUI Service 公开输入接缝变化必须选择 GUI Task 与主题主机测试'
 
+$guiServiceConfigImpact = Get-HarnessImpact -ChangedPath @('Service/gui/gui_service_config.h')
+Assert-HarnessSequence -Expected @('background_task', 'foreground_task', 'gui_task', 'gui_theme', 'settings') -Actual $guiServiceConfigImpact.HostModules `
+    -Message 'GUI Service 配置头由 gui_service.h 导出，变化必须覆盖全部包含 gui_service.h 的主机测试模块'
+Assert-HarnessEqual -Expected $true -Actual $guiServiceConfigImpact.RequiresGuiScenarios `
+    -Message 'GUI Service 配置头变化必须跑 GUI 场景回归'
+
 $canvasImpact = Get-HarnessImpact -ChangedPath @('Service/gui/canvas/gui_service_canvas_compositor.c')
 Assert-HarnessSequence -Expected @('gui_canvas') -Actual $canvasImpact.HostModules `
     -Message 'Canvas 合成变化必须选择 GUI Canvas 主机测试'
