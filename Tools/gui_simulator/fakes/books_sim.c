@@ -229,6 +229,10 @@ Service_StatusTypeDef Service_Filesystem_OpenFile(Service_Filesystem_VolumeTypeD
     {
         opened->Text = "雨停了。\n现在可以出发了。";
     }
+    else if ((sample == 4U) && (strcmp(path, "Books/Book 01.txt") == 0))
+    {
+        opened->Text = "换了新书。\n第一行从这里开始。";
+    }
     opened->Position = 0U;
     file->Token = card.Sequence * 2U + slot;
     return SERVICE_OK;
@@ -291,6 +295,10 @@ Service_StatusTypeDef Service_Filesystem_ReadFile(Service_Filesystem_FileHandleT
     }
     if (opened->Delay != 0U)
     {
+        if (opened->Delay == 150U)
+        {
+            printf("[books] busy seq=%u offset=%u\n", (unsigned)card.Sequence, (unsigned)opened->Position);
+        }
         --opened->Delay;
         return SERVICE_BUSY;
     }
@@ -308,6 +316,11 @@ Service_StatusTypeDef Service_Filesystem_ReadFile(Service_Filesystem_FileHandleT
         ((char *)buffer)[i] = opened->Text[pos < length ? pos : 3U + ((pos - 3U) % (length - 3U))];
     }
     opened->Position += *transferred;
+    if ((sample == 3U) && (opened->Position == 1024U))
+    {
+        /* 让第一次续块跨过几次翻页手势。 */
+        opened->Delay = 150U;
+    }
     printf("[books] read requested=%u received=%u total=%u\n", requested, *transferred, opened->Position);
     return SERVICE_OK;
 }

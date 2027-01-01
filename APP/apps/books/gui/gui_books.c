@@ -1,11 +1,12 @@
 /**
  * @file gui_books.c
- * @brief 从同一份书架生成显示与选书路径。GUI 不访问卷或文件，不等待格子。
+ * @brief 从同一份书架生成显示与选书路径。GUI 只读无锁卷状态，不访问文件，不等待格子。
  */
 #include "APP/apps/books/gui/gui_books.h"
 #include "APP/apps/books/books_app.h"
 #include "APP/apps/books/gui/gui_reader.h"
 #include "APP/apps/books/gui/gui_resume.h"
+#include "APP/tasks/volume/volume_event.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -82,16 +83,39 @@ static void gui_books_show(void)
 }
 
 /**
+ * @brief 后台可能还在等卷闸，或者刚交出旧卷结果。用无锁状态立即撤架，不等待下一次发布。
+ * @param[in] changed 是否取到了新的后台快照。
+ * @return 已更换书架时为真，本圈不得再解释旧点击。
+ */
+static bool gui_books_refresh(bool changed)
+{
+    Volume_StatusTypeDef sd = volume_status(VOLUME_ID_SD);
+    if (gui.Shelf.VolumeSequence != sd.Sequence)
+    {
+        gui.Shelf.VolumeSequence = sd.Sequence;
+        gui.Shelf.State = sd.Mounted ? BOOKS_SCANNING : BOOKS_NO_CARD;
+        gui.Shelf.Count = 0U;
+        changed = true;
+    }
+    if (changed)
+    {
+        gui_reader_close();
+        gui_resume_reset();
+        gui_books_show();
+    }
+    return changed;
+}
+
+/**
  * @brief 新架使旧点击和选书结果失效。需求格正忙时下一帧重投，期间可用新选择覆盖。
  * @param[in] input 本圈 GUI 命令，可为空。
  */
 void gui_books_step(const Service_GUI_InputTypeDef *input)
 {
-    if (ui_cell_read_if_changed(&books_shelf_cell, &gui.Shelf, &gui.ShelfSeen))
+    bool changed = ui_cell_read_if_changed(&books_shelf_cell, &gui.Shelf, &gui.ShelfSeen);
+    if (gui_books_refresh(changed))
     {
-        gui_reader_close();
-        gui_resume_reset();
-        gui_books_show();
+        input = NULL;
     }
     else if (ui_cell_changed(&books_shelf_cell, gui.ShelfSeen))
     {
@@ -111,4 +135,9 @@ void gui_books_step(const Service_GUI_InputTypeDef *input)
     }
     gui_resume_step();
     gui_reader_step(input);
+    /* 首屏解码字体与排版期间卷任务也可能抢占，交回 LVGL 绘制前再核一次。 */
+    if (gui_books_refresh(false))
+    {
+        gui_reader_step(NULL);
+    }
 }

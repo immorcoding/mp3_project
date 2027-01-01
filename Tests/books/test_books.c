@@ -29,6 +29,10 @@ static unsigned calls;
 static Books_ShelfTypeDef shelf;
 static uint32_t seen;
 static bool change_card;
+static bool remount_on_open;
+static bool remove_on_measure;
+static bool remount_on_directory;
+static bool directory_close_error;
 static Service_StatusTypeDef open_status;
 static Service_StatusTypeDef read_status;
 static unsigned wakes;
@@ -46,6 +50,8 @@ static Service_GUI_ReaderStateTypeDef visible;
 static char text[BOOKS_PAGE_BYTES];
 static char heading[BOOKS_PAGE_BYTES];
 static unsigned font_size;
+static char shelf_message[96];
+static uint16_t shown;
 static unsigned warnings;
 static unsigned painted;
 
@@ -92,7 +98,7 @@ Service_StatusTypeDef Service_GUI_ReaderOpening(const char *title, uint16_t rows
 }
 
 /**
- * @brief 书架由模拟器验证，主机仅接收应用的显示提交。
+ * @brief 记录应用实际交给显示层的书架数量和空状态。
  * @param[in] items 书名数组。
  * @param[in] count 书架数量。
  * @param[in] summary 计数。
@@ -103,6 +109,8 @@ Service_StatusTypeDef Service_GUI_BooksApply(const Service_GUI_BookTypeDef *item
                                             uint16_t count, const char *summary, const char *message)
 {
     assert(items != NULL && count <= SERVICE_GUI_BOOKS_MAX && summary != NULL && message != NULL);
+    shown = count;
+    strcpy(shelf_message, message);
     return SERVICE_OK;
 }
 
@@ -127,6 +135,12 @@ Service_StatusTypeDef Service_Filesystem_OpenFile(Service_Filesystem_VolumeTypeD
     if ((strcmp(path, "Books/Z/Same.txt") != 0) && (!two_books || strcmp(path, "Books/A/Same.txt") != 0))
     {
         return SERVICE_NOT_FOUND;
+    }
+    if (remount_on_open)
+    {
+        /* 请求按旧卷发出，等过卷闸才在新卡上打开了同一路径。 */
+        sd.Sequence += 2;
+        remount_on_open = false;
     }
     unsigned slot = opened & 1U;
     file->Token = 2U * sd.Sequence + slot;
@@ -220,12 +234,12 @@ Service_StatusTypeDef Service_Filesystem_CloseFile(Service_Filesystem_FileHandle
     {
         return books_flash_close();
     }
-    assert(opened & (1U << (file.Token & 1U)));
     if (file.Token / 2U != sd.Sequence)
     {
         opened &= ~(1U << (file.Token & 1U));
         return SERVICE_INVALID_HANDLE;
     }
+    assert(opened & (1U << (file.Token & 1U)));
     if (close_busy)
     {
         return SERVICE_BUSY;
@@ -274,6 +288,11 @@ Service_StatusTypeDef Service_Filesystem_OpenDirectory(Service_Filesystem_Volume
     if (open_status != SERVICE_OK)
     {
         return open_status;
+    }
+    if (remount_on_directory)
+    {
+        sd.Sequence += 2;
+        remount_on_directory = false;
     }
     strcpy(parent, path);
     cursor = 0;
@@ -327,7 +346,7 @@ Service_StatusTypeDef Service_Filesystem_ReadDirectory(Service_Filesystem_Direct
 /**
  * @brief 标记唯一槽释放。
  * @param[in] directory 当前目录令牌。
- * @return 成功或换卡失效。
+ * @return 成功、换卡失效或关闭失败且仍占槽。
  */
 Service_StatusTypeDef Service_Filesystem_CloseDirectory(Service_Filesystem_DirectoryHandleTypeDef directory)
 {
@@ -336,6 +355,10 @@ Service_StatusTypeDef Service_Filesystem_CloseDirectory(Service_Filesystem_Direc
         return SERVICE_OK;
     }
     calls++;
+    if (directory_close_error)
+    {
+        return SERVICE_ERROR;
+    }
     parent[0] = 0;
     if (change_card)
     {
@@ -395,6 +418,13 @@ static uint16_t glyph_width(uint32_t cp, uint32_t next)
  */
 Service_StatusTypeDef Service_GUI_ReaderMeasure(Service_GUI_ReaderMetricsTypeDef *metrics)
 {
+    if (remove_on_measure)
+    {
+        remove_on_measure = false;
+        opened = false;
+        sd.Mounted = false;
+        sd.Sequence++;
+    }
     *metrics = font_size ? (Service_GUI_ReaderMetricsTypeDef){208, 295U / (font_size + 10U), glyph_width} :
                           (Service_GUI_ReaderMetricsTypeDef){32, 2, glyph_width};
     return SERVICE_OK;
@@ -462,6 +492,208 @@ static void show_page(Service_GUI_InputCommandTypeDef command)
         gui_books_step(NULL);
     }
     assert(visible == SERVICE_GUI_READER_TEXT && (text[0] != 0 || heading[0] != 0));
+}
+
+/** @brief 前台已送出首块，下一帧前拔卡。即使后台尚未调度，也不得出现旧正文或重选旧书。 */
+static void test_removal_before_first_frame(void)
+{
+    const Service_GUI_InputTypeDef select = {SERVICE_GUI_INPUT_BOOK_SELECT, 1};
+    content = "Old";
+    file_size = strlen(content);
+    gui_books_step(&select);
+    assert(visible == SERVICE_GUI_READER_OPENING);
+    assert(books_foreground_step() == UINT32_MAX && !opened);
+    sd.Mounted = false;
+    sd.Sequence++;
+    gui_books_step(NULL);
+    assert(visible == SERVICE_GUI_READER_CLOSED && shown == 0 && strstr(shelf_message, "No SD card"));
+    gui_books_step(&select);
+    assert(visible == SERVICE_GUI_READER_CLOSED);
+    assert(books_foreground_step() == UINT32_MAX && !opened);
+    scan();
+    sd.Mounted = true;
+    sd.Sequence++;
+    gui_books_step(NULL);
+    assert(shown == 0 && strstr(shelf_message, "Scanning"));
+    scan();
+    gui_books_step(&select);
+    assert(visible == SERVICE_GUI_READER_CLOSED && shown == shelf.Count && shown == 30);
+}
+
+/** @brief 同一条打开请求跨过换卡，拿到新卷的令牌只能关，不能按旧需求读新卡。 */
+static void test_remount_during_open(void)
+{
+    const Service_GUI_InputTypeDef select = {SERVICE_GUI_INPUT_BOOK_SELECT, 1};
+    const Service_GUI_InputTypeDef back = {SERVICE_GUI_INPUT_BOOK_BACK, 0};
+    unsigned before = bytes_read;
+    content = "New";
+    file_size = strlen(content);
+    remount_on_open = true;
+    close_busy = true;
+    gui_books_step(&select);
+    assert(books_foreground_step() == 10 && opened);
+    assert(bytes_read == before);
+    gui_books_step(&select);
+    assert(visible == SERVICE_GUI_READER_CLOSED && !shown && strstr(shelf_message, "Scanning"));
+    scan();
+    gui_books_step(NULL);
+    assert(visible == SERVICE_GUI_READER_CLOSED && shown == 30);
+    assert(books_foreground_step() == 10 && bytes_read == before);
+    close_busy = false;
+    show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
+    assert(strcmp(text, "New") == 0 && bytes_read == before + 3 && !opened);
+    gui_books_step(&back);
+    assert(books_foreground_step() == UINT32_MAX);
+}
+
+/**
+ * @brief 首屏之后的预取等待卷闸时换卡，新令牌只能关闭。旧书两份令牌释放后重新选择，按新卡 GBK 正确分章。
+ */
+static void test_remount_during_prefetch_open(void)
+{
+    static char old[4100];
+    memset(old, 'a', sizeof(old) - 1U);
+    memcpy(old, "序章\n", sizeof("序章\n") - 1U);
+    content = old;
+    file_size = strlen(content);
+    show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
+    assert(opened == 1 && !strncmp(text, "序章", 6U));
+    unsigned before = bytes_read;
+    remount_on_open = true;
+    close_busy = true;
+    assert(books_foreground_step() == 10 && opened == 3);
+    assert(bytes_read == before);
+    gui_books_step(NULL);
+    assert(visible == SERVICE_GUI_READER_CLOSED && !shown && strstr(shelf_message, "Scanning"));
+    assert(books_foreground_step() == 10 && bytes_read == before);
+    close_busy = false;
+    assert(books_foreground_step() == UINT32_MAX && !opened);
+    scan();
+    gui_books_step(NULL);
+    assert(shown == 30 && bytes_read == before);
+
+    content = "\xb5\xda\xb6\xfe\xd5\xc2\r\n\xb6\xab\xb8\xdb"; /* GBK 第二章、东港。 */
+    file_size = strlen(content);
+    show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
+    assert(!strcmp(text, "第二章\n东港"));
+    books_foreground_step();
+    books_background_step();
+    gui_books_step(NULL);
+    assert(!strcmp(heading, "第二章") && !strcmp(text, "东港"));
+    const Service_GUI_InputTypeDef back = {SERVICE_GUI_INPUT_BOOK_BACK, 0};
+    gui_books_step(&back);
+    assert(books_foreground_step() == UINT32_MAX && !opened);
+}
+
+/** @brief GUI 已取走结果，解码字库期间卷任务抢占并卸载，交给下一帧的必须是无卡书架。 */
+static void test_removal_during_font_load(void)
+{
+    const Service_GUI_InputTypeDef select = {SERVICE_GUI_INPUT_BOOK_SELECT, 1};
+    content = NULL;
+    file_size = 4096;
+    gui_books_step(&select);
+    assert(books_foreground_step() == UINT32_MAX && opened);
+    remove_on_measure = true;
+    gui_books_step(NULL);
+    assert(visible == SERVICE_GUI_READER_CLOSED && !shown && strstr(shelf_message, "No SD card"));
+    assert(books_foreground_step() == UINT32_MAX && !opened);
+    sd.Mounted = true;
+    sd.Sequence++;
+    scan();
+    gui_books_step(NULL);
+    assert(visible == SERVICE_GUI_READER_CLOSED && shown == 30);
+}
+
+/** @brief 重扫打开目录时再次换卡，关闭跨闸取得的令牌失败后仍要重试，随后扫描中拔卡。 */
+static void test_removal_during_scan(void)
+{
+    sd.Sequence += 2;
+    remount_on_directory = true;
+    assert(books_background_step() == 0 && parent[0]);
+    gui_books_step(NULL);
+    assert(!shown && strstr(shelf_message, "Scanning"));
+    directory_close_error = true;
+    assert(books_background_step() == 10 && parent[0]);
+    directory_close_error = false;
+    assert(books_background_step() == 0 && !parent[0]);
+    assert(books_background_step() == 0 && parent[0]);
+    sd.Mounted = false;
+    sd.Sequence++;
+    gui_books_step(NULL);
+    assert(!shown && strstr(shelf_message, "No SD card"));
+    scan();
+    assert(!parent[0] && !shelf.Count && shelf.State == BOOKS_NO_CARD);
+    sd.Mounted = true;
+    sd.Sequence++;
+    read_status = SERVICE_ERROR;
+    assert(books_background_step() == 0 && parent[0]);
+    assert(books_background_step() == 0 && parent[0]);
+    directory_close_error = true;
+    assert(books_background_step() == 10 && parent[0]);
+    directory_close_error = false;
+    read_status = SERVICE_OK;
+    scan();
+    gui_books_step(NULL);
+    assert(!shown && strstr(shelf_message, "Can't read Books"));
+    sd.Sequence += 2;
+    scan();
+    gui_books_step(NULL);
+    assert(visible == SERVICE_GUI_READER_CLOSED && shown == 30);
+}
+
+/** @brief 连按翻页，续块已发布但尚未采收时换卡；新书首块到来前，旧块和旧操作均不应生效。 */
+static void test_remount_with_late_block(void)
+{
+    const Service_GUI_InputTypeDef select = {SERVICE_GUI_INPUT_BOOK_SELECT, 1};
+    const Service_GUI_InputTypeDef next = {SERVICE_GUI_INPUT_BOOK_NEXT, 0};
+    const Service_GUI_InputTypeDef back = {SERVICE_GUI_INPUT_BOOK_BACK, 0};
+    content = NULL;
+    file_size = 4096;
+    show_page(SERVICE_GUI_INPUT_BOOK_SELECT);
+    for (unsigned i = 1; i < 31; i++)
+    {
+        show_page(SERVICE_GUI_INPUT_BOOK_NEXT);
+    }
+    gui_books_step(&next);
+    gui_books_step(&next);
+    gui_books_step(&next);
+    assert(books_foreground_step() == UINT32_MAX && opened && offset == 2048);
+    opened = false;
+    sd.Sequence += 2;
+    gui_books_step(&next);
+    assert(visible == SERVICE_GUI_READER_CLOSED && !shown && strstr(shelf_message, "Scanning"));
+    scan();
+    gui_books_step(NULL);
+    assert(visible == SERVICE_GUI_READER_CLOSED && shown == 30);
+    static char replacement[4097];
+    memset(replacement, 'x', 4096);
+    memcpy(replacement, "New!", 4);
+    content = replacement;
+    gui_books_step(&select);
+    gui_books_step(NULL);
+    assert(visible == SERVICE_GUI_READER_OPENING && !text[0]);
+    assert(books_foreground_step() == 0 && !opened);
+    assert(books_foreground_step() == UINT32_MAX && opened && offset == 1024);
+    gui_books_step(NULL);
+    gui_books_step(NULL);
+    assert(visible == SERVICE_GUI_READER_TEXT && strncmp(text, "New!", 4) == 0);
+
+    /* Books 返回后关闭尚忙就拔卡。卸载已释放文件槽，旧令牌失效不能阻止下一次打开。 */
+    gui_books_step(&back);
+    close_busy = true;
+    assert(books_foreground_step() == 10 && opened);
+    close_busy = false;
+    opened = false;
+    sd.Mounted = false;
+    sd.Sequence++;
+    assert(books_foreground_step() == UINT32_MAX && !opened);
+    gui_books_step(NULL);
+    assert(visible == SERVICE_GUI_READER_CLOSED && !shown && strstr(shelf_message, "No SD card"));
+    sd.Mounted = true;
+    sd.Sequence++;
+    scan();
+    gui_books_step(NULL);
+    assert(visible == SERVICE_GUI_READER_CLOSED && shown == 30);
 }
 
 /** @brief 三种编码显示同一内容，穷举断块位置并比对各自的原文页界。 */
@@ -1548,6 +1780,12 @@ int main(void)
     test_cancel_index();
     test_prefetch_resume();
     test_index_unmount();
+    test_removal_before_first_frame();
+    test_remount_during_open();
+    test_remount_during_prefetch_open();
+    test_removal_during_font_load();
+    test_removal_during_scan();
+    test_remount_with_late_block();
     assert(ui_cell_read_if_changed(&books_result_cell, &result, &result_seen));
     lock_env_log_reset();
     files[32] = "Books/A/First.tXt";
